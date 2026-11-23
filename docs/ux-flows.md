@@ -101,7 +101,7 @@ Each problem says what happened, what Downstream already did about it, and what 
 | **Indexer API key rejected** | Search banner, Settings → Indexers row | "*Indexer* rejected the API key." Link: "Check key in Settings". |
 | **Server rejects login** | Status bar warning, Settings → Servers row | "Login to *server* failed. Downloads use your other servers." If it was the only server, downloads pause and the warning says so. |
 | **Server unreachable / too many connections** | Same as above | Downstream retries with backoff; the warning says when it tries next. |
-| **Disk full** (or below a safety margin) | Status bar error, Queue banner | Downloads pause automatically. "Downloads paused: 1.2 GB free on /downloads, need about 8 GB for the current job." Action: Resume (after freeing space). |
+| **Disk full** (or below a safety margin) | Status bar error, Queue banner | Downloads pause automatically. "Downloads are paused: only 1.2 GB is free on /downloads, and the current job needs about 8 GB." Action: Resume (after freeing space). |
 | **Daemon offline** | Full-width banner, connection dot | "Can't reach Downstream. Retrying…" Data stays visible but is greyed out and actions are disabled. Reconnects and refreshes on its own. |
 
 ## Screen inventory and states
@@ -167,7 +167,7 @@ Row actions: open detail, retry (failed only), delete entry, delete entry and fi
 |---|---|
 | Servers | List ordered by priority (drag to reorder), each with status (ok / login failed / unreachable / disabled), connections, last test result. Add / edit form with Test. Empty: "Add your first server". Deleting the last server warns that downloads stop. |
 | Indexers | List with status and last search time. Add / edit with Test; the caps preview shows supported search types and categories. Empty: explains that search needs one. |
-| Categories | Name, target folder, which indexer categories map to it, post-processing on/off. A "Default" category always exists and cannot be deleted. |
+| Categories | Name, target folder, which indexer categories map to it, post-processing on/off. A "Default" category always exists and can't be deleted. |
 | Paths | Download (incomplete) folder, completed folder, watch folder; each shows free space and whether it is writable. |
 | Downloads | Speed limit (off / value), par2 behaviour, what to do after success (delete par2/archives). |
 | Form states | Unsaved changes (Save / Discard bar), saving, saved (brief inline confirmation), validation errors next to the field, server-side error at the top of the form. |

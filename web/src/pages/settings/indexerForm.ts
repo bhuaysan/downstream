@@ -105,7 +105,7 @@ export function indexerTestText(r: IndexerTestResult, name: string): string {
     case 'key-rejected':
       return `${name || 'The indexer'} rejected the API key. Check the key in your indexer account.`
     case 'unreachable':
-      return 'Cannot reach the indexer. Check the address, and that the indexer is online.'
+      return "Can't reach the indexer. Check the address, and that the indexer is online."
     case 'not-newznab':
       return 'The address answers, but not like a Newznab indexer. Check that it points to the API, often ending in /api.'
     case null:

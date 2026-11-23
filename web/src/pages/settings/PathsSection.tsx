@@ -85,7 +85,7 @@ function PathStatus({ info, current }: { info: PathInfo | null; current: string 
       ) : (
         <span className="inline-flex items-center gap-1 text-danger">
           <Icon name="alert" size={12} />
-          Not writable – Downstream cannot write here
+          Downstream can't write to this folder
         </span>
       )}
     </span>
@@ -117,7 +117,7 @@ export function PathsSection() {
       {
         onSuccess: form.saved,
         onError: (e) => {
-          setFailure(e instanceof ApiError ? e.message : 'The server did not answer.')
+          setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
         },
       },
     )

@@ -30,7 +30,7 @@ export function checkServer(input: ServerInput): ServerTestResult {
     ok: true,
     connections,
     error: null,
-    message: `Connected and logged in. ${String(connections)} connections available.`,
+    message: `Connected and logged in with ${String(connections)} connections.`,
   }
 }
 

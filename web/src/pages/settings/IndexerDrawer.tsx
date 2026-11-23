@@ -63,7 +63,7 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
         onClose()
       },
       onError: (e: Error) => {
-        setFailure(e instanceof ApiError ? e.message : 'The server did not answer.')
+        setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
       },
     }
     if (indexer) {

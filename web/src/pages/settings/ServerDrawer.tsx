@@ -79,7 +79,7 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
         onClose()
       },
       onError: (e: Error) => {
-        setFailure(e instanceof ApiError ? e.message : 'The server did not answer.')
+        setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
       },
     }
     if (server) {

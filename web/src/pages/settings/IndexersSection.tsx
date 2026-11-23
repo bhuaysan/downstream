@@ -21,7 +21,7 @@ type Editing = Indexer | 'new' | null
 
 const problems: Partial<Record<Indexer['status'], string>> = {
   'key-rejected': 'The API key was rejected.',
-  unreachable: 'Cannot be reached. Searches skip it until it answers.',
+  unreachable: "Can't be reached. Searches skip it until it answers.",
 }
 
 export function IndexersSection() {

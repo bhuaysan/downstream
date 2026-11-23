@@ -117,7 +117,7 @@ export function connectionKey(d: ServerDraft): string {
 export function serverTestText(r: ServerTestResult, d: ServerDraft): string {
   switch (r.error) {
     case 'unreachable':
-      return `Cannot reach ${d.host.trim()}:${d.port}. Check the host name and the port, and that this machine is online.`
+      return `Can't reach ${d.host.trim()}:${d.port}. Check the host name and the port, and that this machine is online.`
     case 'tls':
       return `The secure connection failed. Check that TLS matches the port: ${String(defaultPort(true))} usually uses TLS, ${String(defaultPort(false))} does not.`
     case 'login-rejected':

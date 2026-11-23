@@ -76,7 +76,7 @@ export function IndexerStep({ offline, onBack, onNext }: Props) {
     create.mutate(indexerInput(draft), {
       onSuccess: onNext,
       onError: (e) => {
-        setFailure(e instanceof ApiError ? e.message : 'The server did not answer.')
+        setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
       },
     })
   }

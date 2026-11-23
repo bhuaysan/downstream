@@ -45,7 +45,7 @@ function warningsFor(state: MockState): StatusWarning[] {
   if (state.freeBytes < 2 * GB) {
     warnings.push({
       kind: 'disk-full',
-      message: `Downloads paused: ${gb(state.freeBytes)} free on ${state.paths.incomplete.path}, need about 8 GB for the current job.`,
+      message: `Downloads are paused: only ${gb(state.freeBytes)} is free on ${state.paths.incomplete.path}, and the current job needs about 8 GB.`,
       subjectId: null,
     })
   } else if (state.freeBytes < 20 * GB) {

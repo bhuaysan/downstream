@@ -84,7 +84,7 @@ function runIndexer(ctx: MockContext, run: SearchRun, indexer: Indexer): void {
     run.indexers.set(
       indexer.id,
       timedOut
-        ? { state: 'timeout', error: `${indexer.name} timed out after 15 s`, durationMs: 15000 }
+        ? { state: 'timeout', error: `${indexer.name} timed out after 15 s.`, durationMs: 15000 }
         : { state: 'done', error: null, durationMs: delayFor(indexer.id) },
     )
     ctx.emit({ type: 'search.snapshot', data: snapshotOf(ctx, run) })

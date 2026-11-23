@@ -46,7 +46,7 @@ export function useServerActions(servers: Server[]) {
           ? {
               tone: 'success',
               title: `${server.name} works`,
-              detail: `${String(r.connections ?? 0)} connections could be opened.`,
+              detail: `Connected and logged in with ${String(r.connections ?? 0)} connections.`,
             }
           : { tone: 'error', title: `${server.name} failed the test`, detail: r.message },
       )

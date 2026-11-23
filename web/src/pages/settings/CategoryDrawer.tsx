@@ -54,7 +54,7 @@ export function CategoryDrawer({ category, all, offline, onDelete, onClose }: Pr
         onClose()
       },
       onError: (e: Error) => {
-        setFailure(e instanceof ApiError ? e.message : 'The server did not answer.')
+        setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
       },
     }
     if (category) {
@@ -192,7 +192,7 @@ export function CategoryDrawer({ category, all, offline, onDelete, onClose }: Pr
         )}
         {category?.isDefault && (
           <p id="default-delete-note" className="text-xs text-muted">
-            The Default category cannot be deleted. It takes the jobs of deleted categories.
+            The Default category can't be deleted. Jobs from deleted categories move to it.
           </p>
         )}
         <Switch
@@ -200,8 +200,8 @@ export function CategoryDrawer({ category, all, offline, onDelete, onClose }: Pr
           onChange={(postProcess) => {
             setDraft({ ...draft, postProcess })
           }}
-          label="Post-process"
-          description="Verify, repair and unpack downloads of this category. Off keeps the raw download."
+          label="Repair and unpack"
+          description="Check jobs in this category with par2, repair them and unpack the archives. Off leaves the files as downloaded."
         />
       </form>
     </DrawerShell>

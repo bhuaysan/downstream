@@ -24,7 +24,7 @@ interface Props {
 
 const problems: Partial<Record<Server['status'], string>> = {
   'login-failed': 'Login failed. Downloads use your other servers.',
-  unreachable: 'Cannot be reached. Downstream keeps retrying.',
+  unreachable: "Can't be reached. Downstream keeps retrying.",
 }
 
 export function ServerRow({ server, index, count, focused, disabled, handlers }: Props) {

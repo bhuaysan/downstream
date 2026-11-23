@@ -19,7 +19,7 @@ export function ServerTestOutcome({
       {result.ok ? (
         <>
           <p className="font-medium">
-            Works. {result.connections ?? 0} connections could be opened.
+            Works. Logged in with {result.connections ?? 0} connections.
           </p>
           {result.connections !== null && result.connections < Number(draft.connections) && (
             <p className="text-muted">

@@ -174,7 +174,7 @@ export function deleteCategory(ctx: MockContext, id: string): void {
     throw notFound('category')
   }
   if (category.isDefault) {
-    throw new ApiError(400, 'The Default category cannot be deleted.')
+    throw new ApiError(400, "The Default category can't be deleted.")
   }
   ctx.state.categories = ctx.state.categories.filter((c) => c.id !== id)
   moveJobs(ctx, category.name, 'Default')

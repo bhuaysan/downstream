@@ -54,8 +54,8 @@ const groups: { title: string; items: [string[], string][] }[] = [
     items: [
       [['j'], 'Next server'],
       [['k'], 'Previous server'],
-      [['⇧', '↓'], 'Try the server later'],
-      [['⇧', '↑'], 'Try the server earlier'],
+      [['⇧', '↓'], 'Move the server down (tried later)'],
+      [['⇧', '↑'], 'Move the server up (tried earlier)'],
       [['⏎'], 'Edit the server'],
       [['Del'], 'Delete the server'],
     ],

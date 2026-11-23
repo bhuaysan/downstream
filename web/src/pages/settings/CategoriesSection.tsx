@@ -76,7 +76,7 @@ export function CategoriesSection() {
               <Th className="w-full">Name</Th>
               <Th className="hidden sm:table-cell">Folder</Th>
               <Th className="hidden md:table-cell">Indexer categories</Th>
-              <Th className="hidden sm:table-cell">Post-process</Th>
+              <Th className="hidden sm:table-cell">Repair and unpack</Th>
               <Th>
                 <span className="sr-only">Actions</span>
               </Th>

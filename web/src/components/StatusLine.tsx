@@ -102,7 +102,7 @@ function ConnectionDot({ state }: { state: ReturnType<typeof useConnection> }) {
   const label = {
     connected: 'Connected to Downstream',
     reconnecting: 'Reconnecting to Downstream',
-    offline: 'Cannot reach Downstream',
+    offline: "Can't reach Downstream",
   }[state]
   return (
     <span

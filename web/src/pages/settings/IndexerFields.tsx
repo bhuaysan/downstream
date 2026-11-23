@@ -56,7 +56,7 @@ export function IndexerFields({
         error={error('url')}
         hint={
           moved
-            ? 'The API key was in the URL. It moved to the API key field and is not part of the URL.'
+            ? 'The API key in the URL was moved to the API key field.'
             : 'The Newznab API address of the indexer.'
         }
       >
@@ -99,7 +99,7 @@ export function IndexerFields({
             aria-describedby={f.describedBy}
             autoComplete="new-password"
             value={draft.apiKey}
-            placeholder={hasApiKey ? 'Stored – leave empty to keep' : ''}
+            placeholder={hasApiKey ? 'Leave empty to keep the stored key' : ''}
             onChange={(e) => {
               onChange({ ...draft, apiKey: e.target.value })
             }}

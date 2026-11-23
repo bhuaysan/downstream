@@ -123,7 +123,7 @@ export function ServerFields({
             aria-describedby={f.describedBy}
             autoComplete="new-password"
             value={draft.password}
-            placeholder={hasPassword ? 'Stored – leave empty to keep' : ''}
+            placeholder={hasPassword ? 'Leave empty to keep the stored password' : ''}
             onChange={(e) => {
               set({ password: e.target.value })
             }}
@@ -134,7 +134,7 @@ export function ServerFields({
         <Field
           label="Connections"
           error={error('connections')}
-          hint="At most what your plan allows."
+          hint="No more than your provider's plan allows."
         >
           {(f) => (
             <Input
