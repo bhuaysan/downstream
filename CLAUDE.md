@@ -10,7 +10,8 @@ Progress and the task list are in [ROADMAP.md](ROADMAP.md). Read it before you s
 ## Stack
 - **Backend:** Go (see `go.mod` for the version). Module name is `downstream`, and it builds one binary called `downstream`.
   - HTTP router: `chi`
-  - Database: SQLite via `modernc.org/sqlite`, which is pure Go. Never add a cgo dependency.
+  - Database: SQLite via `modernc.org/sqlite`, which is pure Go.
+  - Never add a cgo dependency to the `downstream` binary. Check with `go list -deps ./cmd/downstream`. Dev tools pinned with `tool` in `go.mod` (`air`, `goimports`) are not linked into the binary, so their dependencies may use cgo.
   - Config: `gopkg.in/yaml.v3`
   - Logging: `log/slog`
 - **Frontend:** React, TypeScript, Vite, TanStack Query and Tailwind, in `web/`. Use **pnpm**, not npm.
@@ -89,6 +90,7 @@ Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `ye
 
 ## Go conventions
 - Pass `context.Context` as the first argument to anything that does I/O or blocks. Respect cancellation; shutdown depends on it.
+  - Exception: reading or writing small local files once at startup, before the server runs (for example `config.Load` and `config.LoadOrCreateAPIKey`), does not need a context. File I/O on the download or post-processing path always takes one.
 - No package-level mutable state and no `init()` side effects. Pass dependencies in through constructors (`New...(deps)`).
 - Define interfaces in the package that uses them, and keep them small.
 - Wrap errors with context: `fmt.Errorf("fetch article %s: %w", id, err)`. Use sentinel errors for conditions the caller checks for, such as `nntp.ErrNoSuchArticle`.
