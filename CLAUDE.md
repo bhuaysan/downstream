@@ -128,9 +128,15 @@ Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `ye
 - Before merging into `main`, check the following:
   1. `make test` and `make lint` pass.
   2. The milestone's "Done when" items in ROADMAP.md are met and ticked off.
-  3. A `/code-review` has been run on the branch, and its findings are fixed.
+  3. The `code-reviewer` agent (or `/code-review`) has reviewed the branch, and its findings are fixed.
   4. Merge with `git merge --no-ff`.
 - Never commit secrets. `config.yaml`, `*.db`, the data folder and `.env` are git-ignored. `config.example.yaml` is the only config template.
+- **One writer per checkout.** Parallel sessions or agents that write code each get their own git worktree. Never switch branches in a checkout another session is using.
+
+## Subagents and models
+How work is split between the main session and the agents in `.claude/agents/`, and when to use Opus, Sonnet or Haiku, is described in [docs/claude-workflow.md](docs/claude-workflow.md). Follow it for every milestone. In short:
+- Opus plans, defines package APIs and reviews. Sonnet writes tests (`test-writer`) and code (`go-implementer`, `web-implementer`) as separate runs. Haiku runs checks (`test-runner`) and makes fixtures.
+- Implementers never modify tests. Shared files (`go.mod`, migrations, router, `main.go`, `ROADMAP.md`) are edited only by the main session.
 
 ## Language
 All code, comments, commit messages and docs are in **English**. Conversation with the user is in German.
