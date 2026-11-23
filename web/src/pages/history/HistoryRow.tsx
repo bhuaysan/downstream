@@ -43,7 +43,7 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
             handlers.onOpen(item)
           }}
           title={item.name}
-          className="block max-w-full text-left font-mono text-xs break-all hover:underline sm:truncate sm:break-normal sm:whitespace-nowrap"
+          className="block max-w-full text-left font-mono text-xs break-all hover:underline lg:truncate lg:break-normal lg:whitespace-nowrap"
         >
           {item.name}
         </button>
@@ -53,12 +53,12 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
             {item.failureReason}
           </p>
         )}
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:hidden">
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs lg:hidden">
           <span className="inline-flex items-center gap-1.5">
             <StatusDot state={failed ? 'failed' : 'ok'} />
             {label}
           </span>
-          <span className="font-mono text-2xs text-muted">
+          <span className="font-mono text-2xs text-muted sm:hidden">
             {formatBytes(item.sizeBytes)} · {formatAge(item.finishedAt)}
           </span>
         </p>
@@ -66,7 +66,7 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
       <Td muted className="hidden xl:table-cell">
         {item.category}
       </Td>
-      <Td className="hidden sm:table-cell">
+      <Td className="hidden lg:table-cell">
         <span className="inline-flex items-center gap-2">
           <StatusDot state={failed ? 'failed' : 'ok'} />
           {label}

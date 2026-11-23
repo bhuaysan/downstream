@@ -68,7 +68,7 @@ export function JobRow(props: Props) {
           }}
           title={job.name}
           className={cn(
-            'block max-w-full text-left font-mono text-xs break-all hover:underline sm:truncate sm:break-normal sm:whitespace-nowrap',
+            'block max-w-full text-left font-mono text-xs break-all hover:underline lg:truncate lg:break-normal lg:whitespace-nowrap',
             muted && 'text-muted',
           )}
         >
@@ -81,7 +81,7 @@ export function JobRow(props: Props) {
           </p>
         )}
         <div className="mt-1.5 flex items-center gap-2 text-xs xl:hidden">
-          <span className="inline-flex shrink-0 items-center gap-1.5 sm:hidden">
+          <span className="inline-flex shrink-0 items-center gap-1.5 lg:hidden">
             <StatusDot state={dotFor(job.state)} />
             {stateLabels[job.state]}
           </span>
@@ -97,7 +97,7 @@ export function JobRow(props: Props) {
       <Td muted className="hidden xl:table-cell">
         {job.category}
       </Td>
-      <Td className="hidden sm:table-cell">
+      <Td className="hidden lg:table-cell">
         <span className="inline-flex items-center gap-2">
           <StatusDot state={dotFor(job.state)} />
           <span className={muted ? 'text-muted' : undefined}>{stateLabels[job.state]}</span>

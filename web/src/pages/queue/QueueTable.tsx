@@ -94,7 +94,7 @@ export function QueueTable(props: Props) {
             <Th className="hidden w-8 px-1 text-right sm:table-cell">#</Th>
             <Th className="w-full">Name</Th>
             <Th className="hidden xl:table-cell">Category</Th>
-            <Th className="hidden sm:table-cell">State</Th>
+            <Th className="hidden lg:table-cell">State</Th>
             <Th className="hidden xl:table-cell">Progress</Th>
             <Th className="hidden text-right sm:table-cell">Size</Th>
             <Th>

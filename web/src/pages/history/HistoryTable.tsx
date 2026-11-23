@@ -80,7 +80,7 @@ export function HistoryTable(props: Props) {
           <tr>
             <Th className="w-full">Name</Th>
             <Th className="hidden xl:table-cell">Category</Th>
-            <Th className="hidden sm:table-cell">Status</Th>
+            <Th className="hidden lg:table-cell">Status</Th>
             <Th className="hidden text-right sm:table-cell">Size</Th>
             <Th className="hidden text-right sm:table-cell">Finished</Th>
             <Th className="hidden text-right lg:table-cell">Duration</Th>
