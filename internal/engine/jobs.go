@@ -402,7 +402,7 @@ func (e *Engine) startDownloading(ctx context.Context, j *job) {
 // writerFor returns the writer of a file, creating the job directory and
 // the writer on first use. The caller holds e.mu.
 func (e *Engine) writerFor(j *job, f *jobFile) (*fileWriter, error) {
-	if f.writer != nil {
+	if f.writer != nil && !f.writer.isClosed() {
 		return f.writer, nil
 	}
 	if j.root == nil {

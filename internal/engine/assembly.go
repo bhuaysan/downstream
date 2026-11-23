@@ -28,8 +28,9 @@ var errWriterClosed = errors.New("engine: file writer closed")
 
 // fileWriter assembles one file of a job. Its methods are safe for
 // concurrent use; write calls for different segments run in parallel
-// (os.File.WriteAt is safe for that). The engine never calls close while
-// a write is running.
+// (os.File.WriteAt is safe for that). The engine closes a writer only when
+// no lease of its job exists (doc.go "End of a download"), and a write
+// that still meets a closed file returns errWriterClosed.
 //
 // Locks: syncMu serialises sync and close, so a sync never returns while
 // another one is still flushing; mu guards the fields below it. The order
@@ -98,6 +99,9 @@ func (w *fileWriter) write(p yenc.Part, seg int) error {
 	}
 	data := p.Data[:min(int64(len(p.Data)), p.End-p.Begin)]
 	if _, err := f.WriteAt(data, p.Begin); err != nil {
+		if errors.Is(err, os.ErrClosed) {
+			return errWriterClosed
+		}
 		return fmt.Errorf("write %s at offset %d: %w", w.name, p.Begin, err)
 	}
 	crc := p.CRC
@@ -186,6 +190,13 @@ func (w *fileWriter) stat() (fi fs.FileInfo, ok bool) {
 	}
 	fi, err := f.Stat()
 	return fi, err == nil
+}
+
+// isClosed reports whether close was called.
+func (w *fileWriter) isClosed() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.closed
 }
 
 // size returns the decoded file size once known, else 0.
