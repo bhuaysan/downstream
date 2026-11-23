@@ -137,6 +137,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
+      <h1 className="sr-only">Search</h1>
       <QueryBar
         value={draft}
         onChange={setDraft}

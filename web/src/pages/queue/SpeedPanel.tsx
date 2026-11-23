@@ -87,7 +87,7 @@ export function SpeedPanel(props: {
           <span className="text-xs font-normal text-muted">last minute</span>
           {paused && <span className="font-mono text-xs font-normal text-warn">paused</span>}
         </h2>
-        <dl className="flex gap-5 font-mono text-xs">
+        <dl className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs">
           <Stat label="now" value={formatSpeed(now)} strong />
           <Stat label="avg" value={formatSpeed(average)} />
           <Stat label="peak" value={formatSpeed(peak)} />
@@ -248,7 +248,9 @@ function Stat(props: { label: string; value: string; strong?: boolean }) {
   return (
     <div className="flex items-baseline gap-1.5">
       <dt className="text-subtle">{props.label}</dt>
-      <dd className={props.strong ? 'text-fg' : 'text-muted'}>{props.value}</dd>
+      <dd className={cn('whitespace-nowrap', props.strong ? 'text-fg' : 'text-muted')}>
+        {props.value}
+      </dd>
     </div>
   )
 }
