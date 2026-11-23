@@ -128,10 +128,10 @@ func refEncode(data []byte, width int, eol string) []byte {
 // rule". It recovers the original bytes of the fixtures independently of
 // yenc.Decode.
 //
-// Lines are split at CRLF when the input contains one, else at LF. A lone CR
-// or LF right after '=' in a CRLF article is therefore data, not a line
-// break: the escaped_noncritical fixture contains such escapes (escaped
-// bytes 0x0A and 0x0D).
+// Lines are split at CRLF when the input contains one, else at LF. That
+// would read a lone CR or LF right after '=' in a CRLF article as data,
+// which yenc.md does not allow; no input passed to refDecode contains that
+// sequence, so its results are unaffected.
 func refDecode(src []byte) []byte {
 	var out []byte
 	esc := false
