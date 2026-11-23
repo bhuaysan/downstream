@@ -21,8 +21,8 @@ if grep -E '(^|/)(config\.yaml|\.env(\..*)?|.*\.db(-wal|-shm|-journal)?)$' <<<"$
   exit 1
 fi
 if git diff --cached -U0 -- . ':(exclude)docs/**' \
-   | grep -E '^\+' \
-   | grep -iE '(apikey|api_key|password|passwd|secret)["'"'"']?\s*[:=]\s*["'"'"']?[A-Za-z0-9_\-]{16,}'; then
+   | grep -aE '^\+' \
+   | grep -aiE '(apikey|api_key|password|passwd|secret)["'"'"']?\s*[:=]\s*["'"'"']?[A-Za-z0-9_\-]{16,}'; then
   red "Staged changes look like they contain a credential (lines above)."
   red "Move it to config.yaml / the UI, or use an obvious placeholder in tests."
   exit 1
@@ -51,8 +51,25 @@ if grep -qE '\.go$|(^|/)go\.(mod|sum)$' <<<"$staged"; then
       red "golangci-lint not installed — skipping lint. Install: sudo dnf install golangci-lint"
     fi
 
-    step "go test -short"
-    go test -short ./...
+    # Test-first workflow: a branch may hold committed tests that fail until
+    # their package is implemented. So every test must compile, but only the
+    # packages with staged production code (or everything, when go.mod/go.sum
+    # change) must pass. `make test` before the merge to main runs them all.
+    step "go test (compile all)"
+    go test -short -run '^$' ./... >/dev/null
+    if grep -qE '(^|/)go\.(mod|sum)$' <<<"$staged"; then
+      step "go test -short ./..."
+      go test -short ./...
+    else
+      mapfile -t code_pkgs < <(grep -E '\.go$' <<<"$staged" | grep -vE '_test\.go$' \
+        | xargs -r -n1 dirname | sort -u | sed 's|^|./|')
+      if [ "${#code_pkgs[@]}" -gt 0 ]; then
+        step "go test -short ${code_pkgs[*]}"
+        go test -short "${code_pkgs[@]}"
+      else
+        step "only tests staged — not running them"
+      fi
+    fi
   fi
 fi
 
