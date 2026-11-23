@@ -11,6 +11,7 @@ const groups: { title: string; items: [string[], string][] }[] = [
       [['g', 'h'], 'Go to History'],
       [['g', ','], 'Go to Settings'],
       [['p'], 'Pause or resume all downloads'],
+      [['a'], 'Add NZB (file or link)'],
       [['?'], 'Show shortcuts'],
       [['Esc'], 'Close, or leave the search field'],
     ],
@@ -23,6 +24,19 @@ const groups: { title: string; items: [string[], string][] }[] = [
       [['⏎'], 'Grab'],
       [['⇧', '⏎'], 'Grab into another category'],
       [['o'], 'Show sources'],
+    ],
+  },
+  {
+    title: 'Queue',
+    items: [
+      [['j'], 'Next job'],
+      [['k'], 'Previous job'],
+      [['⇧', '↓'], 'Move the job down'],
+      [['⇧', '↑'], 'Move the job up'],
+      [['Space'], 'Pause or resume the job'],
+      [['⏎'], 'Open job details'],
+      [['x'], 'Select the job'],
+      [['Del'], 'Delete the job, or the selected jobs'],
     ],
   },
 ]

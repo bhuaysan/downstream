@@ -22,6 +22,8 @@ const paths = {
   moon: 'M13.5 9.5A5.75 5.75 0 0 1 6.5 2.5a5.75 5.75 0 1 0 7 7Z',
   monitor: 'M2 3h12v8H2V3ZM5.5 14h5M8 11v3',
   folder: 'M1.75 3.5h4.5l1.5 1.5h6.5v7.5H1.75V3.5Z',
+  more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
+  copy: 'M5.5 5.5h8v8h-8v-8ZM10.5 5.5v-3h-8v8h3',
 } as const
 
 export type IconName = keyof typeof paths

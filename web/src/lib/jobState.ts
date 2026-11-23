@@ -1,0 +1,73 @@
+import type { Job, JobState } from '../api/types'
+
+export const stateLabels: Record<JobState, string> = {
+  queued: 'Queued',
+  downloading: 'Downloading',
+  verifying: 'Verifying',
+  repairing: 'Repairing',
+  extracting: 'Extracting',
+  cleaning: 'Cleaning up',
+  completed: 'Completed',
+  failed: 'Failed',
+  paused: 'Paused',
+}
+
+export function isPostProcessing(state: JobState): boolean {
+  return (
+    state === 'verifying' || state === 'repairing' || state === 'extracting' || state === 'cleaning'
+  )
+}
+
+/** Shape of the status dot for a job state; the label always sits next to it. */
+export function dotFor(state: JobState): 'ok' | 'waiting' | 'failed' | 'idle' {
+  switch (state) {
+    case 'paused':
+      return 'waiting'
+    case 'failed':
+      return 'failed'
+    case 'queued':
+      return 'idle'
+    default:
+      return 'ok'
+  }
+}
+
+/** Jobs that can be paused or resumed by the user. */
+export function canTogglePause(job: Job): boolean {
+  return job.state === 'queued' || job.state === 'downloading' || job.state === 'paused'
+}
+
+export function isFinished(state: JobState): boolean {
+  return state === 'completed' || state === 'failed'
+}
+
+export function downloadFraction(job: Job): number {
+  return job.sizeBytes === 0 ? 0 : job.doneBytes / job.sizeBytes
+}
+
+export function jobProgress(job: Job): {
+  value: number | undefined
+  tone: 'info' | 'warn' | 'muted'
+} {
+  if (isPostProcessing(job.state)) {
+    return { value: job.stageProgress ?? undefined, tone: 'warn' }
+  }
+  if (job.state === 'downloading') {
+    return { value: downloadFraction(job), tone: 'info' }
+  }
+  return { value: downloadFraction(job), tone: 'muted' }
+}
+
+/** "1,204 articles missing (0.8%)", or null when nothing is missing. */
+export function missingLabel(job: Job): string | null {
+  if (job.missingArticles <= 0) {
+    return null
+  }
+  const pct = job.totalArticles === 0 ? 0 : (job.missingArticles / job.totalArticles) * 100
+  const noun = job.missingArticles === 1 ? 'article' : 'articles'
+  return `${job.missingArticles.toLocaleString('en')} ${noun} missing (${pct.toFixed(1)}%)`
+}
+
+export function percent(value: number | undefined): string {
+  return value === undefined ? '' : `${String(Math.round(Math.min(Math.max(value, 0), 1) * 100))}%`
+}

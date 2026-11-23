@@ -7,6 +7,7 @@ import { useConnection } from '../api/useConnection'
 import { useServerEvents } from '../api/useServerEvents'
 import { focusQueryInput } from '../lib/focusQuery'
 import { useHotkeys } from '../lib/useHotkeys'
+import { AddNzbHost } from './AddNzbHost'
 import { OfflineBanner } from './OfflineBanner'
 import { ShortcutsDialog } from './ShortcutsDialog'
 import { StatusLine } from './StatusLine'
@@ -54,71 +55,76 @@ export function AppShell(): JSX.Element {
   })
 
   return (
-    <div className="flex h-dvh flex-col bg-bg text-fg">
-      <div className="flex min-h-0 flex-1">
-        <aside className="hidden w-[196px] shrink-0 flex-col border-r border-line px-2.5 py-4 md:flex">
-          <div className="px-2.5 pb-6 font-mono text-[15px] font-medium">
-            <span className="text-accent">~/</span>downstream
-          </div>
-          <nav aria-label="Main" className="flex flex-col gap-0.5">
-            {nav.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                activeOptions={{ exact: true, includeSearch: false }}
-                className="group flex items-center justify-between rounded-md px-2.5 py-1.5 text-base text-muted transition-colors hover:bg-raised hover:text-fg"
-                activeProps={{ className: 'bg-raised text-fg', 'aria-current': 'page' }}
+    <AddNzbHost>
+      <div className="flex h-dvh flex-col bg-bg text-fg">
+        <div className="flex min-h-0 flex-1">
+          <aside className="hidden w-[196px] shrink-0 flex-col border-r border-line px-2.5 py-4 md:flex">
+            <div className="px-2.5 pb-6 font-mono text-[15px] font-medium">
+              <span className="text-accent">~/</span>downstream
+            </div>
+            <nav aria-label="Main" className="flex flex-col gap-0.5">
+              {nav.map((item) => (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  activeOptions={{ exact: true, includeSearch: false }}
+                  className="group flex items-center justify-between rounded-md px-2.5 py-1.5 text-base text-muted transition-colors hover:bg-raised hover:text-fg"
+                  activeProps={{ className: 'bg-raised text-fg', 'aria-current': 'page' }}
+                >
+                  <span>{item.label}</span>
+                  {item.to === '/queue' && status && status.jobsActive > 0 ? (
+                    <span className="font-mono text-xs text-muted">{status.jobsActive}</span>
+                  ) : (
+                    <span className="hidden font-mono text-2xs text-subtle group-hover:inline">
+                      {item.keys}
+                    </span>
+                  )}
+                </Link>
+              ))}
+            </nav>
+            <div className="mt-auto flex items-center justify-between px-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setHelpOpen(true)
+                }}
+                className="flex items-center gap-1.5 text-xs text-subtle hover:text-fg"
               >
-                <span>{item.label}</span>
-                {item.to === '/queue' && status && status.jobsActive > 0 ? (
-                  <span className="font-mono text-xs text-muted">{status.jobsActive}</span>
-                ) : (
-                  <span className="hidden font-mono text-2xs text-subtle group-hover:inline">
-                    {item.keys}
-                  </span>
-                )}
-              </Link>
-            ))}
-          </nav>
-          <div className="mt-auto flex items-center justify-between px-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setHelpOpen(true)
-              }}
-              className="flex items-center gap-1.5 text-xs text-subtle hover:text-fg"
+                <Kbd>?</Kbd> shortcuts
+              </button>
+              <ThemeToggle />
+            </div>
+          </aside>
+          <main className="min-w-0 flex-1 overflow-y-auto">
+            {connection === 'offline' && <OfflineBanner />}
+            <Outlet />
+          </main>
+        </div>
+        <StatusLine />
+        <nav
+          aria-label="Main"
+          className="grid grid-cols-4 border-t border-line bg-surface md:hidden"
+        >
+          {nav.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              activeOptions={{ exact: true, includeSearch: false }}
+              className="flex flex-col items-center gap-0.5 py-2 text-2xs text-muted"
+              activeProps={{ className: 'text-accent', 'aria-current': 'page' }}
             >
-              <Kbd>?</Kbd> shortcuts
-            </button>
-            <ThemeToggle />
-          </div>
-        </aside>
-        <main className="min-w-0 flex-1 overflow-y-auto">
-          {connection === 'offline' && <OfflineBanner />}
-          <Outlet />
-        </main>
+              <Icon name={item.icon} />
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+        <ShortcutsDialog
+          open={helpOpen}
+          onClose={() => {
+            setHelpOpen(false)
+          }}
+        />
       </div>
-      <StatusLine />
-      <nav aria-label="Main" className="grid grid-cols-4 border-t border-line bg-surface md:hidden">
-        {nav.map((item) => (
-          <Link
-            key={item.to}
-            to={item.to}
-            activeOptions={{ exact: true, includeSearch: false }}
-            className="flex flex-col items-center gap-0.5 py-2 text-2xs text-muted"
-            activeProps={{ className: 'text-accent', 'aria-current': 'page' }}
-          >
-            <Icon name={item.icon} />
-            {item.label}
-          </Link>
-        ))}
-      </nav>
-      <ShortcutsDialog
-        open={helpOpen}
-        onClose={() => {
-          setHelpOpen(false)
-        }}
-      />
-    </div>
+    </AddNzbHost>
   )
 }
