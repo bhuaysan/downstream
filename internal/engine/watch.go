@@ -30,6 +30,9 @@ type watcher struct {
 	interval time.Duration
 	// seen holds the stamps of the candidate files at the last scan.
 	seen map[string]fileStamp
+	// taken holds the files added in this run that are still there
+	// because renaming them failed; they are never added again.
+	taken map[string]fileStamp
 }
 
 // fileStamp is what tells a finished file from one still being written.
@@ -65,7 +68,7 @@ func (w *watcher) scan(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("read watch folder: %w", err)
 	}
-	next := map[string]fileStamp{}
+	next, taken := map[string]fileStamp{}, map[string]fileStamp{}
 	for _, de := range entries {
 		name := de.Name()
 		if !de.Type().IsRegular() || nzbStem(name) == "" {
@@ -76,20 +79,31 @@ func (w *watcher) scan(ctx context.Context) error {
 			continue // removed since the listing
 		}
 		stamp := fileStamp{size: info.Size(), mtime: info.ModTime()}
-		if prev, ok := w.seen[name]; ok && prev.size == stamp.size && prev.mtime.Equal(stamp.mtime) {
-			w.take(ctx, root, name)
-			continue
+		switch {
+		case w.taken[name].same(stamp):
+			taken[name] = stamp
+		case w.seen[name].same(stamp):
+			if stuck := w.take(ctx, root, name); stuck {
+				taken[name] = stamp
+			}
+		default:
+			next[name] = stamp
 		}
-		next[name] = stamp
 	}
-	w.seen = next
+	w.seen, w.taken = next, taken
 	return nil
+}
+
+// same reports whether two stamps describe the same file content.
+func (s fileStamp) same(o fileStamp) bool {
+	return s.size == o.size && s.mtime.Equal(o.mtime) && !s.mtime.IsZero()
 }
 
 // take adds one file as a job and renames it to <name>.queued, or to
 // <name>.failed when it is not a usable NZB. Other errors leave it for a
-// later scan.
-func (w *watcher) take(ctx context.Context, root *os.Root, name string) {
+// later scan. stuck reports a file that was handled but could not be
+// renamed.
+func (w *watcher) take(ctx context.Context, root *os.Root, name string) (stuck bool) {
 	log := w.e.log.With("file", name)
 	data, err := readCapped(root, name)
 	if err == nil {
@@ -104,11 +118,13 @@ func (w *watcher) take(ctx context.Context, root *os.Root, name string) {
 		suffix = suffixFailed
 	default:
 		log.ErrorContext(ctx, "add watch folder file", "err", err)
-		return
+		return false
 	}
 	if err := root.Rename(name, name+suffix); err != nil {
-		log.ErrorContext(ctx, "rename watch folder file", "err", err)
+		log.ErrorContext(ctx, "rename watch folder file; it is not added again in this run", "err", err)
+		return true
 	}
+	return false
 }
 
 // readCapped reads a file of the watch folder, at most nzb.MaxSize bytes.
