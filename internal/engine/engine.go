@@ -61,7 +61,9 @@ func New(d Deps) *Engine {
 // Run loads the queue from the store, resumes unfinished jobs from their
 // bitmaps (jobs saved as "downloading" become "queued" until a segment is
 // handed out again), starts the server runners, the flusher, the reporter
-// and the watcher, and blocks until ctx is cancelled.
+// and the watcher, and blocks until ctx is cancelled. A file whose done
+// bits are set but which is missing on disk, or has a different size than
+// the stored FileSize, gets its done bits cleared and is downloaded again.
 //
 // On cancellation it stops handing out segments, cancels the fetches in
 // flight (their segments stay unfinished), waits for every goroutine,
