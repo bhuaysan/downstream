@@ -468,8 +468,13 @@ func (e *errReader) Read([]byte) (int, error) { return 0, e.err }
 type repeatReader struct{ b byte }
 
 func (r repeatReader) Read(p []byte) (int, error) {
-	for i := range p {
-		p[i] = r.b
+	if len(p) == 0 {
+		return 0, nil
+	}
+	// Doubling copy: much faster than a byte loop for the 50 MiB tests.
+	p[0] = r.b
+	for filled := 1; filled < len(p); filled *= 2 {
+		copy(p[filled:], p[:filled])
 	}
 	return len(p), nil
 }
@@ -498,7 +503,9 @@ func sizedDoc(total int) io.Reader {
 // nzb.go MaxSize: "caps the number of XML bytes Parse accepts"; ErrTooLarge
 // means the document "exceeds MaxSize", so exactly MaxSize is still fine.
 func TestParse_MaxSizeBoundary(t *testing.T) {
+	t.Parallel()
 	t.Run("exactly MaxSize is accepted", func(t *testing.T) {
+		t.Parallel()
 		n, err := nzb.Parse(sizedDoc(nzb.MaxSize))
 		if err != nil {
 			t.Fatalf("Parse: %v", err)
@@ -508,6 +515,7 @@ func TestParse_MaxSizeBoundary(t *testing.T) {
 		}
 	})
 	t.Run("MaxSize+1 is rejected", func(t *testing.T) {
+		t.Parallel()
 		_, err := nzb.Parse(sizedDoc(nzb.MaxSize + 1))
 		if !errors.Is(err, nzb.ErrTooLarge) {
 			t.Fatalf("err = %v, want ErrTooLarge", err)
@@ -518,6 +526,7 @@ func TestParse_MaxSizeBoundary(t *testing.T) {
 // nzb.md "Robustness": limit the size we accept. An endless stream must be cut
 // off at the cap instead of being read to the end.
 func TestParse_EndlessInput(t *testing.T) {
+	t.Parallel()
 	r := io.MultiReader(strings.NewReader(sizedPrefix), repeatReader{'a'})
 	_, err := nzb.Parse(r)
 	if !errors.Is(err, nzb.ErrTooLarge) {
@@ -528,6 +537,7 @@ func TestParse_EndlessInput(t *testing.T) {
 // nzb.go MaxSize: "measured after gzip decompression so a small compressed
 // file cannot expand without limit" (zip bomb).
 func TestParse_GzipBomb(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	zw, err := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
 	if err != nil {

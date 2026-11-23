@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"downstream/internal/nzb"
 )
@@ -167,6 +168,17 @@ func TestSanitizeFileName_Property(t *testing.T) {
 		}
 		inputs = append(inputs, sb.String())
 	}
+	// Long strings, so the 255-byte cap is hit with multi-byte runes and with
+	// dots at arbitrary places (name.go: SanitizeFileName length cap).
+	longAlphabet := []string{"a", "ä", "日", "😀", ".", ".rar", ".mkv", "/", " ", "\x00", strings.Repeat("e", 40)}
+	rng = rand.New(rand.NewSource(2))
+	for i := 0; i < 500; i++ {
+		var sb strings.Builder
+		for j, n := 0, 50+rng.Intn(400); j < n; j++ {
+			sb.WriteString(longAlphabet[rng.Intn(len(longAlphabet))])
+		}
+		inputs = append(inputs, sb.String())
+	}
 	isControl := func(r rune) bool { return r < 0x20 || r == 0x7f }
 	bad := 0
 	for _, in := range inputs {
@@ -174,6 +186,15 @@ func TestSanitizeFileName_Property(t *testing.T) {
 			"SanitizeFileName": nzb.SanitizeFileName(in),
 			"NameFromSubject":  nzb.NameFromSubject(in),
 		} {
+			// name.go: the result is at most 255 bytes and stays valid UTF-8
+			// when the input is valid UTF-8.
+			if len(got) > 255 || (utf8.ValidString(in) && !utf8.ValidString(got)) {
+				bad++
+				if bad <= 10 {
+					t.Errorf("%s(%.40q...) has %d bytes, valid UTF-8 = %v; want <= 255 bytes and valid UTF-8",
+						fn, in, len(got), utf8.ValidString(got))
+				}
+			}
 			if got == "" || got == "." || got == ".." || strings.HasPrefix(got, ".") ||
 				strings.ContainsAny(got, `/\`) || strings.IndexFunc(got, isControl) >= 0 {
 				bad++
