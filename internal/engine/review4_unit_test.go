@@ -111,6 +111,12 @@ const twoFileNZB = `<?xml version="1.0" encoding="UTF-8"?>
 // stops it when the test ends.
 func unitEngine(t *testing.T) (*Engine, *store.Store) {
 	t.Helper()
+	return unitEngineWith(t, 50*time.Millisecond)
+}
+
+// unitEngineWith is unitEngine with the given flush interval.
+func unitEngineWith(t *testing.T, flush time.Duration) (*Engine, *store.Store) {
+	t.Helper()
 	root := t.TempDir()
 	st, err := store.Open(t.Context(), filepath.Join(root, "downstream.db"))
 	if err != nil {
@@ -130,7 +136,7 @@ func unitEngine(t *testing.T) (*Engine, *store.Store) {
 		Store:         st,
 		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
 		DataDir:       dataDir,
-		FlushInterval: 50 * time.Millisecond,
+		FlushInterval: flush,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
