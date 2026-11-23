@@ -1,0 +1,166 @@
+// Command downstream is the Usenet downloader daemon.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"golang.org/x/sync/errgroup"
+
+	"downstream/internal/api"
+	"downstream/internal/config"
+	"downstream/internal/webui"
+	"downstream/web"
+)
+
+// shutdownTimeout bounds how long open requests may take after SIGINT/SIGTERM.
+const shutdownTimeout = 10 * time.Second
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Args[1:], os.LookupEnv, os.Stderr)
+	stop()
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "downstream:", err)
+		os.Exit(1)
+	}
+}
+
+// run starts the daemon and blocks until ctx is cancelled and the server has
+// shut down, or until startup fails.
+func run(ctx context.Context, args []string, lookupEnv func(string) (string, bool), logOut io.Writer) error {
+	cfg, err := loadConfig(args, lookupEnv, logOut)
+	if err != nil {
+		return err
+	}
+
+	level, err := cfg.SlogLevel()
+	if err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	logHandler := slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: level})
+	logger := slog.New(logHandler)
+
+	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
+		return fmt.Errorf("create data dir: %w", err)
+	}
+	if cfg.APIKey == "" {
+		key, path, created, err := config.LoadOrCreateAPIKey(cfg.DataDir)
+		if err != nil {
+			return fmt.Errorf("api key: %w", err)
+		}
+		cfg.APIKey = key
+		if created {
+			logger.InfoContext(ctx, "generated API key", "file", path)
+		} else {
+			logger.DebugContext(ctx, "loaded API key", "file", path)
+		}
+	}
+
+	dist, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		return fmt.Errorf("open embedded web UI: %w", err)
+	}
+
+	ui, err := webui.New(dist)
+	if err != nil {
+		return fmt.Errorf("web UI: %w", err)
+	}
+
+	srv := &http.Server{
+		Handler: api.NewRouter(api.Deps{
+			Logger: logger,
+			APIKey: cfg.APIKey,
+			UI:     ui,
+		}),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(logHandler, slog.LevelWarn),
+		// Requests must not see the signal: Shutdown lets them finish.
+		BaseContext: func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
+	}
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen: %w", err)
+	}
+	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "data_dir", cfg.DataDir)
+
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("serve http: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		<-gctx.Done()
+		logger.InfoContext(ctx, "shutting down")
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			return fmt.Errorf("shut down http server: %w", err)
+		}
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return err //nolint:wrapcheck // both goroutines already wrap their errors
+	}
+	logger.InfoContext(ctx, "stopped")
+	return nil
+}
+
+// loadConfig applies, in order: defaults, the config file, DOWNSTREAM_* env
+// and command-line flags.
+func loadConfig(args []string, lookupEnv func(string) (string, bool), out io.Writer) (config.Config, error) {
+	flags := flag.NewFlagSet("downstream", flag.ContinueOnError)
+	// Parse errors are returned and printed once by main; only -h prints usage.
+	flags.SetOutput(io.Discard)
+	configPath := flags.String("config", "config.yaml", "path to config.yaml")
+	dataDir := flags.String("data-dir", "", "data directory (overrides config and DOWNSTREAM_DATA_DIR)")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			flags.SetOutput(out)
+			flags.Usage()
+		}
+		return config.Config{}, fmt.Errorf("%w (run with -h for usage)", err)
+	}
+	if flags.NArg() > 0 {
+		return config.Config{}, fmt.Errorf("unexpected arguments: %v", flags.Args())
+	}
+
+	// The default config.yaml is optional; a path given with --config is not.
+	explicit := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "config" {
+			explicit = true
+		}
+	})
+
+	cfg, err := config.Load(*configPath, explicit, lookupEnv)
+	if err != nil {
+		return config.Config{}, fmt.Errorf("load config: %w", err)
+	}
+	if *dataDir != "" {
+		cfg.DataDir = *dataDir
+	}
+	if err := cfg.Validate(); err != nil {
+		return config.Config{}, fmt.Errorf("config: %w", err)
+	}
+	return cfg, nil
+}

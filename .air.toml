@@ -1,0 +1,20 @@
+# Live reload for `make dev`. Rebuilds and restarts the daemon when Go files
+# or config.yaml change. The web UI is served by Vite in dev, not from here.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/downstream ./cmd/downstream"
+  entrypoint = ["./tmp/downstream"]
+  include_ext = ["go", "yaml"]
+  exclude_dir = ["bin", "data", "docs", "tmp", "web/node_modules", "web/dist", "web/src"]
+  exclude_regex = ["_test\\.go$"]
+  delay = 300
+  send_interrupt = true
+  kill_delay = "5s"
+
+[log]
+  main_only = true
+
+[misc]
+  clean_on_exit = true

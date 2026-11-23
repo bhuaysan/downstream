@@ -1,7 +1,10 @@
 # Build output
 /bin/
-/web/dist/
+/tmp/
+/web/dist/*
+!/web/dist/.gitkeep
 /web/node_modules/
+/web/*.tsbuildinfo
 
 # Local config, data and secrets
 /config.yaml
