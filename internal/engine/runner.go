@@ -146,11 +146,12 @@ func (e *Engine) poolConfig(srv store.Server) nntp.Config {
 	return cfg
 }
 
-// serverDown applies a down state to the scheduler, records the segments
-// it left without a candidate, saves the server status and shows a
-// warning.
+// serverDown saves the server status and shows a warning, then applies
+// the down state to the scheduler and records the segments it left
+// without a candidate.
 func (e *Engine) serverDown(ctx context.Context, srv store.Server, state serverState, cause error) {
-	e.changeServers(ctx, func() []missed { return e.sched.setServerState(srv.ID, state) })
+	// The warning comes first: booking the missed segments can finish a
+	// job, and its end must not be visible before the reason.
 	status, w := downWarning(srv, state, cause)
 	if err := e.deps.Store.SetServerStatus(ctx, srv.ID, status, time.Now()); err != nil && ctx.Err() == nil {
 		e.log.ErrorContext(ctx, "save server status", "server", srv.Name, "err", err)
@@ -163,6 +164,7 @@ func (e *Engine) serverDown(ctx context.Context, srv store.Server, state serverS
 	e.publishStatus()
 	e.mu.Unlock()
 	e.log.WarnContext(ctx, "server down", "server", srv.Name, "status", status, "err", cause)
+	e.changeServers(ctx, func() []missed { return e.sched.setServerState(srv.ID, state) })
 }
 
 // serverUp makes an unreachable server usable again after a successful
