@@ -45,7 +45,7 @@ type sched struct {
 	tiers  []int
 	jobs   []*queuedJob // queue order
 	byID   map[string]*queuedJob
-	queues map[int][]*pending // failover queues by tier priority
+	queues map[int]*failoverQueue // by tier priority
 	parked []*pending
 }
 
@@ -140,9 +140,11 @@ type queuedJob struct {
 	id     string
 	paused bool
 	// first: the next task of the job carries FirstOfJob.
-	first    bool
-	files    []*queuedFile
-	inflight int
+	first bool
+	files []*queuedFile
+	// fileCursor: no file below it has a fresh segment to hand out.
+	fileCursor int
+	inflight   int
 }
 
 // queuedFile is the scheduler's state of one file.
@@ -171,6 +173,8 @@ type pending struct {
 	file  int
 	seg   int
 	tried []string
+	// dead marks a segment taken from or dropped out of a failover queue.
+	dead bool
 }
 
 // newSched returns an empty, unpaused scheduler without servers.
@@ -179,7 +183,7 @@ func newSched() *sched {
 		wake:    make(chan struct{}),
 		servers: map[string]*serverEntry{},
 		byID:    map[string]*queuedJob{},
-		queues:  map[int][]*pending{},
+		queues:  map[int]*failoverQueue{},
 	}
 }
 
@@ -330,6 +334,7 @@ func (s *sched) release(id string, file int) {
 		return
 	}
 	j.files[file].heldBack = false
+	j.fileCursor = min(j.fileCursor, file)
 	s.broadcast()
 }
 
@@ -381,13 +386,10 @@ func (s *sched) take(server string) (task, bool) {
 	if s.paused || !ok || sv.state != serverUsable {
 		return task{}, false
 	}
-	q := s.queues[sv.priority]
-	for i, p := range q {
-		if slices.Contains(p.tried, server) {
-			continue
+	if q, ok := s.queues[sv.priority]; ok {
+		if p, ok := q.take(server); ok {
+			return s.handOut(p.job, p.file, p.seg, p.tried, sv.priority), true
 		}
-		s.setQueue(sv.priority, slices.Delete(q, i, i+1))
-		return s.handOut(p.job, p.file, p.seg, p.tried, sv.priority), true
 	}
 	if best, ok := s.firstUsableTier(nil); !ok || best != sv.priority {
 		return task{}, false
@@ -402,20 +404,22 @@ func (s *sched) takeFresh(tier int) (task, bool) {
 		if j.paused {
 			continue
 		}
-		for fi, f := range j.files {
-			if f.heldBack {
-				continue
+		for fi := j.fileCursor; fi < len(j.files); fi++ {
+			f := j.files[fi]
+			if !f.heldBack {
+				for f.cursor < f.segments && !f.fresh(f.cursor) {
+					f.cursor++
+				}
+				if f.cursor < f.segments {
+					seg := f.cursor
+					f.busy.Set(seg)
+					f.cursor++
+					return s.handOut(j, fi, seg, nil, tier), true
+				}
 			}
-			for f.cursor < f.segments && !f.fresh(f.cursor) {
-				f.cursor++
+			if fi == j.fileCursor {
+				j.fileCursor++
 			}
-			if f.cursor == f.segments {
-				continue
-			}
-			seg := f.cursor
-			f.busy.Set(seg)
-			f.cursor++
-			return s.handOut(j, fi, seg, nil, tier), true
 		}
 	}
 	return task{}, false
@@ -503,10 +507,10 @@ func (s *sched) requeue(t task) {
 	case j.paused:
 		s.drop(p)
 	case s.usableIn(t.tier, p.tried):
-		s.setQueue(t.tier, slices.Insert(s.queues[t.tier], 0, p))
+		s.queue(t.tier).pushFront(p)
 	default:
 		if tier, ok := s.firstUsableTier(p.tried); ok {
-			s.setQueue(tier, append(s.queues[tier], p))
+			s.queue(tier).pushBack(p)
 		} else {
 			s.parked = append(s.parked, p)
 		}
@@ -604,7 +608,7 @@ func (s *sched) place(p *pending) (result, bool) {
 		return result{}, false
 	}
 	if tier, ok := s.firstUsableTier(p.tried); ok {
-		s.setQueue(tier, append(s.queues[tier], p))
+		s.queue(tier).pushBack(p)
 	} else {
 		s.parked = append(s.parked, p)
 	}
@@ -617,19 +621,17 @@ func (s *sched) place(p *pending) (result, bool) {
 // that were marked missing and wakes the workers. The caller holds s.mu.
 func (s *sched) replan() []missed {
 	defer s.broadcast()
+	old := s.queues
+	s.queues = map[int]*failoverQueue{}
 	var moved []*pending
-	for _, tier := range slices.Sorted(maps.Keys(s.queues)) {
-		q := s.queues[tier]
-		kept := q[:0]
-		for _, p := range q {
+	for _, tier := range slices.Sorted(maps.Keys(old)) {
+		for _, p := range old[tier].all() {
 			if s.usableIn(tier, p.tried) {
-				kept = append(kept, p)
+				s.queue(tier).pushBack(p)
 			} else {
 				moved = append(moved, p)
 			}
 		}
-		clear(q[len(kept):])
-		s.setQueue(tier, kept)
 	}
 	moved = append(moved, s.parked...)
 	s.parked = nil
@@ -663,39 +665,35 @@ func (s *sched) drop(p *pending) {
 	f := p.job.files[p.file]
 	f.busy.Clear(p.seg)
 	f.cursor = min(f.cursor, p.seg)
+	p.job.fileCursor = min(p.job.fileCursor, p.file)
 }
 
 // dropPending drops every pending segment of job j. The caller holds s.mu.
 func (s *sched) dropPending(j *queuedJob) {
-	for tier, q := range s.queues {
-		s.setQueue(tier, s.dropOf(q, j))
-	}
-	s.parked = s.dropOf(s.parked, j)
-}
-
-// dropOf drops the segments of job j from q and returns the rest. The
-// caller holds s.mu.
-func (s *sched) dropOf(q []*pending, j *queuedJob) []*pending {
-	kept := q[:0]
-	for _, p := range q {
-		if p.job == j {
+	ofJob := func(p *pending) bool { return p.job == j }
+	for _, q := range s.queues {
+		for _, p := range q.remove(ofJob) {
 			s.drop(p)
-		} else {
-			kept = append(kept, p)
 		}
 	}
-	clear(q[len(kept):])
-	return kept
+	s.parked = slices.DeleteFunc(s.parked, func(p *pending) bool {
+		if ofJob(p) {
+			s.drop(p)
+			return true
+		}
+		return false
+	})
 }
 
-// setQueue stores the failover queue of a tier, dropping empty ones. The
-// caller holds s.mu.
-func (s *sched) setQueue(tier int, q []*pending) {
-	if len(q) == 0 {
-		delete(s.queues, tier)
-		return
+// queue returns the failover queue of a tier, creating it. The caller
+// holds s.mu.
+func (s *sched) queue(tier int) *failoverQueue {
+	q, ok := s.queues[tier]
+	if !ok {
+		q = newFailoverQueue()
+		s.queues[tier] = q
 	}
-	s.queues[tier] = q
+	return q
 }
 
 // usableIn reports whether tier has a usable server that has not tried
