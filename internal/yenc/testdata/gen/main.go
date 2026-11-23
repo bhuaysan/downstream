@@ -56,18 +56,19 @@ func critical(o byte) bool {
 	return o == 0x00 || o == 0x0A || o == 0x0D || o == 0x3D
 }
 
-// encodeBody yEnc-encodes data into CRLF-terminated lines of at most lineLen
-// columns. extra escapes some non-critical bytes too. splitEsc puts the '='
+// encodeBody yEnc-encodes data into lines of at most lineLen columns, each
+// terminated by eol. extra escapes some non-critical bytes too, but only when
+// the escape character itself is not critical. splitEsc puts the '='
 // of an escape at the end of a line and its escaped byte at the start of the
 // next line (broken encoders, yenc.md "Decoding rule").
-func encodeBody(data []byte, extra, splitEsc bool) []byte {
+func encodeBody(data []byte, extra, splitEsc bool, eol string) []byte {
 	var lines [][]token
 	var cur []token
 	width := 0
 	for i, b := range data {
 		o := b + 42
 		esc := critical(o)
-		if extra && !esc && i%7 == 3 && o+64 != 'y' {
+		if extra && !esc && i%7 == 3 && o+64 != 'y' && !critical(o+64) {
 			esc = true
 		}
 		if !esc {
@@ -110,18 +111,20 @@ func encodeBody(data []byte, extra, splitEsc bool) []byte {
 		for _, t := range line {
 			out.Write(t.enc)
 		}
-		out.WriteString("\r\n")
+		out.WriteString(eol)
 	}
 	return out.Bytes()
 }
 
 // decodeData is an independent yEnc body decoder used only to verify the
-// generated files. Keyword lines are skipped, and an '=' at the end of a line
-// escapes the first byte of the next line.
+// generated files. Lines end in LF, with an optional preceding CR. Keyword
+// lines are skipped, and an '=' at the end of a line escapes the first byte
+// of the next line.
 func decodeData(src []byte) []byte {
 	var out []byte
 	esc := false
-	for _, line := range bytes.Split(src, []byte("\r\n")) {
+	for _, line := range bytes.Split(src, []byte("\n")) {
+		line = bytes.TrimSuffix(line, []byte("\r"))
 		if bytes.HasPrefix(line, []byte("=y")) {
 			continue
 		}
@@ -155,24 +158,29 @@ type singleOpts struct {
 	keyword  string // extra =y keyword line after =ybegin
 	yendSize int    // =yend size override (0 means real length)
 	lowerCRC bool   // lowercase hex without leading zeros
+	lfOnly   bool   // LF line endings instead of CRLF
 }
 
 func singleArticle(name string, data []byte, o singleOpts) []byte {
-	var b bytes.Buffer
-	fmt.Fprintf(&b, "=ybegin line=%d size=%d name=%s\r\n", lineLen, len(data), name)
-	if o.keyword != "" {
-		b.WriteString(o.keyword + "\r\n")
+	eol := "\r\n"
+	if o.lfOnly {
+		eol = "\n"
 	}
-	b.Write(encodeBody(data, o.extra, o.splitEsc))
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "=ybegin line=%d size=%d name=%s%s", lineLen, len(data), name, eol)
+	if o.keyword != "" {
+		b.WriteString(o.keyword + eol)
+	}
+	b.Write(encodeBody(data, o.extra, o.splitEsc, eol))
 	size := len(data)
 	if o.yendSize != 0 {
 		size = o.yendSize
 	}
 	crc := crc32.ChecksumIEEE(data)
 	if o.lowerCRC {
-		fmt.Fprintf(&b, "=yend size=%d crc32=%x\r\n", size, crc)
+		fmt.Fprintf(&b, "=yend size=%d crc32=%x%s", size, crc, eol)
 	} else {
-		fmt.Fprintf(&b, "=yend size=%d crc32=%08X\r\n", size, crc)
+		fmt.Fprintf(&b, "=yend size=%d crc32=%08X%s", size, crc, eol)
 	}
 	return b.Bytes()
 }
@@ -181,7 +189,7 @@ func partArticle(name string, part, total, fileSize, begin, end int, data []byte
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "=ybegin part=%d total=%d line=%d size=%d name=%s\r\n", part, total, lineLen, fileSize, name)
 	fmt.Fprintf(&b, "=ypart begin=%d end=%d\r\n", begin, end)
-	b.Write(encodeBody(data, false, false))
+	b.Write(encodeBody(data, false, false, "\r\n"))
 	fmt.Fprintf(&b, "=yend size=%d part=%d pcrc32=%08X", len(data), part, pcrc)
 	if fileCRC != nil {
 		fmt.Fprintf(&b, " crc32=%08X", *fileCRC)
@@ -309,7 +317,7 @@ func main() {
 	var splitData []byte
 	for seed := int64(1); seed < 10000; seed++ {
 		d := randomBytes(seed, 600)
-		if bytes.Contains(encodeBody(d, false, true), []byte("=\r\n")) {
+		if bytes.Contains(encodeBody(d, false, true, "\r\n"), []byte("=\r\n")) {
 			splitData = d
 			break
 		}
@@ -318,6 +326,20 @@ func main() {
 	add("escape_at_line_end.yenc", singleArticle("split.bin", splitData, singleOpts{splitEsc: true}), splitData,
 		vector{Name: "split.bin", FileSize: len(splitData), HeaderSize: len(splitData),
 			HeaderCRC32: fmt.Sprintf("%08x", crc32.ChecksumIEEE(splitData)), Expect: "ok"})
+
+	// 8b. Same as 8 with LF-only line endings.
+	var splitLFData []byte
+	for seed := int64(1); seed < 10000; seed++ {
+		d := randomBytes(seed, 600)
+		if bytes.Contains(encodeBody(d, false, true, "\n"), []byte("=\n")) {
+			splitLFData = d
+			break
+		}
+	}
+	must(splitLFData != nil, "no seed that splits an escape at an LF line end")
+	add("escape_at_line_end_lf.yenc", singleArticle("split.bin", splitLFData, singleOpts{splitEsc: true, lfOnly: true}), splitLFData,
+		vector{Name: "split.bin", FileSize: len(splitLFData), HeaderSize: len(splitLFData),
+			HeaderCRC32: fmt.Sprintf("%08x", crc32.ChecksumIEEE(splitLFData)), Expect: "ok"})
 
 	// 9. Unknown =y keyword line between =ybegin and the data.
 	kw := randomBytes(9, 300)
