@@ -292,14 +292,15 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 		return err
 	}
 	dir, dirErr := jobPath(e.paths.Incomplete, j.rec.Dir)
-	e.unlink(j)
+	// No new worker can take the job now; its fetches are cancelled.
+	j.deleting = true
+	e.sched.setJobPaused(id, true)
+	j.cancel()
 	e.mu.Unlock()
-	// The job is gone from memory: the rest must not stop half-way.
+	// The job is being removed: the rest must not stop half-way.
 	ctx, cancel := detached(ctx)
 	defer cancel()
 
-	// No new worker can take the job now; wait for the ones that fetch
-	// or write for it (their fetches are cancelled).
 	j.writers.Wait()
 	if err := e.forget(ctx, j); err != nil {
 		return err
@@ -317,19 +318,38 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 	return nil
 }
 
-// forget closes the files of an unlinked job, deletes it from the store
-// and publishes job.removed.
+// forget closes the files of a job that DeleteJob holds, deletes it from
+// the store, removes it from the queue and publishes job.removed. When the
+// store delete fails, the job goes back to work at its position.
 func (e *Engine) forget(ctx context.Context, j *job) error {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.closeFiles(j)
 	if err := e.deps.Store.DeleteJob(ctx, j.rec.ID); err != nil {
+		finish := e.putBack(ctx, j)
+		e.mu.Unlock()
+		if finish {
+			e.finishDownload(ctx, j)
+		}
 		return jobErr(j.rec.ID, err)
 	}
+	defer e.mu.Unlock()
+	e.unlink(j)
 	e.events.publish(EventJobRemoved, JobRemoved{ID: j.rec.ID})
 	e.publishStatus()
 	e.log.InfoContext(ctx, "job deleted", "job", j.rec.ID)
 	return nil
+}
+
+// putBack undoes what DeleteJob did to a job it could not delete. It
+// reports whether the job must be finished because its download ended
+// meanwhile. The caller holds e.mu.
+func (e *Engine) putBack(ctx context.Context, j *job) (finish bool) {
+	j.deleting = false
+	j.ctx, j.cancel = jobContext(ctx)
+	e.sched.setJobPaused(j.rec.ID, j.rec.State == store.StatePaused)
+	finish = j.doneReported && j.downloaded()
+	j.doneReported = j.doneReported && !finish
+	return finish
 }
 
 // SetPaused pauses or resumes all downloads. While paused no segments are

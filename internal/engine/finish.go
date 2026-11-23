@@ -119,6 +119,10 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 	if e.jobs[j.rec.ID] != j || j.ending() {
 		return // deleted, failing or already finishing meanwhile
 	}
+	if j.deleting {
+		j.doneReported = true // DeleteJob finishes it if the delete fails
+		return
+	}
 	if !j.downloaded() {
 		// A worker has not recorded its complete file yet, or volumes
 		// were released; account finishes the job once it is.
@@ -195,7 +199,7 @@ func (e *Engine) retryFinishes(ctx context.Context) {
 	defer e.mu.Unlock()
 	var pending []*job
 	for _, j := range e.queue {
-		if j.finishPending {
+		if j.finishPending && !j.deleting {
 			pending = append(pending, j)
 		}
 	}

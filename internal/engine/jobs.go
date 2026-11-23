@@ -54,8 +54,11 @@ type job struct {
 	// finishPending: FinishJob failed; the flusher retries it.
 	finishPending bool
 	// doneReported: the scheduler reported JobDone before every file was
-	// recorded as complete; the last account finishes the job.
+	// recorded as complete, or while the job was being deleted; the job is
+	// finished once both are over.
 	doneReported bool
+	// deleting is set while DeleteJob removes the job; it gets no leases.
+	deleting bool
 }
 
 // progressMark is the progress a job.updated event showed.
@@ -308,15 +311,20 @@ func (e *Engine) renumber() {
 }
 
 // closeFiles closes the files and the directory of a job that no worker
-// writes to any more. The caller holds e.mu.
+// writes to any more. They are opened again on the next write; each file
+// keeps its size for that. The caller holds e.mu.
 func (e *Engine) closeFiles(j *job) {
 	for _, f := range j.files {
 		if f.writer == nil {
 			continue
 		}
+		if size := f.writer.size(); size > 0 {
+			f.knownSize = size
+		}
 		if err := f.writer.close(); err != nil {
 			e.log.Error("close file", "job", j.rec.ID, "file", f.name, "err", err)
 		}
+		f.writer = nil
 	}
 	if j.root != nil {
 		if err := j.root.Close(); err != nil {
@@ -354,7 +362,7 @@ func (e *Engine) acquire(ctx context.Context, t task) (*lease, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	j, ok := e.jobs[t.Job]
-	if !ok || j.failure != "" {
+	if !ok || j.failure != "" || j.deleting {
 		return nil, errJobGone
 	}
 	if t.FirstOfJob {
