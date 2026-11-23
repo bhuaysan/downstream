@@ -17,10 +17,34 @@ import { useToast } from '../components/ui/toastContext'
 // Not linked from the navigation; open /design in `pnpm dev`.
 
 const results = [
-  { name: 'The.Expanse.S02E01.Safe.1080p.BluRay.x264-ROVERS', tags: ['1080p', 'BluRay'], size: '3.21 GB', age: '2431d', seen: 3 },
-  { name: 'The.Expanse.S02E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb', tags: ['1080p', 'WEB-DL'], size: '2.74 GB', age: '1802d', seen: 2 },
-  { name: 'The.Expanse.S02E02.Doors.and.Corners.1080p.BluRay.x264-ROVERS', tags: ['1080p', 'BluRay'], size: '3.19 GB', age: '2431d', seen: 3 },
-  { name: 'The.Expanse.S02E04.Godspeed.1080p.BluRay.DTS.x264-DEMAND', tags: ['1080p', 'BluRay', 'DTS'], size: '4.48 GB', age: '2190d', seen: 1 },
+  {
+    name: 'The.Expanse.S02E01.Safe.1080p.BluRay.x264-ROVERS',
+    tags: ['1080p', 'BluRay'],
+    size: '3.21 GB',
+    age: '2431d',
+    seen: 3,
+  },
+  {
+    name: 'The.Expanse.S02E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb',
+    tags: ['1080p', 'WEB-DL'],
+    size: '2.74 GB',
+    age: '1802d',
+    seen: 2,
+  },
+  {
+    name: 'The.Expanse.S02E02.Doors.and.Corners.1080p.BluRay.x264-ROVERS',
+    tags: ['1080p', 'BluRay'],
+    size: '3.19 GB',
+    age: '2431d',
+    seen: 3,
+  },
+  {
+    name: 'The.Expanse.S02E04.Godspeed.1080p.BluRay.DTS.x264-DEMAND',
+    tags: ['1080p', 'BluRay', 'DTS'],
+    size: '4.48 GB',
+    age: '2190d',
+    seen: 1,
+  },
 ]
 
 export function DesignPage() {
@@ -36,7 +60,9 @@ export function DesignPage() {
       <header className="flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Components</h1>
-          <p className="mt-1 text-sm text-muted">Base components on the Graphite tokens. Switch the theme to check both.</p>
+          <p className="mt-1 text-sm text-muted">
+            Base components on the Graphite tokens. Switch the theme to check both.
+          </p>
         </div>
         <ThemeToggle />
       </header>
@@ -71,18 +97,27 @@ export function DesignPage() {
           <Button size="sm" variant="ghost" icon="chevronDown" aria-label="More" />
         </div>
         <p className="flex items-center gap-2 text-sm text-muted">
-          Press <Kbd>/</Kbd> to search, <Kbd>g</Kbd> <Kbd>q</Kbd> for the queue, <Kbd>?</Kbd> for all shortcuts.
+          Press <Kbd>/</Kbd> to search, <Kbd>g</Kbd> <Kbd>q</Kbd> for the queue, <Kbd>?</Kbd> for
+          all shortcuts.
         </p>
       </Section>
 
       <Section title="Fields">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Host" hint="The news server's address, without a port.">
-            {({ id, describedBy }) => <Input id={id} aria-describedby={describedBy} defaultValue="news.eweka.nl" mono />}
+            {({ id, describedBy }) => (
+              <Input id={id} aria-describedby={describedBy} defaultValue="news.eweka.nl" mono />
+            )}
           </Field>
           <Field label="Port" error="Port must be between 1 and 65535.">
             {({ id, describedBy, invalid }) => (
-              <Input id={id} aria-describedby={describedBy} aria-invalid={invalid} defaultValue="70000" mono />
+              <Input
+                id={id}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                defaultValue="70000"
+                mono
+              />
             )}
           </Field>
           <Field label="Category">
@@ -122,10 +157,22 @@ export function DesignPage() {
           <Badge tone="danger">Failed</Badge>
         </div>
         <div className="flex flex-wrap items-center gap-5 text-sm">
-          <span className="flex items-center gap-2"><StatusDot state="ok" />altitude 38</span>
-          <span className="flex items-center gap-2"><StatusDot state="waiting" />nordlicht searching</span>
-          <span className="flex items-center gap-2 text-danger"><StatusDot state="failed" />brackwater timed out</span>
-          <span className="flex items-center gap-2 text-muted"><StatusDot state="idle" />kestrel disabled</span>
+          <span className="flex items-center gap-2">
+            <StatusDot state="ok" />
+            altitude 38
+          </span>
+          <span className="flex items-center gap-2">
+            <StatusDot state="waiting" />
+            nordlicht searching
+          </span>
+          <span className="flex items-center gap-2 text-danger">
+            <StatusDot state="failed" />
+            brackwater timed out
+          </span>
+          <span className="flex items-center gap-2 text-muted">
+            <StatusDot state="idle" />
+            kestrel disabled
+          </span>
         </div>
         <div className="grid max-w-xl gap-3">
           <Progress label="Downloading" value={0.74} tone="info" note="74% · 38.4 MB/s" />
@@ -192,7 +239,10 @@ export function DesignPage() {
             ))}
           </tbody>
         </Table>
-        <div className="flex flex-col gap-2 rounded-lg border border-line p-3" aria-label="Loading results">
+        <div
+          className="flex flex-col gap-2 rounded-lg border border-line p-3"
+          aria-label="Loading results"
+        >
           {[0, 1, 2].map((i) => (
             <div key={i} className="flex items-center gap-4">
               <Skeleton className="h-3.5 flex-1" />
@@ -293,7 +343,8 @@ export function DesignPage() {
         }
       >
         <p className="text-sm text-muted">
-          The jobs leave the queue. Files already downloaded stay on disk unless you tick the box below.
+          The jobs leave the queue. Files already downloaded stay on disk unless you tick the box
+          below.
         </p>
       </Dialog>
 
@@ -307,7 +358,9 @@ export function DesignPage() {
       >
         <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
           <dt className="text-muted">State</dt>
-          <dd><Badge tone="info">Downloading</Badge></dd>
+          <dd>
+            <Badge tone="info">Downloading</Badge>
+          </dd>
           <dt className="text-muted">Progress</dt>
           <dd className="font-mono text-xs">2.03 of 2.74 GB · 74%</dd>
           <dt className="text-muted">Servers</dt>
@@ -329,7 +382,17 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Progress({ label, value, tone, note }: { label: string; value?: number; tone: 'info' | 'warn' | 'ok' | 'muted'; note: string }) {
+function Progress({
+  label,
+  value,
+  tone,
+  note,
+}: {
+  label: string
+  value?: number
+  tone: 'info' | 'warn' | 'ok' | 'muted'
+  note: string
+}) {
   return (
     <div className="grid grid-cols-[7rem_1fr_9rem] items-center gap-3 text-sm">
       <span className="text-muted">{label}</span>

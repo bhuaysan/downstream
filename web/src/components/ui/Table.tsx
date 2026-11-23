@@ -25,11 +25,7 @@ interface ThProps extends ThHTMLAttributes<HTMLTableCellElement> {
 
 export function Th({ sort, onSort, children, className, ...rest }: ThProps) {
   const content = onSort ? (
-    <button
-      type="button"
-      onClick={onSort}
-      className="inline-flex items-center gap-1 hover:text-fg"
-    >
+    <button type="button" onClick={onSort} className="inline-flex items-center gap-1 hover:text-fg">
       {children}
       {sort && sort !== 'none' && (
         <Icon name={sort === 'ascending' ? 'arrowUp' : 'arrowDown'} size={12} />
@@ -76,13 +72,16 @@ export function Tr({ selected = false, flash = false, className, ...rest }: TrPr
 interface TdProps extends TdHTMLAttributes<HTMLTableCellElement> {
   mono?: boolean
   muted?: boolean
+  /** Let the content wrap (the caller sets its own white-space rules). */
+  wrap?: boolean
 }
 
-export function Td({ mono = false, muted = false, className, ...rest }: TdProps) {
+export function Td({ mono = false, muted = false, wrap = false, className, ...rest }: TdProps) {
   return (
     <td
       className={cn(
-        'h-9 px-3 whitespace-nowrap',
+        'h-9 px-3',
+        !wrap && 'whitespace-nowrap',
         mono && 'font-mono text-xs',
         muted && 'text-muted',
         className,

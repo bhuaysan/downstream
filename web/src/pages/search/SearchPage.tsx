@@ -1,0 +1,297 @@
+import { useNavigate } from '@tanstack/react-router'
+import { useEffect, useRef, useState, type JSX } from 'react'
+
+import { useGrab, useRetryIndexer, useStartSearch } from '../../api/mutations'
+import { useCategories, useIndexers, useSearch } from '../../api/queries'
+import type { SearchResult, SearchSort } from '../../api/types'
+import { Button } from '../../components/ui/Button'
+import { Dialog } from '../../components/ui/Dialog'
+import { Select } from '../../components/ui/Field'
+import { useToast } from '../../components/ui/toastContext'
+import { FacetPanel } from './FacetPanel'
+import { IndexerStrip } from './IndexerStrip'
+import { QueryBar } from './QueryBar'
+import { toggleOperator } from './queryText'
+import { ResultsTable, type GrabOptions } from './ResultsTable'
+import {
+  AllFailed,
+  FailedIndexers,
+  NoIndexer,
+  NoResults,
+  ResultsSkeleton,
+  SearchIdle,
+} from './SearchStates'
+import { SyntaxHelp } from './SyntaxHelp'
+import { useStableResults } from './useStableResults'
+
+const sortLabels: Record<SearchSort, string> = {
+  relevance: 'Best match',
+  age: 'Newest',
+  size: 'Largest',
+  grabs: 'Most grabbed',
+}
+
+export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.Element {
+  const navigate = useNavigate()
+  const toast = useToast()
+
+  const indexers = useIndexers()
+  const categories = useCategories()
+  const start = useStartSearch()
+  const retryIndexer = useRetryIndexer()
+  const grab = useGrab()
+
+  const [draft, setDraft] = useState(q)
+  const [lastQ, setLastQ] = useState(q)
+  if (q !== lastQ) {
+    setLastQ(q)
+    setDraft(q)
+  }
+
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [focused, setFocused] = useState(0)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [grabbing, setGrabbing] = useState<ReadonlySet<string>>(new Set())
+  const resultsRef = useRef<HTMLDivElement>(null)
+
+  const { mutate: startSearch } = start
+  useEffect(() => {
+    if (q) {
+      startSearch({ query: q, sort })
+    }
+  }, [q, sort, startSearch])
+
+  const searchId = q ? (start.data?.id ?? null) : null
+  const snapshot = useSearch(searchId).data
+  const { shown, pending, showAll } = useStableResults(snapshot)
+
+  const [lastSearchId, setLastSearchId] = useState(searchId)
+  if (searchId !== lastSearchId) {
+    setLastSearchId(searchId)
+    setFocused(0)
+    setExpandedId(null)
+  }
+
+  const go = (nextQ: string, nextSort: SearchSort = sort) => {
+    void navigate({
+      to: '/',
+      search: {
+        q: nextQ.trim() || undefined,
+        sort: nextSort === 'relevance' ? undefined : nextSort,
+      },
+    })
+  }
+  const submit = () => {
+    if (draft.trim() === q && q) {
+      startSearch({ query: q, sort })
+    } else {
+      go(draft)
+    }
+  }
+
+  const doGrab = (result: SearchResult, opts: GrabOptions = {}) => {
+    setGrabbing((s) => new Set(s).add(result.id))
+    grab.mutate(
+      { resultId: result.id, ...opts },
+      {
+        onSuccess: (job) => {
+          toast.show({
+            tone: 'success',
+            title: `Queued ${result.title}`,
+            detail: opts.paused ? `Paused, in ${job.category}` : `In ${job.category}`,
+            action: { label: 'Show in queue', onClick: () => void navigate({ to: '/queue' }) },
+          })
+        },
+        onError: (err) => {
+          toast.show({
+            tone: 'error',
+            title: `Could not grab ${result.title}`,
+            detail: err.message,
+          })
+        },
+        onSettled: () => {
+          setGrabbing((s) => {
+            const next = new Set(s)
+            next.delete(result.id)
+            return next
+          })
+        },
+      },
+    )
+  }
+
+  const retry = (indexerId: string) => {
+    if (snapshot) {
+      retryIndexer.mutate({ searchId: snapshot.id, indexerId })
+    }
+  }
+
+  const enabledIndexers = (indexers.data ?? []).filter((i) => i.enabled)
+  const failed =
+    snapshot?.indexers.filter((i) => i.state === 'failed' || i.state === 'timeout') ?? []
+  const allFailed =
+    snapshot !== undefined && !snapshot.running && failed.length === snapshot.indexers.length
+  const facets = snapshot?.facets ?? []
+
+  return (
+    <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
+      <QueryBar
+        value={draft}
+        onChange={setDraft}
+        onSubmit={submit}
+        onLeave={() => resultsRef.current?.focus()}
+        problems={draft === snapshot?.query ? snapshot.problems : []}
+        onHelp={() => {
+          setHelpOpen(true)
+        }}
+      />
+      {snapshot && draft === snapshot.query && snapshot.problems.length > 0 && (
+        <ul id="query-problems" className="-mt-2 flex flex-col gap-0.5 px-1 text-xs text-danger">
+          {snapshot.problems.map((p) => (
+            <li key={`${String(p.start)}-${String(p.end)}`}>
+              <code className="font-mono">{snapshot.query.slice(p.start, p.end)}</code>: {p.message}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {indexers.isSuccess && enabledIndexers.length === 0 ? (
+        <NoIndexer />
+      ) : !q ? (
+        <SearchIdle
+          onRun={go}
+          onHelp={() => {
+            setHelpOpen(true)
+          }}
+        />
+      ) : start.isError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
+        >
+          The search could not start: {start.error.message}
+          <Button size="sm" icon="retry" onClick={submit}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <>
+          {snapshot && (
+            <IndexerStrip
+              indexers={snapshot.indexers}
+              shown={shown.length}
+              total={snapshot.results.length}
+              onRetry={retry}
+            />
+          )}
+          {!snapshot || (snapshot.running && shown.length === 0) ? (
+            <ResultsSkeleton />
+          ) : allFailed ? (
+            <AllFailed indexers={failed} onRetryAll={submit} />
+          ) : !snapshot.running && snapshot.results.length === 0 ? (
+            <NoResults
+              query={q}
+              onRemove={(f) => {
+                go(toggleOperator(q, f))
+              }}
+            />
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
+              <aside className="hidden lg:block">
+                <FacetPanel
+                  facets={facets}
+                  query={q}
+                  onToggle={(op) => {
+                    go(toggleOperator(q, op))
+                  }}
+                />
+              </aside>
+              <section className="flex min-w-0 flex-col gap-3">
+                {failed.length > 0 && <FailedIndexers indexers={failed} onRetry={retry} />}
+                <div className="flex items-center justify-between gap-3">
+                  <Button
+                    size="sm"
+                    icon="chevronDown"
+                    className="lg:hidden"
+                    onClick={() => {
+                      setFiltersOpen(true)
+                    }}
+                  >
+                    Filters
+                  </Button>
+                  <label className="ml-auto flex items-center gap-2 text-xs text-muted">
+                    Sort
+                    <Select
+                      value={sort}
+                      onChange={(e) => {
+                        go(q, e.target.value as SearchSort)
+                      }}
+                      className="h-7 w-36 text-sm"
+                    >
+                      {Object.entries(sortLabels).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                </div>
+                <ResultsTable
+                  results={shown}
+                  indexerCount={snapshot.indexers.length}
+                  focused={focused}
+                  onFocus={setFocused}
+                  expandedId={expandedId}
+                  onExpand={setExpandedId}
+                  menuFor={menuFor}
+                  onMenu={setMenuFor}
+                  categories={categories.data ?? []}
+                  grabbing={grabbing}
+                  onGrab={doGrab}
+                  containerRef={resultsRef}
+                />
+                {pending > 0 && (
+                  <button
+                    type="button"
+                    onClick={showAll}
+                    className="self-center rounded-md border border-line-strong px-3 py-1 text-sm text-fg hover:bg-raised"
+                  >
+                    {pending} more {pending === 1 ? 'result' : 'results'} arrived. Show them
+                  </button>
+                )}
+              </section>
+            </div>
+          )}
+        </>
+      )}
+
+      <SyntaxHelp
+        open={helpOpen}
+        onClose={() => {
+          setHelpOpen(false)
+        }}
+        onInsert={(text) => {
+          setDraft((d: string) => (d.trim() ? `${d.trim()} ${text}` : text))
+        }}
+      />
+      <Dialog
+        variant="drawer"
+        open={filtersOpen}
+        onClose={() => {
+          setFiltersOpen(false)
+        }}
+        title="Filters"
+      >
+        <FacetPanel
+          facets={facets}
+          query={q}
+          onToggle={(op) => {
+            go(toggleOperator(q, op))
+          }}
+        />
+      </Dialog>
+    </div>
+  )
+}

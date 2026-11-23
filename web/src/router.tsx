@@ -5,12 +5,22 @@ import { DesignPage } from './pages/DesignPage'
 import { HistoryPage } from './pages/HistoryPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { QueuePage } from './pages/QueuePage'
-import { SearchPage } from './pages/SearchPage'
+import { parseSearchParams } from './pages/search/searchParams'
+import { SearchRoute } from './pages/search/SearchRoute'
 import { SettingsPage } from './pages/SettingsPage'
 
 const rootRoute = createRootRoute({
   component: AppShell,
   notFoundComponent: NotFoundPage,
+})
+
+// Search is the landing page; the query and sort live in the URL so a
+// search can be reloaded, shared and navigated back to.
+const searchRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/',
+  component: SearchRoute,
+  validateSearch: parseSearchParams,
 })
 
 // The component gallery exists only in development builds.
@@ -19,9 +29,9 @@ const devRoutes = import.meta.env.DEV
   : []
 
 const routeTree = rootRoute.addChildren([
-  createRoute({ getParentRoute: () => rootRoute, path: '/', component: QueuePage }),
+  searchRoute,
+  createRoute({ getParentRoute: () => rootRoute, path: '/queue', component: QueuePage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/history', component: HistoryPage }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/search', component: SearchPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage }),
   ...devRoutes,
 ])

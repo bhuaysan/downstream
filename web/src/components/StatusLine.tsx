@@ -1,0 +1,101 @@
+import { useSetQueuePaused } from '../api/mutations'
+import { useStatus } from '../api/queries'
+import type { JobState } from '../api/types'
+import { useConnection } from '../api/useConnection'
+import { cn } from '../lib/cn'
+import { formatBytes, formatDuration, formatSpeed } from '../lib/format'
+import { Icon } from './ui/Icon'
+import { Kbd } from './ui/Kbd'
+
+const stageLabel: Partial<Record<JobState, string>> = {
+  downloading: 'downloading',
+  verifying: 'verifying',
+  repairing: 'repairing',
+  extracting: 'extracting',
+  cleaning: 'cleaning up',
+}
+
+// The always-visible line at the bottom: speed, what is happening, queue
+// size and ETA, pause, free space, warnings and the connection.
+export function StatusLine() {
+  const { data: status } = useStatus()
+  const connection = useConnection()
+  const pause = useSetQueuePaused()
+
+  const warning = status?.warnings[0]
+  const stage = status?.currentStage ? stageLabel[status.currentStage] : undefined
+
+  return (
+    <footer className="flex h-[34px] shrink-0 items-center gap-5 overflow-hidden border-t border-line bg-bg px-4 font-mono text-xs whitespace-nowrap text-muted md:px-6">
+      <ConnectionDot state={connection} />
+      {status ? (
+        <>
+          <span className="text-fg">↓ {formatSpeed(status.paused ? 0 : status.speed)}</span>
+          {status.paused ? (
+            <span className="text-warn">paused</span>
+          ) : (
+            stage && <span className="text-info">{stage}</span>
+          )}
+          <span className="hidden sm:inline">
+            {status.jobsActive} {status.jobsActive === 1 ? 'job' : 'jobs'} ·{' '}
+            {formatBytes(status.queueLeftBytes)}
+            {status.etaSeconds !== null && ` · ${formatDuration(status.etaSeconds)}`}
+          </span>
+          {status.speedLimit !== null && (
+            <span className="hidden md:inline">limit {formatSpeed(status.speedLimit)}</span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              pause.mutate(!status.paused)
+            }}
+            className="inline-flex items-center gap-1.5 rounded-sm px-1 hover:text-fg"
+          >
+            <Icon name={status.paused ? 'play' : 'pause'} size={12} />
+            {status.paused ? 'resume' : 'pause'}
+            <Kbd className="h-4 min-w-4 text-[10px]">p</Kbd>
+          </button>
+          <span className="ml-auto flex items-center gap-5">
+            {warning && (
+              <span
+                className={cn(
+                  'flex items-center gap-1.5',
+                  warning.kind === 'disk-full' ? 'text-danger' : 'text-warn',
+                )}
+              >
+                <Icon name="alert" size={12} />
+                <span className="max-w-[40ch] truncate font-sans">{warning.message}</span>
+              </span>
+            )}
+            {status.freeBytes !== null && (
+              <span className="hidden lg:inline">{formatBytes(status.freeBytes)} free</span>
+            )}
+          </span>
+        </>
+      ) : (
+        <span>{connection === 'offline' ? 'no connection' : 'connecting…'}</span>
+      )}
+    </footer>
+  )
+}
+
+function ConnectionDot({ state }: { state: ReturnType<typeof useConnection> }) {
+  const label = {
+    connected: 'Connected to Downstream',
+    reconnecting: 'Reconnecting to Downstream',
+    offline: 'Cannot reach Downstream',
+  }[state]
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={cn(
+        'size-2 shrink-0 rounded-full',
+        state === 'connected' && 'bg-accent',
+        state === 'reconnecting' && 'border-[1.5px] border-dashed border-warn',
+        state === 'offline' && 'rounded-[2px] bg-danger',
+      )}
+    />
+  )
+}

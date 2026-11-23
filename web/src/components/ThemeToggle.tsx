@@ -11,7 +11,11 @@ const options: { value: ThemePreference; label: string; icon: IconName }[] = [
 export function ThemeToggle() {
   const [pref, setPref] = useThemePreference()
   return (
-    <div role="radiogroup" aria-label="Theme" className="inline-flex rounded-md border border-line p-0.5">
+    <div
+      role="radiogroup"
+      aria-label="Theme"
+      className="inline-flex rounded-md border border-line p-0.5"
+    >
       {options.map((o) => (
         <button
           key={o.value}
