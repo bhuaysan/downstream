@@ -20,6 +20,8 @@ const (
 	readBufferSize = 64 << 10
 	// quitTimeout bounds how long Close spends sending QUIT.
 	quitTimeout = time.Second
+	// maxMessageIDLen is the longest message-id without angle brackets.
+	maxMessageIDLen = 248
 )
 
 // Conn is one connection to a news server. Dial reads the greeting and
@@ -53,6 +55,7 @@ type Conn struct {
 	// readTimeout fails the Conn when a command is in flight and no bytes
 	// arrive for this long (Config.ReadTimeout).
 	readTimeout time.Duration
+	onFree      func() // see dialConn; may be nil
 
 	// slots holds one token per command in flight. A token is taken before
 	// a command is written and returned when its response has been read.
@@ -97,6 +100,12 @@ func (r *request) appendBody(chunk []byte) {
 	r.bmu.Unlock()
 }
 
+func (r *request) isAbandoned() bool {
+	r.bmu.Lock()
+	defer r.bmu.Unlock()
+	return r.abandoned
+}
+
 func (r *request) abandon() {
 	r.bmu.Lock()
 	r.abandoned = true
@@ -128,6 +137,18 @@ type GroupInfo struct {
 // control characters, spaces or angle brackets are rejected by Body and
 // Stat before anything is sent.
 func Dial(ctx context.Context, cfg Config) (*Conn, error) {
+	return dialConn(ctx, cfg, nil)
+}
+
+// dialConn is Dial with a hook. onFree, if not nil, is called from the
+// reader goroutine, without any Conn lock held, after the Conn freed a
+// pipeline slot whose caller had given up. The Pool uses it to wake
+// callers waiting for a slot.
+func dialConn(ctx context.Context, cfg Config, onFree func()) (*Conn, error) {
+	if strings.ContainsAny(cfg.Username, "\r\n\x00") || strings.ContainsAny(cfg.Password, "\r\n\x00") {
+		// Neither value is part of the error.
+		return nil, fmt.Errorf("%w: credentials contain CR, LF or NUL", ErrAuthFailed)
+	}
 	if cfg.Username != "" && !cfg.TLS && !cfg.AllowInsecureAuth {
 		return nil, ErrInsecureAuth
 	}
@@ -137,7 +158,11 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	}
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 
-	var d net.Dialer
+	readTimeout := cfg.ReadTimeout
+	if readTimeout <= 0 {
+		readTimeout = DefaultReadTimeout
+	}
+	d := net.Dialer{Timeout: readTimeout}
 	nc, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
@@ -177,11 +202,8 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		nc = tconn
 	}
 
-	readTimeout := cfg.ReadTimeout
-	if readTimeout <= 0 {
-		readTimeout = DefaultReadTimeout
-	}
 	c := &Conn{
+		onFree:      onFree,
 		nc:          nc,
 		readTimeout: readTimeout,
 		slots:       make(chan struct{}, depth),
@@ -403,10 +425,11 @@ func (c *Conn) Close() error {
 // brackets (nntp.md "Commands we use"). The id comes from an untrusted NZB,
 // so anything that could end or extend the command line is refused.
 func messageIDCommand(verb, id string) (string, error) {
-	if id == "" || strings.ContainsFunc(id, func(r rune) bool {
+	// RFC 3977 §3.6 and §9.8: at most 250 octets including the brackets.
+	if id == "" || len(id) > maxMessageIDLen || strings.ContainsFunc(id, func(r rune) bool {
 		return isUnsafeCommandRune(r) || r == '<' || r == '>'
 	}) {
-		return "", fmt.Errorf("nntp: invalid message-id %q", id)
+		return "", fmt.Errorf("nntp: invalid message-id %.40q", id)
 	}
 	return verb + " <" + id + ">", nil
 }
@@ -510,14 +533,21 @@ func (c *Conn) head() *request {
 // pipeline slot. After fail it does nothing.
 func (c *Conn) finish(req *request, msg string, err error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if len(c.pending) == 0 || c.pending[0] != req {
+		c.mu.Unlock()
 		return
 	}
 	c.pending = c.pending[1:]
 	req.msg, req.err = msg, err
 	close(req.done)
 	<-c.slots
+	c.mu.Unlock()
+
+	// A caller that is still waiting wakes up and releases its slot itself.
+	// For one that gave up, nobody else announces that the slot is free.
+	if c.onFree != nil && req.isAbandoned() {
+		c.onFree()
+	}
 }
 
 // readLoop is the only reader of the connection. It runs until the

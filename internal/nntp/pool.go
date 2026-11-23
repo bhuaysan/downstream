@@ -20,9 +20,11 @@ const (
 	dialBackoffMax = 2 * time.Second
 	// minJanitorInterval keeps the idle check from spinning on tiny timeouts.
 	minJanitorInterval = 10 * time.Millisecond
-	// abandonedPoll is how often a caller rechecks a connection whose
-	// slots are held by requests whose callers gave up.
-	abandonedPoll = 10 * time.Millisecond
+	// While the limit is lowered by a 400, the pool probes for one more
+	// connection. The delay before the first probe is probeDelayMin; each
+	// refused probe doubles it up to probeDelayMax.
+	probeDelayMin = 2 * time.Second
+	probeDelayMax = 30 * time.Second
 )
 
 // Pool manages the connections to one server.
@@ -63,7 +65,8 @@ const (
 // ErrTooManyConnections lowers the live connection limit to the number of
 // connections currently open (at least one) and logs one warning. While
 // the limit is lowered, the pool tries one more connection than it has,
-// up to MaxConns, at most every 30 s; a refused probe is logged at debug
+// up to MaxConns; the first try comes after 2 s and the delay doubles after
+// each refusal up to 30 s. A refused probe is logged at debug
 // level and keeps the limit, a successful one raises it. While other
 // connections are open, a failed dial of any kind does not fail the call:
 // it waits for one of the open connections instead. Only when no
@@ -74,6 +77,7 @@ type Pool struct {
 	maxConns int
 	depth    int
 	idle     time.Duration
+	dialTime time.Duration // bound for one dial, from Config.ReadTimeout
 
 	ctx    context.Context // cancelled by Close
 	cancel context.CancelFunc
@@ -85,9 +89,14 @@ type Pool struct {
 	dialing  int
 	failures int       // consecutive failed dials
 	nextDial time.Time // no dial before this time
-	failed   error
-	closed   bool
-	notify   chan struct{} // closed and replaced when state changes
+	// limited is set while the limit is lowered by a 400. The pool then
+	// probes for one more connection, no sooner than nextProbe.
+	limited    bool
+	nextProbe  time.Time
+	probeDelay time.Duration
+	failed     error
+	closed     bool
+	notify     chan struct{} // closed and replaced when state changes
 }
 
 type poolConn struct {
@@ -112,6 +121,10 @@ func NewPool(cfg Config, logger *slog.Logger) *Pool {
 	}
 	if p.depth <= 0 {
 		p.depth = DefaultPipelineDepth
+	}
+	p.dialTime = cfg.ReadTimeout
+	if p.dialTime <= 0 {
+		p.dialTime = DefaultReadTimeout
 	}
 	if p.idle <= 0 {
 		p.idle = DefaultIdleTimeout
@@ -198,7 +211,7 @@ func (p *Pool) do(ctx context.Context, op func(*Conn) error) error {
 		err = op(pc.c)
 		p.release(pc)
 		switch {
-		case errors.Is(err, ErrAuthRequired) && !authRetried:
+		case errors.Is(err, ErrAuthRequired) && p.cfg.Username != "" && !authRetried:
 			// The session expired. Drop the connection; the retry dials a
 			// new one, which logs in again.
 			authRetried = true
@@ -251,18 +264,20 @@ func (p *Pool) acquire(ctx context.Context) (*poolConn, error) {
 		var wait time.Duration
 		dial := false
 		open := len(p.conns) + p.dialing
-		// Below the limit the pool may dial. At the limit it may probe with
-		// one more connection once the backoff has passed, in case the
-		// server allows more again.
-		if open < p.limit || (open == p.limit && p.limit < p.maxConns) {
-			if wait = time.Until(p.nextDial); wait <= 0 {
-				dial = true
-				p.dialing++
-			}
+		// Below the limit the pool may dial once the backoff has passed. At
+		// the limit it may probe with one more connection, in case the
+		// server allows more again; while the limit is lowered by a 400
+		// that happens at most every probeInterval.
+		canDial := false
+		switch {
+		case open < p.limit:
+			canDial, wait = true, time.Until(p.nextDial)
+		case open == p.limit && p.limit < p.maxConns:
+			canDial, wait = true, max(time.Until(p.nextDial), time.Until(p.nextProbe))
 		}
-		if !dial && wait <= 0 && p.slotsBlockedLocked() {
-			// Nothing signals when abandoned requests get their reply.
-			wait = abandonedPoll
+		if canDial && wait <= 0 {
+			dial = true
+			p.dialing++
 		}
 		changed := p.notify
 		p.mu.Unlock()
@@ -304,17 +319,6 @@ func waitChange(ctx context.Context, changed <-chan struct{}, d time.Duration) e
 	}
 }
 
-// slotsBlockedLocked reports whether some connection has fewer calls than
-// slots but all slots held, that is, by callers that gave up.
-func (p *Pool) slotsBlockedLocked() bool {
-	for _, pc := range p.conns {
-		if pc.inflight < p.depth && pc.c.slotsInUse() >= p.depth {
-			return true
-		}
-	}
-	return false
-}
-
 // dial opens one connection; the caller has already counted it in
 // p.dialing. It returns the new connection with its slot reserved, or an
 // error. retry reports that the caller should look for another connection
@@ -322,8 +326,12 @@ func (p *Pool) slotsBlockedLocked() bool {
 func (p *Pool) dial(ctx context.Context) (pc *poolConn, retry bool, err error) {
 	dctx, cancel := p.dialContext(ctx)
 	defer cancel()
+	// A server that accepts the connection and then stays silent must not
+	// hold the call forever.
+	dctx, cancelTimeout := context.WithTimeout(dctx, p.dialTime)
+	defer cancelTimeout()
 
-	c, err := Dial(dctx, p.cfg)
+	c, err := dialConn(dctx, p.cfg, p.wake)
 
 	var orphan *Conn
 	pc, orphan, retry, err = p.dialDone(ctx, c, err)
@@ -331,6 +339,13 @@ func (p *Pool) dial(ctx context.Context) (pc *poolConn, retry bool, err error) {
 		_ = orphan.Close()
 	}
 	return pc, retry, err
+}
+
+// wake tells waiting callers that a pipeline slot has been freed.
+func (p *Pool) wake() {
+	p.mu.Lock()
+	p.broadcastLocked()
+	p.mu.Unlock()
 }
 
 // dialDone records the result of a dial. A connection that arrives after
@@ -347,7 +362,12 @@ func (p *Pool) dialDone(ctx context.Context, c *Conn, dialErr error) (pc *poolCo
 		}
 		pc = &poolConn{c: c, inflight: 1, lastUsed: time.Now()}
 		p.conns = append(p.conns, pc)
-		p.limit = max(p.limit, len(p.conns))
+		if len(p.conns) > p.limit {
+			// A probe succeeded.
+			p.limit = len(p.conns)
+			p.limited = false
+			p.nextProbe = time.Time{}
+		}
 		p.failures = 0
 		p.nextDial = time.Time{}
 		return pc, nil, false, nil
@@ -371,7 +391,20 @@ func (p *Pool) dialDone(ctx context.Context, c *Conn, dialErr error) (pc *poolCo
 	case errors.Is(dialErr, ErrTooManyConnections), errors.Is(dialErr, ErrServiceUnavailable):
 		p.limit = max(1, len(p.conns))
 		p.backoffLocked()
-		p.log.WarnContext(ctx, "server has too many connections", "limit", p.limit, "err", dialErr)
+		if p.limited {
+			// Refusals of dials that were already under way when the limit
+			// was lowered arrive before nextProbe and change nothing.
+			if !time.Now().Before(p.nextProbe) {
+				p.probeDelay = min(2*p.probeDelay, probeDelayMax)
+				p.nextProbe = time.Now().Add(p.probeDelay)
+			}
+			p.log.DebugContext(ctx, "connection refused, limit kept", "limit", p.limit, "err", dialErr)
+		} else {
+			p.limited = true
+			p.probeDelay = probeDelayMin
+			p.nextProbe = time.Now().Add(p.probeDelay)
+			p.log.WarnContext(ctx, "server has too many connections", "limit", p.limit, "err", dialErr)
+		}
 		// Other connections exist or are being opened: use those.
 		return nil, nil, others, dialErr
 	default:
