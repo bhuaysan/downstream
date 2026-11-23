@@ -201,6 +201,12 @@ export interface SearchSnapshot {
   sort: SearchSort
   /** True while at least one indexer is still searching. */
   running: boolean
+  /**
+   * Grows with every change to this search. The POST response and the
+   * search.snapshot events can arrive in either order; the UI keeps the
+   * snapshot with the higher revision.
+   */
+  revision: number
   indexers: IndexerSearchStatus[]
   results: SearchResult[]
   facets: Facet[]

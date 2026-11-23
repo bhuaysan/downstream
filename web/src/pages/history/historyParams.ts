@@ -1,23 +1,11 @@
 import type { HistoryQuery } from '../../api/types'
+import { unquote } from '../../lib/urlParams'
 
 /** The History filters as they live in the URL: ?status=failed&category=TV&text=... */
 export interface HistoryFilters {
   status?: 'completed' | 'failed'
   category?: string
   text?: string
-}
-
-/** The router writes strings that look like numbers or JSON in quotes. */
-function unquote(value: string | null): string | null {
-  if (value?.startsWith('"') !== true) {
-    return value
-  }
-  try {
-    const parsed: unknown = JSON.parse(value)
-    return typeof parsed === 'string' ? parsed : value
-  } catch {
-    return value
-  }
 }
 
 export function parseHistoryFilters(searchStr: string): HistoryFilters {

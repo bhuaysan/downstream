@@ -50,7 +50,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
 
   const [helpOpen, setHelpOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [focused, setFocused] = useState(0)
+  const [focusedId, setFocusedId] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [grabbing, setGrabbing] = useState<ReadonlySet<string>>(new Set())
@@ -81,7 +81,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   const [lastSearchId, setLastSearchId] = useState(searchId)
   if (searchId !== lastSearchId) {
     setLastSearchId(searchId)
-    setFocused(0)
+    setFocusedId(null)
     setExpandedId(null)
   }
 
@@ -259,8 +259,8 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
                 <ResultsTable
                   results={shown}
                   indexerCount={snapshot.indexers.length}
-                  focused={focused}
-                  onFocus={setFocused}
+                  focusedId={focusedId}
+                  onFocus={setFocusedId}
                   expandedId={expandedId}
                   onExpand={setExpandedId}
                   menuFor={menuFor}

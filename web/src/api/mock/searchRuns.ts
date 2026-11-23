@@ -50,10 +50,12 @@ export function snapshotOf(ctx: MockContext, run: SearchRun): SearchSnapshot {
     }
   }
   const results = sortResults(visible, run.sort)
+  run.revision++
   return {
     id: run.id,
     query: run.query,
     sort: run.sort,
+    revision: run.revision,
     running: [...run.indexers.values()].some((r) => r.state === 'searching'),
     indexers: ctx.state.indexers
       .filter((idx) => run.indexers.has(idx.id))
@@ -101,6 +103,7 @@ export function startRun(ctx: MockContext, query: string, sort: SearchSort): Sea
     problems: parsed.problems,
     results: generateResults(createRng(hashString(query.toLowerCase())), parsed, enabled, query),
     indexers: new Map(),
+    revision: 0,
   }
   ctx.state.searches.set(run.id, run)
   const recent = ctx.state.recent.filter((r) => r.query !== query)

@@ -32,6 +32,8 @@ export interface SearchRun {
   /** Every result with every source; snapshots only show finished indexers. */
   results: SearchResult[]
   indexers: Map<string, IndexerRun>
+  /** Bumped for every snapshot handed out, so later snapshots win. */
+  revision: number
 }
 
 export interface MockState {

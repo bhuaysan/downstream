@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import { queryKeys } from './queryKeys'
-import type { Job, JobDetail, QueueSnapshot, ServerEvent, Status } from './types'
+import type { Job, JobDetail, QueueSnapshot, SearchSnapshot, ServerEvent, Status } from './types'
 
 function byPosition(a: Job, b: Job): number {
   return a.position - b.position
@@ -27,6 +27,13 @@ export function upsertJob(qc: QueryClient, job: Job): void {
       void qc.invalidateQueries({ queryKey: key })
     }
   }
+}
+
+/** Stores a search snapshot unless the cache already holds a newer one. */
+export function putSnapshot(qc: QueryClient, snapshot: SearchSnapshot): void {
+  qc.setQueryData<SearchSnapshot>(queryKeys.search(snapshot.id), (cached) =>
+    cached && cached.revision > snapshot.revision ? cached : snapshot,
+  )
 }
 
 /** Positions are renumbered so they stay 0..n-1 after a removal. */
@@ -67,7 +74,7 @@ export function applyEvent(qc: QueryClient, event: ServerEvent): void {
       void qc.invalidateQueries({ queryKey: queryKeys.historyAll })
       break
     case 'search.snapshot':
-      qc.setQueryData(queryKeys.search(event.data.id), event.data)
+      putSnapshot(qc, event.data)
       break
   }
 }

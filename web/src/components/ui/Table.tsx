@@ -57,7 +57,6 @@ interface TrProps extends HTMLAttributes<HTMLTableRowElement> {
 export function Tr({ selected = false, flash = false, className, ...rest }: TrProps) {
   return (
     <tr
-      aria-selected={selected || undefined}
       className={cn(
         'border-b border-line last:border-b-0 hover:bg-raised/50',
         selected && 'bg-raised hover:bg-raised',

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 
-import { removeJob, setPaused, upsertJob } from './cache'
+import { putSnapshot, removeJob, setPaused, upsertJob } from './cache'
 import { queryKeys } from './queryKeys'
 import type { AddNzbRequest, GrabRequest, SearchSort } from './types'
 import { useApi } from './useApi'
@@ -104,7 +104,7 @@ export function useStartSearch() {
   return useMutation({
     mutationFn: (v: { query: string; sort: SearchSort }) => api.startSearch(v.query, v.sort),
     onSuccess: (snapshot) => {
-      qc.setQueryData(queryKeys.search(snapshot.id), snapshot)
+      putSnapshot(qc, snapshot)
       void qc.invalidateQueries({ queryKey: queryKeys.recentSearches })
     },
   })
@@ -117,7 +117,7 @@ export function useRetryIndexer() {
     mutationFn: (v: { searchId: string; indexerId: string }) =>
       api.retryIndexer(v.searchId, v.indexerId),
     onSuccess: (snapshot) => {
-      qc.setQueryData(queryKeys.search(snapshot.id), snapshot)
+      putSnapshot(qc, snapshot)
     },
   })
 }

@@ -1,4 +1,4 @@
-import { Fragment, type KeyboardEvent, type Ref } from 'react'
+import { Fragment, useEffect, type KeyboardEvent, type Ref } from 'react'
 
 import type { Category, SearchResult } from '../../api/types'
 import { Badge } from '../../components/ui/Badge'
@@ -10,6 +10,8 @@ import { breakName } from '../../lib/breakName'
 import { cn } from '../../lib/cn'
 import { formatAge, formatBytes } from '../../lib/format'
 
+const interactive = 'button, input, a, select, textarea, [role="menuitem"]'
+
 export interface GrabOptions {
   category?: string
   paused?: boolean
@@ -18,8 +20,9 @@ export interface GrabOptions {
 interface Props {
   results: SearchResult[]
   indexerCount: number
-  focused: number
-  onFocus: (index: number) => void
+  /** Id of the highlighted result; the first one when null or gone. */
+  focusedId: string | null
+  onFocus: (id: string) => void
   expandedId: string | null
   onExpand: (id: string | null) => void
   menuFor: string | null
@@ -34,7 +37,7 @@ export function ResultsTable(props: Props) {
   const {
     results,
     indexerCount,
-    focused,
+    focusedId,
     onFocus,
     expandedId,
     onExpand,
@@ -46,11 +49,32 @@ export function ResultsTable(props: Props) {
     containerRef,
   } = props
 
+  // Tracked by id, so the highlight stays on the same release when the
+  // order changes as indexers answer.
+  const focused = Math.max(
+    0,
+    results.findIndex((r) => r.id === focusedId),
+  )
+  const current = results[focused]
+
+  useEffect(() => {
+    if (focusedId) {
+      document.getElementById(`result-${focusedId}`)?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [focusedId])
+
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const current = results[focused]
+    // Keys typed on a button, link or menu belong to that control.
+    const onControl = e.target instanceof Element && e.target.closest(interactive) !== null
+    if (onControl || e.ctrlKey || e.metaKey || e.altKey) {
+      return
+    }
     const step = (d: number) => {
       e.preventDefault()
-      onFocus(Math.min(Math.max(focused + d, 0), results.length - 1))
+      const next = results[Math.min(Math.max(focused + d, 0), results.length - 1)]
+      if (next) {
+        onFocus(next.id)
+      }
     }
     if (e.key === 'j' || e.key === 'ArrowDown') {
       step(1)
@@ -76,6 +100,8 @@ export function ResultsTable(props: Props) {
       ref={containerRef}
       tabIndex={0}
       onKeyDown={onKeyDown}
+      role="group"
+      aria-activedescendant={current ? `result-${current.id}` : undefined}
       aria-label="Search results. j and k move, Enter grabs, o shows sources."
       className="rounded-lg focus-visible:outline-offset-4"
     >
@@ -99,7 +125,7 @@ export function ResultsTable(props: Props) {
                 id={`result-${r.id}`}
                 selected={i === focused}
                 onClick={() => {
-                  onFocus(i)
+                  onFocus(r.id)
                 }}
                 className="group cursor-default"
               >
@@ -277,7 +303,7 @@ function SourcesRow({ result }: { result: SearchResult }) {
                 </td>
                 <td className="py-0.5 pr-6 text-muted">{s.category}</td>
                 <td className="py-0.5">
-                  {s.detailsUrl && (
+                  {isWebLink(s.detailsUrl) && (
                     <a
                       href={s.detailsUrl}
                       target="_blank"
@@ -295,4 +321,9 @@ function SourcesRow({ result }: { result: SearchResult }) {
       </td>
     </tr>
   )
+}
+
+/** Indexer links are untrusted: only plain web links are rendered. */
+function isWebLink(url: string | null): url is string {
+  return url !== null && /^https?:\/\//i.test(url)
 }
