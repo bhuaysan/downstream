@@ -326,7 +326,9 @@ func (e *Engine) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error 
 // running: runners of removed, disabled or changed servers are stopped
 // (their fetches in flight are cancelled and the segments requeued without
 // a tried mark), new and changed ones are started, and the down state of
-// a changed server is cleared. Call it after every server change.
+// a changed server is cleared. A failed server whose stored status is no
+// longer login-failed (a connection test saved "ok") is reset the same
+// way. Call it after every server change.
 func (e *Engine) ReloadServers(ctx context.Context) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
@@ -353,7 +355,8 @@ func (e *Engine) ReloadServers(ctx context.Context) error {
 		switch {
 		case !ok: // removed or disabled
 			stale = append(stale, r)
-		case keyOf(s) != keyOf(r.srv):
+		case keyOf(s) != keyOf(r.srv),
+			r.failed && s.Status != store.ServerLoginFailed: // a connection test passed since
 			stale, changed = append(stale, r), append(changed, id)
 		}
 	}

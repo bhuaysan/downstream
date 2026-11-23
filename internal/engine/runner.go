@@ -24,6 +24,8 @@ type runner struct {
 	done   chan struct{}
 	// transient counts the transient errors in a row.
 	transient atomic.Int32
+	// failed is set while the server is failed; guarded by Engine.mu.
+	failed bool
 }
 
 // startRunner starts the runner of a server under the run's errgroup; ctx
@@ -138,6 +140,9 @@ func (e *Engine) serverDown(ctx context.Context, srv store.Server, state serverS
 		e.log.ErrorContext(ctx, "save server status", "server", srv.Name, "err", err)
 	}
 	e.mu.Lock()
+	if r, ok := e.runners[srv.ID]; ok {
+		r.failed = state == serverFailed
+	}
 	e.serverWarnings[srv.ID] = w
 	e.publishStatus()
 	e.mu.Unlock()
