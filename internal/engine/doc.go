@@ -30,8 +30,10 @@
 //     the end of store.SaveProgress, so an older snapshot is never saved
 //     over a newer one.
 //   - the engine mutex guards the in-memory queue, the counters and the
-//     warnings. State changes are saved to the store and published while
-//     it is held, so events come out in the order of the changes.
+//     warnings. Events are published while it is held, so they come out
+//     in the order of the changes, each one after it was saved. AddNZB
+//     stores a new job before it takes the mutex: creating a job does not
+//     hold up the workers.
 //
 // The scheduler and the event broker have their own mutexes, taken after
 // the engine mutex and never the other way round: workers never take the

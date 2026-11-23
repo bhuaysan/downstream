@@ -309,6 +309,13 @@ func (e *Engine) running() (*runState, error) {
 	return e.run, nil
 }
 
+// isRunning reports whether Run is running.
+func (e *Engine) isRunning() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.run != nil
+}
+
 // detached returns a context for store writes that must happen even when
 // ctx ends, bounded by storeTimeout.
 func detached(ctx context.Context) (context.Context, context.CancelFunc) {

@@ -60,10 +60,10 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 		Files:    newJobFiles(doc),
 	}
 
+	// cmdMu keeps Run's startup out until the job is enqueued; the store
+	// writes run without e.mu, so workers are not held up.
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
-	e.mu.Lock()
-	defer e.mu.Unlock()
 	rec, err := e.deps.Store.CreateJob(ctx, nj)
 	if errors.Is(err, store.ErrNotFound) {
 		return JobView{}, fmt.Errorf("add nzb: category %q: %w", req.Category, ErrNotFound)
@@ -71,19 +71,28 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	if err != nil {
 		return JobView{}, fmt.Errorf("add nzb: %w", err)
 	}
-	v := jobViewOf(rec)
-	if e.run != nil {
+	var j *job
+	var sj schedJob
+	if e.isRunning() {
 		// Without a running engine, Run loads the job from the store.
 		files, err := e.deps.Store.JobFiles(ctx, rec.ID)
 		if err != nil {
 			return JobView{}, fmt.Errorf("add nzb: %w", err)
 		}
-		j, sj, err := buildJob(ctx, rec, doc, files)
-		if err != nil {
+		if j, sj, err = buildJob(ctx, rec, doc, files); err != nil {
 			return JobView{}, fmt.Errorf("add nzb: %w", err)
 		}
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	v := jobViewOf(rec)
+	switch {
+	case j != nil && e.run != nil:
 		e.enqueue(j, sj)
 		v = j.view()
+	case j != nil: // shutdown began meanwhile
+		j.cancel()
 	}
 	e.events.publish(EventJobUpdated, v)
 	e.publishStatus()
@@ -335,11 +344,8 @@ func (e *Engine) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error 
 func (e *Engine) ReloadServers(ctx context.Context) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
-	e.mu.Lock()
-	_, err := e.running()
-	e.mu.Unlock()
-	if err != nil {
-		return err
+	if !e.isRunning() {
+		return ErrNotRunning
 	}
 	servers, err := e.enabledServers(ctx)
 	if err != nil {
