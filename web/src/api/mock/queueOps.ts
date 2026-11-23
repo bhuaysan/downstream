@@ -8,6 +8,7 @@ import type {
   HistoryPage,
   HistoryQuery,
   Job,
+  JobState,
 } from '../types'
 import { makeJob } from './queueFixtures'
 import { renumber } from './simulation'
@@ -79,7 +80,7 @@ function enqueue(
   over: Partial<Job>,
 ): Job {
   const { state } = ctx
-  const job = makeJob(newId(state, 'job'), {
+  const job = makeJob(over.id ?? newId(state, 'job'), {
     name,
     category,
     sizeBytes,
@@ -91,6 +92,8 @@ function enqueue(
   emitStatus(ctx)
   return job
 }
+
+type RetryStage = 'download' | 'repair' | 'extract'
 
 export function addNzb(ctx: MockContext, req: AddNzbRequest): AddNzbResult {
   const category = req.category ?? 'Default'
@@ -111,8 +114,11 @@ export function addNzb(ctx: MockContext, req: AddNzbRequest): AddNzbResult {
     }
   }
   const url = req.url ?? ''
+  // The query string often carries the indexer's API key, so it never
+  // becomes part of a job name or an echoed error.
+  const path = url.split(/[?#]/)[0] ?? ''
   const last =
-    url
+    path
       .split('/')
       .filter((p) => p !== '')
       .pop() ?? ''
@@ -120,7 +126,7 @@ export function addNzb(ctx: MockContext, req: AddNzbRequest): AddNzbResult {
     return {
       items: [
         {
-          name: url,
+          name: path,
           jobId: null,
           error:
             'The link returned a web page, not an NZB. Check that it includes your indexer key.',
@@ -179,7 +185,14 @@ export function queryHistory(ctx: MockContext, q: HistoryQuery): HistoryPage {
   }
 }
 
-export function retryJob(ctx: MockContext, historyId: string): Job {
+const retryState: Record<RetryStage, JobState> = {
+  download: 'queued',
+  repair: 'repairing',
+  extract: 'extracting',
+}
+
+/** The job comes back under its own id, starting at the stage asked for. */
+export function retryJob(ctx: MockContext, historyId: string, stage: RetryStage = 'download'): Job {
   const { state } = ctx
   const item = state.history.find((h) => h.id === historyId)
   if (!item) {
@@ -187,7 +200,16 @@ export function retryJob(ctx: MockContext, historyId: string): Job {
   }
   state.history = state.history.filter((h) => h.id !== historyId)
   state.failureOutput.delete(historyId)
-  return { ...enqueue(ctx, item.name, item.category, item.sizeBytes, { source: 'search' }) }
+  const fromDownload = stage === 'download'
+  return {
+    ...enqueue(ctx, item.name, item.category, item.sizeBytes, {
+      id: historyId,
+      source: 'search',
+      state: retryState[stage],
+      doneBytes: fromDownload ? 0 : item.sizeBytes,
+      stageProgress: fromDownload ? null : 0,
+    }),
+  }
 }
 
 export function deleteHistoryItem(ctx: MockContext, id: string): void {

@@ -35,7 +35,6 @@ import type {
  * Methods reject with ApiError for non-2xx responses.
  */
 export interface ApiClient {
-  health(signal?: AbortSignal): Promise<{ status: string }>
   status(signal?: AbortSignal): Promise<Status>
 
   // Queue
@@ -48,7 +47,6 @@ export interface ApiClient {
   deleteJob(id: string, opts: { deleteFiles: boolean }): Promise<void>
   job(id: string, signal?: AbortSignal): Promise<JobDetail>
   addNzb(req: AddNzbRequest): Promise<AddNzbResult>
-  setSpeedLimit(bytesPerSecond: number | null): Promise<void>
 
   // History
   history(query: HistoryQuery, signal?: AbortSignal): Promise<HistoryPage>
@@ -63,8 +61,6 @@ export interface ApiClient {
   grab(req: GrabRequest): Promise<Job>
   recentSearches(signal?: AbortSignal): Promise<RecentSearch[]>
   savedSearches(signal?: AbortSignal): Promise<SavedSearch[]>
-  saveSearch(input: { name: string; query: string }): Promise<SavedSearch>
-  deleteSavedSearch(id: string): Promise<void>
 
   // Settings: servers
   servers(signal?: AbortSignal): Promise<Server[]>

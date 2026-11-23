@@ -2,7 +2,6 @@ import type { HistoryQuery } from './types'
 
 /** Query keys are shared by hooks, SSE cache updates and invalidation. */
 export const queryKeys = {
-  health: ['health'] as const,
   connection: ['connection'] as const,
   status: ['status'] as const,
   queue: ['queue'] as const,

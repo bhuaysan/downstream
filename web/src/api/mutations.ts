@@ -57,20 +57,6 @@ export function useAddNzb() {
   })
 }
 
-export function useSetSpeedLimit() {
-  const api = useApi()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (bytesPerSecond: number | null) => api.setSpeedLimit(bytesPerSecond),
-    onSuccess: async () => {
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: queryKeys.status }),
-        qc.invalidateQueries({ queryKey: queryKeys.downloadSettings }),
-      ])
-    },
-  })
-}
-
 export function useRetryJob() {
   const api = useApi()
   const qc = useQueryClient()
@@ -132,23 +118,5 @@ export function useGrab() {
       void qc.invalidateQueries({ queryKey: queryKeys.queue })
       void qc.invalidateQueries({ queryKey: ['search'] })
     },
-  })
-}
-
-export function useSaveSearch() {
-  const api = useApi()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (input: { name: string; query: string }) => api.saveSearch(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.savedSearches }),
-  })
-}
-
-export function useDeleteSavedSearch() {
-  const api = useApi()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) => api.deleteSavedSearch(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.savedSearches }),
   })
 }

@@ -37,7 +37,6 @@ Status: **final for D1**. It matches everything the finished prototype uses. M2 
 | DELETE | `/api/queue/{id}?deleteFiles=true\|false` | | 204 |
 | GET | `/api/jobs/{id}` | | `JobDetail` (works for queued and finished jobs) |
 | POST | `/api/nzb` | multipart: `files` (repeated), `category`, `paused`; or JSON `{"url", "category"?, "paused"?}` | `AddNzbResult` |
-| PUT | `/api/settings/speed-limit` | `{"bytesPerSecond": number\|null}` | 204 |
 
 - `Job.state` is one of `queued`, `downloading`, `verifying`, `repairing`, `extracting`, `cleaning`, `completed`, `failed`, `paused`.
 - `position` 0 is next. Setting `position` moves the job and renumbers the others. When a job leaves the queue, the others close the gap (0..n-1); the UI renumbers its cache on `job.removed`, so the daemon must number the same way.
@@ -45,6 +44,7 @@ Status: **final for D1**. It matches everything the finished prototype uses. M2 
 - `stageProgress` (0 to 1) is set during post-processing; `doneBytes`/`sizeBytes` cover the download.
 - While the whole queue is paused, a job that was downloading keeps `state: "downloading"` with `speed: 0`. The UI shows it as "Waiting".
 - `AddNzbResult.items` has one entry per uploaded file (or one for the URL) with either a `jobId` or an `error` ("This is not a valid NZB file.", "The link returned a web page, not an NZB. Check that it includes your indexer key."). One bad file does not stop the others.
+- A job added by URL is named from the NZB's `<meta type="name">`, else the `Content-Disposition` file name, else the last path segment **without the query string**. Indexer links carry `apikey=` in the query, so the query never ends up in a job name, an error item or a log line.
 - `JobDetail` holds the files (with par2 recovery volumes and whether they are held back), articles per server, stage timings, the stage log, the output path, and for failed jobs a plain `failureReason` plus the raw tool output.
 
 ## History
@@ -69,18 +69,16 @@ A history item's `id` is also its job id: `GET /api/jobs/{id}` returns the `JobD
 | POST | `/api/search/grab` | `GrabRequest` (`resultId`, `category`?, `paused`?) | `Job` |
 | GET | `/api/search/recent` | | `RecentSearch[]` (last 10) |
 | GET | `/api/search/saved` | | `SavedSearch[]` |
-| POST | `/api/search/saved` | `{"name", "query"}` | `SavedSearch` |
-| DELETE | `/api/search/saved/{id}` | | 204 |
 
 How a search runs:
-1. `POST /api/search` starts the fan-out and returns at once with every indexer in state `searching` (or with results already cached).
-2. Each time an indexer answers, fails or times out, the daemon sends a `search.snapshot` event with the full snapshot. `running` turns false when every indexer is done.
+1. `POST /api/search` starts the fan-out and returns at once with every indexer in state `searching` (or with results already cached). The UI posts again each time the Search page opens with a query (also after navigating back), so the daemon should answer repeats from its result cache instead of asking every indexer again.
+2. Each time an indexer answers, fails or times out, the daemon sends a `search.snapshot` event with the full snapshot. `running` turns false when every indexer is done. Every snapshot carries a `revision` that grows with each change; the POST response and the events can arrive in either order, and the UI keeps the higher revision.
 3. `GET /api/search/{id}` returns the latest snapshot (for reloads and reconnects). An expired or unknown id is 404 with "This search has expired. Run it again."; the UI then runs the query again.
 
 - `indexers[]`: one `IndexerSearchStatus` per enabled indexer: `searching`, `done` (with `resultCount`), `failed` or `timeout` (with a plain `error`). A failing indexer never fails the search.
-- `results[]`: deduplicated releases. Each has every `sources[]` entry (indexer, grabs, published date, details URL), the parsed `info` (resolution, source, codec, HDR, audio, group, season, episode, year), the `suggestedCategory`, and the `alreadyDownloaded` / `inQueue` flags.
+- `results[]`: deduplicated releases. Each has every `sources[]` entry (indexer, grabs, published date, details URL; the UI only links `http`/`https` URLs), the parsed `info` (resolution, source, codec, HDR, audio, group, season, episode, year), the `suggestedCategory`, and the `alreadyDownloaded` / `inQueue` flags.
 - `facets[]`: values with counts and the operator text that selecting the value adds to the query (`res:1080p`). The UI only edits the query text; the query is always the full truth.
-- `problems[]`: parts of the query the parser could not use, as character offsets plus a message ("size: needs a number with a unit, like 2GB"). The search still runs; the bad part counts as free text.
+- `problems[]`: parts of the query the parser could not use, as `start`/`end` offsets in **UTF-16 code units** (what JavaScript string indices use; Go must convert from byte offsets) plus a message ("size: needs a number with a unit, like 2GB"). The search still runs; the bad part counts as free text.
 - `grab` fetches the NZB from the best source and queues it in `category` (default: `suggestedCategory`).
 
 ## Settings

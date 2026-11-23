@@ -7,11 +7,6 @@ import { useApi } from './useApi'
 // SSE-fed data (status, queue, search snapshots) uses staleTime Infinity:
 // the event stream keeps it fresh and nothing polls.
 
-export function useHealth() {
-  const api = useApi()
-  return useQuery({ queryKey: queryKeys.health, queryFn: ({ signal }) => api.health(signal) })
-}
-
 export function useStatus() {
   const api = useApi()
   return useQuery({

@@ -10,7 +10,7 @@ import { readScenario, createState } from './scenarios'
 import { getRun, retryIndexer, snapshotOf, startRun } from './searchRuns'
 import * as settings from './settingsOps'
 import { createSimulation } from './simulation'
-import { newId, type MockContext } from './state'
+import type { MockContext } from './state'
 import { buildStatus, emitStatus } from './status'
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -55,7 +55,6 @@ export function createMockClient(): ApiClient {
   }
 
   return {
-    health: (signal) => call(() => ({ status: 'ok' }), signal),
     status: (signal) => call(() => buildStatus(state), signal),
 
     queue: (signal) =>
@@ -84,14 +83,8 @@ export function createMockClient(): ApiClient {
         return detail
       }, signal),
     addNzb: (req) => call(() => queue.addNzb(ctx, req)),
-    setSpeedLimit: (bytesPerSecond) =>
-      call(() => {
-        state.downloads.speedLimit = bytesPerSecond
-        emitStatus(ctx)
-      }),
-
     history: (query, signal) => call(() => queue.queryHistory(ctx, query), signal),
-    retryJob: (id) => call(() => queue.retryJob(ctx, id)),
+    retryJob: (id, opts) => call(() => queue.retryJob(ctx, id, opts?.stage)),
     deleteHistoryItem: (id) =>
       call(() => {
         queue.deleteHistoryItem(ctx, id)
@@ -103,16 +96,6 @@ export function createMockClient(): ApiClient {
     grab: (req) => call(() => queue.grab(ctx, req)),
     recentSearches: (signal) => call(() => state.recent, signal),
     savedSearches: (signal) => call(() => state.saved, signal),
-    saveSearch: (input) =>
-      call(() => {
-        const saved = { id: newId(state, 'saved'), ...input }
-        state.saved.push(saved)
-        return saved
-      }),
-    deleteSavedSearch: (id) =>
-      call(() => {
-        state.saved = state.saved.filter((s) => s.id !== id)
-      }),
 
     servers: (signal) =>
       call(() => [...state.servers].sort((a, b) => a.priority - b.priority), signal),

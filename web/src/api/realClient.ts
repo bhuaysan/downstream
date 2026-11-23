@@ -24,7 +24,6 @@ const enc = encodeURIComponent
 
 export function createRealClient(): ApiClient {
   return {
-    health: (signal) => apiGet<{ status: string }>('/api/health', signal),
     status: (signal) => apiGet<Status>('/api/status', signal),
 
     queue: (signal) => apiGet<QueueSnapshot>('/api/queue', signal),
@@ -49,9 +48,6 @@ export function createRealClient(): ApiClient {
         paused: req.paused ?? false,
       })
     },
-    setSpeedLimit: (bytesPerSecond) =>
-      apiPut<undefined>('/api/settings/speed-limit', { bytesPerSecond }),
-
     history: (query, signal) =>
       apiGet<HistoryPage>(withQuery('/api/history', { ...query }), signal),
     retryJob: (id, opts) => apiPost<Job>(`/api/history/${enc(id)}/retry`, { stage: opts?.stage }),
@@ -65,8 +61,6 @@ export function createRealClient(): ApiClient {
     grab: (req) => apiPost<Job>('/api/search/grab', req),
     recentSearches: (signal) => apiGet<RecentSearch[]>('/api/search/recent', signal),
     savedSearches: (signal) => apiGet<SavedSearch[]>('/api/search/saved', signal),
-    saveSearch: (input) => apiPost<SavedSearch>('/api/search/saved', input),
-    deleteSavedSearch: (id) => apiDelete(`/api/search/saved/${enc(id)}`),
 
     servers: (signal) => apiGet<Server[]>('/api/servers', signal),
     createServer: (input) => apiPost<Server>('/api/servers', input),

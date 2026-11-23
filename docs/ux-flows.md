@@ -119,7 +119,7 @@ Screen-specific states:
 | State | What is shown |
 |---|---|
 | No indexer configured | Explains that search needs an indexer, button "Add indexer". The NZB drop zone still works. |
-| Idle (no query) | Query field focused, recent searches (last 10), saved searches, a one-line syntax hint with a link to the syntax help. |
+| Idle (no query) | Query field focused, recent searches (last 10), saved searches (shown; saving one from the UI comes later, see ROADMAP), a one-line syntax hint with a link to the syntax help. |
 | Searching | Indexer chips spinning; skeleton rows until the first indexer answers. |
 | Results | Facets, table, result count, sort control (relevance, age, size, grabs). |
 | Partial | Results from the indexers that answered, plus a banner naming each failed indexer and why, with "Retry". |
@@ -137,8 +137,8 @@ Screen-specific states:
 | Paused (job) | Row muted, "Paused" label, resume button. |
 | Post-processing | Row shows the stage (verifying, repairing 34%, extracting 2/5) instead of download progress. |
 | Problem on a job | Missing articles count, warning style; detail in the drawer. |
-| Many jobs (40+, 500+) | Virtualised list; header shows totals; reordering by drag on desktop and "Move to top/bottom" in the row menu everywhere. |
-| Selection | Checkboxes appear; bulk actions: pause, resume, delete, change category, move to top. |
+| Many jobs (40+, 500+) | Header shows totals; "Move to top/bottom" in the row menu and Shift+arrow keys reorder. *Later (ROADMAP): virtualised list for 500+ jobs, drag to reorder on desktop.* |
+| Selection | Checkboxes appear; bulk actions: pause, resume, delete, move to top. *Later (ROADMAP): change category for the selection.* |
 | Drop overlay | Full-window overlay while dragging a file. |
 
 Job row actions: pause/resume, move up/down/top/bottom, change category, delete (with "Also delete downloaded files" checkbox), open detail.
@@ -165,7 +165,7 @@ Row actions: open detail, retry (failed only), delete entry, delete entry and fi
 ### Settings
 | Section | Contents and states |
 |---|---|
-| Servers | List ordered by priority (drag to reorder), each with status (ok / login failed / unreachable / disabled), connections, last test result. Add / edit form with Test. Empty: "Add your first server". Deleting the last server warns that downloads stop. |
+| Servers | List ordered by priority (Move up/down and Shift+arrow keys; drag to reorder later, see ROADMAP), each with status (ok / login failed / unreachable / disabled), connections, last test result. Add / edit form with Test. Empty: "Add your first server". Deleting the last server warns that downloads stop. |
 | Indexers | List with status and last search time. Add / edit with Test; the caps preview shows supported search types and categories. Empty: explains that search needs one. |
 | Categories | Name, target folder, which indexer categories map to it, post-processing on/off. A "Default" category always exists and can't be deleted. |
 | Paths | Download (incomplete) folder, completed folder, watch folder; each shows free space and whether it is writable. |

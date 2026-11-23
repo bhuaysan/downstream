@@ -33,7 +33,7 @@ Open **(verify)** items in `docs/specs/` must be checked during the milestone th
 ## D1: UI/UX design (`feat/d1-ui-design`, parallel to M1–M4)
 Goal: a complete, clickable UI prototype in `web/` that runs on mock data, plus the design system and the API contract the backend milestones implement. Mainly UI and UX work, done with the design skills (see `docs/claude-workflow.md`, "Design track").
 
-Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIGN.md` and `docs/api.md`.
+Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIGN.md`, `PRODUCT.md`, `docs/ux-flows.md`, `docs/api.md` and the design tool's `.impeccable/` folder.
 
 **UX foundations**
 - [x] User flows written down in `docs/ux-flows.md`:
@@ -65,6 +65,11 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 - [x] Finish review with the `impeccable-finish-reviewer` agent, findings fixed
 - [x] `DESIGN.md` written from the finished build with the `impeccable-documenter` agent
 - [ ] Tablet (`md`–`lg`): collapse the 196 px rail to icons with their keys, so Search keeps its Tags column (finish review, deferred)
+- [ ] Deferred from the D1 code review, to build when the real API is connected (M5) or later:
+  - [ ] Drag to reorder the queue and the server list on desktop (keyboard and menu reorder already work)
+  - [ ] Change the category of several selected jobs at once
+  - [ ] Virtualised queue list for 500+ jobs (see M5, large queues)
+  - [ ] Save a search from the UI (`POST`/`DELETE /api/search/saved` were removed from the contract until then)
 
 **API contract**
 - [x] First draft of `docs/api.md` right after the mock layer exists, merged to `main` early so M2 can build against it: endpoints, request/response DTOs, SSE event types.
