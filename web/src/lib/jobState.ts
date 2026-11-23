@@ -19,8 +19,10 @@ export function isPostProcessing(state: JobState): boolean {
 }
 
 /** Shape of the status dot for a job state; the label always sits next to it. */
-export function dotFor(state: JobState): 'ok' | 'waiting' | 'failed' | 'idle' {
+export function dotFor(state: JobState): 'ok' | 'running' | 'waiting' | 'failed' | 'idle' {
   switch (state) {
+    case 'completed':
+      return 'ok'
     case 'paused':
       return 'waiting'
     case 'failed':
@@ -28,7 +30,7 @@ export function dotFor(state: JobState): 'ok' | 'waiting' | 'failed' | 'idle' {
     case 'queued':
       return 'idle'
     default:
-      return 'ok'
+      return 'running'
   }
 }
 
@@ -47,10 +49,10 @@ export function downloadFraction(job: Job): number {
 
 export function jobProgress(job: Job): {
   value: number | undefined
-  tone: 'info' | 'warn' | 'muted'
+  tone: 'info' | 'muted'
 } {
   if (isPostProcessing(job.state)) {
-    return { value: job.stageProgress ?? undefined, tone: 'warn' }
+    return { value: job.stageProgress ?? undefined, tone: 'info' }
   }
   if (job.state === 'downloading') {
     return { value: downloadFraction(job), tone: 'info' }

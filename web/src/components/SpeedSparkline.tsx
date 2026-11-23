@@ -22,7 +22,7 @@ export function SpeedSparkline({
       width={W}
       height={H}
       viewBox={`0 -1 ${String(W)} ${String(H + 2)}`}
-      className={cn('shrink-0 overflow-visible text-accent', className)}
+      className={cn('shrink-0 overflow-visible text-info', className)}
     >
       <line x1={0} x2={W} y1={H} y2={H} className="stroke-line" strokeWidth={1} />
       <path

@@ -17,9 +17,16 @@ export function upsertJob(qc: QueryClient, job: Job): void {
       : [...queue.jobs, job]
     return { ...queue, jobs: jobs.sort(byPosition) }
   })
-  qc.setQueryData<JobDetail>(queryKeys.job(job.id), (detail) =>
-    detail ? { ...detail, job } : detail,
-  )
+  const key = queryKeys.job(job.id)
+  const detail = qc.getQueryData<JobDetail>(key)
+  if (detail) {
+    qc.setQueryData<JobDetail>(key, { ...detail, job })
+    // Stages, files and the log only arrive with the detail, so a new
+    // state means the open drawer has to fetch them again.
+    if (detail.job.state !== job.state) {
+      void qc.invalidateQueries({ queryKey: key })
+    }
+  }
 }
 
 /** Positions are renumbered so they stay 0..n-1 after a removal. */

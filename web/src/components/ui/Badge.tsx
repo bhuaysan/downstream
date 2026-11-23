@@ -2,11 +2,10 @@ import type { ReactNode } from 'react'
 
 import { cn } from '../../lib/cn'
 
-export type Tone = 'neutral' | 'accent' | 'info' | 'warn' | 'danger' | 'ok'
+export type Tone = 'neutral' | 'info' | 'warn' | 'danger' | 'ok'
 
 const tones: Record<Tone, string> = {
   neutral: 'text-muted border-line-strong',
-  accent: 'text-accent border-accent/40',
   info: 'text-info border-info/40',
   warn: 'text-warn border-warn/40',
   danger: 'text-danger border-danger/40',
@@ -36,9 +35,10 @@ export function Badge({ tone = 'neutral', children, className }: Props) {
 }
 
 /** Small status dot. Waiting is dashed, failed is a filled square, so it reads without colour. */
-export function StatusDot({ state }: { state: 'ok' | 'waiting' | 'failed' | 'idle' }) {
+export function StatusDot({ state }: { state: 'ok' | 'running' | 'waiting' | 'failed' | 'idle' }) {
   const shape = {
-    ok: 'rounded-full bg-accent',
+    ok: 'rounded-full bg-ok',
+    running: 'rounded-full bg-info',
     waiting: 'rounded-full border-[1.5px] border-dashed border-warn',
     failed: 'rounded-[2px] bg-danger',
     idle: 'rounded-full border-[1.5px] border-line-strong',

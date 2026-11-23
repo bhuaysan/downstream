@@ -132,7 +132,7 @@ export function SpeedPanel(props: {
             <svg
               viewBox={`0 0 ${String(W)} ${String(H)}`}
               preserveAspectRatio="none"
-              className="absolute inset-0 size-full overflow-visible text-accent"
+              className="absolute inset-0 size-full overflow-visible text-info"
             >
               {[max, max / 2].map((v) => (
                 <line
@@ -192,7 +192,7 @@ export function SpeedPanel(props: {
             {n > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute size-2 -translate-1/2 rounded-full bg-accent ring-2 ring-surface"
+                className="absolute size-2 -translate-1/2 rounded-full bg-info ring-2 ring-surface"
                 style={{ left: '100%', top: `${String(lastY)}%` }}
               />
             )}

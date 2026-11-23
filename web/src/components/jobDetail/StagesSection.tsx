@@ -36,7 +36,7 @@ export function StagesSection({ job, stages }: { job: Job; stages: StageTiming[]
                 <span
                   className={cn(
                     'block h-full rounded-full',
-                    failed ? 'bg-danger' : s.stage === 'downloading' ? 'bg-info' : 'bg-warn',
+                    failed ? 'bg-danger' : current ? 'bg-info' : 'bg-subtle',
                   )}
                   style={{ width: `${String(Math.max(2, Math.round(width * 100)))}%` }}
                 />

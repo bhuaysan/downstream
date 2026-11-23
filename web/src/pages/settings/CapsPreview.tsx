@@ -13,7 +13,7 @@ export function CapsPreview({ caps }: { caps: IndexerCaps }) {
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-1.5">
         {caps.searchTypes.map((t) => (
-          <Badge key={t} tone="accent">
+          <Badge key={t} tone="info">
             {searchTypeLabels[t]}
           </Badge>
         ))}

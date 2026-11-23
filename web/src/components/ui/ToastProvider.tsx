@@ -73,7 +73,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
         name={icon}
         className={cn(
           'mt-0.5 shrink-0',
-          tone === 'error' ? 'text-danger' : tone === 'success' ? 'text-accent' : 'text-info',
+          tone === 'error' ? 'text-danger' : tone === 'success' ? 'text-ok' : 'text-info',
         )}
       />
       <div className="min-w-0 flex-1">
@@ -86,7 +86,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
               toast.action?.onClick()
               onDismiss(id)
             }}
-            className="mt-2 text-xs font-medium text-accent underline decoration-accent/40 hover:decoration-accent"
+            className="mt-2 text-xs font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
           >
             {toast.action.label}
           </button>

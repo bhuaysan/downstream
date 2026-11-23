@@ -47,8 +47,7 @@ export function StatusLine() {
             stage && <span className="text-info">{stage}</span>
           )}
           <span className="hidden sm:inline">
-            {status.jobsActive} {status.jobsActive === 1 ? 'job' : 'jobs'} ·{' '}
-            {formatBytes(status.queueLeftBytes)}
+            {status.jobsActive} active · {formatBytes(status.queueLeftBytes)} left
             {status.etaSeconds !== null && ` · ${formatDuration(status.etaSeconds)}`}
           </span>
           {status.speedLimit !== null && (
@@ -111,7 +110,7 @@ function ConnectionDot({ state }: { state: ReturnType<typeof useConnection> }) {
       title={label}
       className={cn(
         'size-2 shrink-0 rounded-full',
-        state === 'connected' && 'bg-accent',
+        state === 'connected' && 'bg-ok',
         state === 'reconnecting' && 'border-[1.5px] border-dashed border-warn',
         state === 'offline' && 'rounded-[2px] bg-danger',
       )}

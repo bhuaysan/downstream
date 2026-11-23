@@ -17,7 +17,7 @@ export function QueueHeader(props: {
       <p className="font-mono text-sm text-muted">
         {jobs === undefined
           ? ''
-          : `${String(jobs.length)} ${jobs.length === 1 ? 'job' : 'jobs'} · ${formatBytes(total)}`}
+          : `${String(jobs.length)} ${jobs.length === 1 ? 'job' : 'jobs'} · ${formatBytes(total)} total`}
       </p>
       <div className="flex items-center gap-2">
         <Button

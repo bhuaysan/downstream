@@ -4,7 +4,7 @@ import { useIndexers, usePaths } from '../../api/queries'
 import { Button } from '../../components/ui/Button'
 import { StepHeading } from './parts'
 
-const link = 'text-accent underline underline-offset-2 hover:brightness-110'
+const link = 'text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg'
 
 export function DoneStep() {
   const navigate = useNavigate()

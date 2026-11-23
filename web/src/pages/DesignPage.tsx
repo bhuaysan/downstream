@@ -158,9 +158,9 @@ export function DesignPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Badge>1080p</Badge>
           <Badge>BluRay</Badge>
-          <Badge tone="accent">Downloaded</Badge>
+          <Badge>Downloaded</Badge>
           <Badge tone="info">Downloading</Badge>
-          <Badge tone="warn">Repairing</Badge>
+          <Badge tone="info">Repairing</Badge>
           <Badge tone="ok">Completed</Badge>
           <Badge tone="danger">Failed</Badge>
         </div>
@@ -184,7 +184,7 @@ export function DesignPage() {
         </div>
         <div className="grid max-w-xl gap-3">
           <Progress label="Downloading" value={0.74} tone="info" note="74% · 38.4 MB/s" />
-          <Progress label="Repairing" value={0.34} tone="warn" note="34%" />
+          <Progress label="Repairing" value={0.34} tone="info" note="34%" />
           <Progress label="Completed" value={1} tone="ok" note="done" />
           <Progress label="Verifying" tone="muted" note="checking files" />
         </div>
