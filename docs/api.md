@@ -1,0 +1,134 @@
+# REST and SSE API
+
+The contract between the daemon (`internal/api`) and the web UI (`web/`). The UI's two clients implement it: the real client (`web/src/api/realClient.ts`) and the mock (`web/src/api/mock/`, `VITE_API_MOCK=1`). The TypeScript shapes in [`web/src/api/types.ts`](../web/src/api/types.ts) are the reference for every body below. Change this file, `types.ts` and both clients together.
+
+Status: **first draft** (D1, after the mock layer). M2 to M4 build against it. Open points are listed at the end.
+
+## Conventions
+
+- Base path `/api`. JSON in and out (`Content-Type: application/json`), except NZB upload (multipart) and the event stream (SSE).
+- Field names are camelCase.
+- Sizes are bytes, speeds are bytes per second, durations are seconds (or milliseconds where the name says `Ms`), timestamps are RFC 3339 strings in UTC.
+- IDs are opaque strings.
+- Errors: non-2xx status with `{"error": "<plain-language message>"}`. The UI shows the message as is, so it must say what went wrong and, where possible, what to do. Status codes: 400 invalid input, 401 missing or wrong API key, 404 unknown id, 409 conflict (for example deleting the Default category), 500 internal. A connection test that runs and fails is still 200 (see Settings).
+- Authentication: every route except `GET /api/health` needs the API key (`X-Api-Key` header, see `internal/api`). How the browser gets it, and how SSE authenticates, is decided in M5.
+- Secrets are write-only: server passwords and indexer API keys are never returned. Responses carry `hasPassword` / `hasApiKey` instead. Omitting the field on update keeps the stored value.
+
+## Health and status
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/health` | | `{"status":"ok"}` (no auth) |
+| GET | `/api/status` | | `Status` |
+
+`Status` is what the global status bar shows: current speed, the last 60 speed samples (one per second), paused flag, speed limit, active jobs, bytes left, ETA, the current stage of the top job, the download path with its free space, and a list of `StatusWarning`s (`no-server`, `server-login-failed`, `server-unreachable`, `disk-low`, `disk-full`), each with a plain message.
+
+## Queue
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/queue` | | `QueueSnapshot` (`jobs` sorted by `position`, `paused`) |
+| PATCH | `/api/queue` | `{"paused": bool}` | 204 |
+| PATCH | `/api/queue/{id}` | `{"paused"?, "position"?, "category"?}` | `Job` |
+| DELETE | `/api/queue/{id}?deleteFiles=true\|false` | | 204 |
+| GET | `/api/jobs/{id}` | | `JobDetail` (works for queued and finished jobs) |
+| POST | `/api/nzb` | multipart: `files` (repeated), `category`, `paused`; or JSON `{"url", "category"?, "paused"?}` | `AddNzbResult` |
+| PUT | `/api/settings/speed-limit` | `{"bytesPerSecond": number\|null}` | 204 |
+
+- `Job.state` is one of `queued`, `downloading`, `verifying`, `repairing`, `extracting`, `cleaning`, `completed`, `failed`, `paused`.
+- `position` 0 is next. Setting `position` moves the job and renumbers the others. When a job leaves the queue, the others close the gap (0..n-1); the UI renumbers its cache on `job.removed`, so the daemon must number the same way.
+- `etaSeconds` is set only for the downloading job; the ETA for the whole queue is `Status.etaSeconds`.
+- `stageProgress` (0 to 1) is set during post-processing; `doneBytes`/`sizeBytes` cover the download.
+- `AddNzbResult.items` has one entry per uploaded file (or one for the URL) with either a `jobId` or an `error` ("Not an NZB file", "The URL returned a web page, not an NZB. Check that the link includes your indexer key."). One bad file does not stop the others.
+- `JobDetail` holds the files (with par2 recovery volumes and whether they are held back), articles per server, stage timings, the stage log, the output path, and for failed jobs a plain `failureReason` plus the raw tool output.
+
+## History
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/history?status=&category=&text=&cursor=&limit=` | | `HistoryPage` (`items`, `nextCursor`, `failedCount`) |
+| POST | `/api/history/{id}/retry` | `{"stage"?: "download"\|"repair"\|"extract"}` | `Job` (the job is back in the queue) |
+| DELETE | `/api/history/{id}?deleteFiles=true\|false` | | 204 |
+
+Newest first. `failedCount` drives the "Failed (n)" filter and the navigation badge; it respects the `category` and `text` filters but ignores `status`, so the count stays visible while "Completed" is selected.
+
+A history item's `id` is also its job id: `GET /api/jobs/{id}` returns the `JobDetail` of finished and failed jobs, so the same detail drawer serves Queue and History.
+
+## Search
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/api/search` | `{"query", "sort": "relevance"\|"age"\|"size"\|"grabs"}` | `SearchSnapshot` |
+| GET | `/api/search/{id}` | | `SearchSnapshot` |
+| POST | `/api/search/{id}/indexers/{indexerId}/retry` | | `SearchSnapshot` |
+| POST | `/api/search/grab` | `GrabRequest` (`resultId`, `category`?, `paused`?) | `Job` |
+| GET | `/api/search/recent` | | `RecentSearch[]` (last 10) |
+| GET | `/api/search/saved` | | `SavedSearch[]` |
+| POST | `/api/search/saved` | `{"name", "query"}` | `SavedSearch` |
+| DELETE | `/api/search/saved/{id}` | | 204 |
+
+How a search runs:
+1. `POST /api/search` starts the fan-out and returns at once with every indexer in state `searching` (or with results already cached).
+2. Each time an indexer answers, fails or times out, the daemon sends a `search.snapshot` event with the full snapshot. `running` turns false when every indexer is done.
+3. `GET /api/search/{id}` returns the latest snapshot (for reloads and reconnects). An expired or unknown id is 404 with "This search has expired."; the UI then runs the query again.
+
+- `indexers[]`: one `IndexerSearchStatus` per enabled indexer: `searching`, `done` (with `resultCount`), `failed` or `timeout` (with a plain `error`). A failing indexer never fails the search.
+- `results[]`: deduplicated releases. Each has every `sources[]` entry (indexer, grabs, published date, details URL), the parsed `info` (resolution, source, codec, HDR, audio, group, season, episode, year), the `suggestedCategory`, and the `alreadyDownloaded` / `inQueue` flags.
+- `facets[]`: values with counts and the operator text that selecting the value adds to the query (`res:1080p`). The UI only edits the query text; the query is always the full truth.
+- `problems[]`: parts of the query the parser could not use, as character offsets plus a message ("size: needs a number with a unit, like 2GB"). The search still runs; the bad part counts as free text.
+- `grab` fetches the NZB from the best source and queues it in `category` (default: `suggestedCategory`).
+
+## Settings
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/servers` | | `Server[]` (by priority) |
+| POST | `/api/servers` | `ServerInput` | `Server` |
+| PUT | `/api/servers/{id}` | `ServerInput` | `Server` |
+| DELETE | `/api/servers/{id}` | | 204 |
+| POST | `/api/servers/{id}/test` | | `ServerTestResult` |
+| POST | `/api/servers/test` | `ServerInput` (unsaved) | `ServerTestResult` |
+| GET | `/api/indexers` | | `Indexer[]` |
+| POST | `/api/indexers` | `IndexerInput` | `Indexer` |
+| PUT | `/api/indexers/{id}` | `IndexerInput` | `Indexer` |
+| DELETE | `/api/indexers/{id}` | | 204 |
+| POST | `/api/indexers/{id}/test` | | `IndexerTestResult` (with `caps`) |
+| POST | `/api/indexers/test` | `IndexerInput` (unsaved) | `IndexerTestResult` |
+| GET | `/api/categories` | | `Category[]` |
+| POST | `/api/categories` | `CategoryInput` | `Category` |
+| PUT | `/api/categories/{id}` | `CategoryInput` | `Category` |
+| DELETE | `/api/categories/{id}` | | 204; 409 for the Default category |
+| GET | `/api/settings/paths` | | `Paths` (each with free space and writable flag) |
+| PUT | `/api/settings/paths` | `PathsInput` | `Paths` |
+| GET | `/api/settings/downloads` | | `DownloadSettings` |
+| PUT | `/api/settings/downloads` | `DownloadSettings` | `DownloadSettings` |
+
+- A test that runs but fails is still `200` with `ok: false`, an `error` code and a plain `message` (`unreachable`, `tls`, `login-rejected`, `too-many-connections` for servers; `unreachable`, `key-rejected`, `not-newznab` for indexers). Non-2xx means the test itself could not run.
+- `Server.status`: `ok`, `login-failed`, `unreachable`, `untested`, `disabled`. `Indexer.status`: `ok`, `key-rejected`, `unreachable`, `untested`, `disabled`.
+- Indexer URLs are stored without the API key. Logs never contain the key (CLAUDE.md).
+
+## Events: `GET /api/events` (SSE)
+
+One long-lived stream per browser tab. The SSE event name is the `type`, `data` is JSON.
+
+| Event | Data | When |
+|---|---|---|
+| `status` | `Status` | Once a second while anything is active, and on every change otherwise |
+| `job.updated` | `Job` | Progress (at most once a second per job), state changes, reorder, category change, new job |
+| `job.removed` | `{"id"}` | Job left the queue (finished, failed or deleted) |
+| `queue.paused` | `{"paused"}` | Global pause or resume |
+| `history.added` | `HistoryItem` | A job finished or failed |
+| `search.snapshot` | `SearchSnapshot` | An indexer of a running search answered, failed or timed out |
+
+- Every state change of a job is saved before it is published (CLAUDE.md, job states).
+- On connect the UI refetches its queries, so the stream sends no initial dump.
+- The UI never polls. It shows `reconnecting` while the browser retries and `offline` after about 10 seconds without a connection.
+
+## Open points
+
+- **Auth for the browser and SSE (M5):** `EventSource` cannot set headers. Options: a session cookie set from the API key, or a short-lived token. The key must never appear in a URL.
+- **Search result lifetime:** how long `/api/search/{id}` keeps a snapshot (proposal: same TTL as the result cache in M4).
+- **Snapshot size:** every `search.snapshot` carries all results and facets. Fine for a few hundred results; if it gets heavy, send only changed indexers and fetch results separately.
+- **Settings changes:** no event tells other open tabs that servers, indexers or categories changed. The UI refetches after its own writes. Add a `settings.changed` event if multi-tab sync matters.
+- **Retry stage:** `retryJob` takes `download`, `repair` or `extract`, while `HistoryItem.failedStage` is a job state (`repairing`, ...). The UI maps between them; a `retryStage` field on `HistoryItem` would remove that.
+- **Large queues:** `GET /api/queue` returns every job. If 500+ jobs get slow, add paging then, not before.
