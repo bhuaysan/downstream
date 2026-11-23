@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { useJob } from '../api/queries'
-import type { JobDetail } from '../api/types'
+import type { Job, JobDetail } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import { formatBytes, formatDuration, formatSpeed } from '../lib/format'
 import {
@@ -16,6 +16,7 @@ import {
 import { DeleteJobsDialog } from './DeleteJobsDialog'
 import { FilesSection, ServersSection } from './jobDetail/FilesSection'
 import { FailureSection, OutputSection } from './jobDetail/OutcomeSections'
+import { retryLabels, retryStageFor, type RetryStage } from './jobDetail/retryStage'
 import { LogSection, StagesSection } from './jobDetail/StagesSection'
 import { Badge, StatusDot } from './ui/Badge'
 import { Button } from './ui/Button'
@@ -29,14 +30,20 @@ interface Props {
   /** The job to show; the drawer is open while this is set. */
   jobId: string | null
   onClose: () => void
+  /** History only: restart a failed job. Shows the retry buttons for failed jobs. */
+  onRetry?: (job: Job, stage: RetryStage) => void
+  /** History only: delete the entry. Replaces the queue delete and shows it for finished jobs. */
+  onRemove?: (job: Job, deleteFiles: boolean) => Promise<boolean>
 }
 
-export function JobDetailDrawer({ jobId, onClose }: Props) {
+type DrawerActions = Pick<Props, 'onRetry' | 'onRemove'>
+
+export function JobDetailDrawer({ jobId, onClose, onRetry, onRemove }: Props) {
   const query = useJob(jobId)
   return (
     <Dialog variant="drawer" open={jobId !== null} onClose={onClose} title="Job details">
       {query.data ? (
-        <DrawerBody detail={query.data} onClose={onClose} />
+        <DrawerBody detail={query.data} onClose={onClose} onRetry={onRetry} onRemove={onRemove} />
       ) : query.isError ? (
         <div
           role="alert"
@@ -70,7 +77,12 @@ export function JobDetailDrawer({ jobId, onClose }: Props) {
   )
 }
 
-function DrawerBody({ detail, onClose }: { detail: JobDetail; onClose: () => void }) {
+function DrawerBody({
+  detail,
+  onClose,
+  onRetry,
+  onRemove,
+}: DrawerActions & { detail: JobDetail; onClose: () => void }) {
   const { job } = detail
   const actions = useJobActions()
   const offline = useConnection() === 'offline'
@@ -78,6 +90,8 @@ function DrawerBody({ detail, onClose }: { detail: JobDetail; onClose: () => voi
   const progress = jobProgress(job)
   const missing = missingLabel(job)
   const inQueue = job.state !== 'completed' && job.state !== 'failed'
+  const failedStage = detail.stages[detail.stages.length - 1]?.stage
+  const retryStage = retryStageFor(failedStage)
 
   return (
     <div className="flex flex-col gap-5">
@@ -140,6 +154,49 @@ function DrawerBody({ detail, onClose }: { detail: JobDetail; onClose: () => voi
         </div>
       )}
 
+      {!inQueue && onRemove && (
+        <div className="flex flex-wrap gap-2">
+          {job.state === 'failed' && onRetry && (
+            <>
+              <Button
+                size="sm"
+                variant="primary"
+                icon="retry"
+                disabled={offline}
+                onClick={() => {
+                  onRetry(job, retryStage)
+                }}
+              >
+                {retryLabels[retryStage]}
+              </Button>
+              {retryStage !== 'download' && (
+                <Button
+                  size="sm"
+                  icon="retry"
+                  disabled={offline}
+                  onClick={() => {
+                    onRetry(job, 'download')
+                  }}
+                >
+                  Retry from download
+                </Button>
+              )}
+            </>
+          )}
+          <Button
+            size="sm"
+            variant="danger"
+            icon="trash"
+            disabled={offline}
+            onClick={() => {
+              setConfirmDelete(true)
+            }}
+          >
+            Delete entry
+          </Button>
+        </div>
+      )}
+
       {job.state === 'failed' && <FailureSection detail={detail} />}
       {job.state === 'completed' && <OutputSection detail={detail} />}
       <StagesSection job={job} stages={detail.stages} />
@@ -149,12 +206,14 @@ function DrawerBody({ detail, onClose }: { detail: JobDetail; onClose: () => voi
 
       <DeleteJobsDialog
         jobs={confirmDelete ? [job] : []}
+        fromHistory={onRemove !== undefined}
         onClose={() => {
           setConfirmDelete(false)
         }}
         onConfirm={(deleteFiles) => {
           setConfirmDelete(false)
-          void actions.remove([job], deleteFiles).then((done) => {
+          const removed = onRemove ? onRemove(job, deleteFiles) : actions.remove([job], deleteFiles)
+          void removed.then((done) => {
             if (done) {
               onClose()
             }

@@ -50,7 +50,9 @@ Status: **first draft** (D1, after the mock layer). M2 to M4 build against it. O
 | POST | `/api/history/{id}/retry` | `{"stage"?: "download"\|"repair"\|"extract"}` | `Job` (the job is back in the queue) |
 | DELETE | `/api/history/{id}?deleteFiles=true\|false` | | 204 |
 
-Newest first. `failedCount` drives the "Failed (n)" filter and the navigation badge.
+Newest first. `failedCount` drives the "Failed (n)" filter and the navigation badge; it respects the `category` and `text` filters but ignores `status`, so the count stays visible while "Completed" is selected.
+
+A history item's `id` is also its job id: `GET /api/jobs/{id}` returns the `JobDetail` of finished and failed jobs, so the same detail drawer serves Queue and History.
 
 ## Search
 

@@ -39,6 +39,16 @@ const groups: { title: string; items: [string[], string][] }[] = [
       [['Del'], 'Delete the job, or the selected jobs'],
     ],
   },
+  {
+    title: 'History',
+    items: [
+      [['j'], 'Next entry'],
+      [['k'], 'Previous entry'],
+      [['⏎'], 'Open details'],
+      [['r'], 'Retry the failed job'],
+      [['Del'], 'Delete the entry'],
+    ],
+  },
 ]
 
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
