@@ -27,8 +27,9 @@ var (
 
 	// ErrTruncated means the =yend line is missing.
 	ErrTruncated = errors.New("yenc: missing =yend")
-	// ErrSizeMismatch means the decoded length differs from =yend size or,
-	// for multi-part posts, from end - begin + 1.
+	// ErrSizeMismatch means the decoded length differs from =yend size, or
+	// from end - begin + 1 for multi-part posts, or from =ybegin size for
+	// single-part posts.
 	ErrSizeMismatch = errors.New("yenc: decoded size does not match header")
 	// ErrCRCMismatch means the CRC32 of the decoded bytes differs from
 	// pcrc32 (multi-part) or crc32 (single-part).

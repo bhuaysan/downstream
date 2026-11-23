@@ -9,6 +9,11 @@ import (
 // decompression so a small compressed file cannot expand without limit.
 const MaxSize = 50 << 20
 
+// MaxSegmentNumber caps segment numbers. Segments with a higher number are
+// dropped with a warning, so a hostile NZB cannot make the engine size a
+// per-file bitmap by an absurd number.
+const MaxSegmentNumber = 1 << 20
+
 var (
 	// ErrTooLarge means the (decompressed) document exceeds MaxSize.
 	ErrTooLarge = errors.New("nzb: larger than MaxSize")
@@ -79,7 +84,9 @@ func (f File) Bytes() int64 {
 type Segment struct {
 	// Number is the 1-based part number. Numbers may have gaps.
 	Number int
-	// Bytes is the approximate size of the encoded article.
+	// Bytes is the approximate size of the encoded article. A missing or
+	// invalid bytes attribute gives 0 and a warning; the value only feeds
+	// progress estimates.
 	Bytes int64
 	// MessageID is trimmed and has no angle brackets.
 	MessageID string

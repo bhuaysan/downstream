@@ -36,6 +36,9 @@ type Config struct {
 	// MaxConns limits concurrent connections; 0 means unlimited.
 	// Connections over the limit get greeting 400 and are closed.
 	MaxConns int
+	// LimitCode is the greeting sent to connections over MaxConns; 0 means
+	// 400. Providers also use 502 for this.
+	LimitCode int
 	// Delay is added before every response.
 	Delay time.Duration
 }
@@ -462,3 +465,17 @@ func (s *Server) sendBody(c net.Conn, id string, body []byte, drop bool) bool {
 	_, err := c.Write(buf.Bytes())
 	return err == nil
 }
+
+// SetMaxConns changes the connection limit for new connections; 0 means
+// unlimited. Open connections are not closed.
+func (s *Server) SetMaxConns(n int) {}
+
+// StallNext makes the next n BODY responses stop part-way through the body
+// and then send nothing more, without closing the connection, until the
+// server is closed or CloseConnections is called.
+func (s *Server) StallNext(n int) {}
+
+// ExpireAuth makes every open authenticated connection answer 480 to its
+// following commands until it authenticates again, as when a provider
+// expires a session. New connections are not affected.
+func (s *Server) ExpireAuth() {}

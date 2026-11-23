@@ -37,11 +37,25 @@ const (
 // Other errors, such as ErrNoSuchArticle, and context errors are returned
 // unchanged and are not retried.
 //
-// ErrAuthFailed, ErrServiceUnavailable and ErrInsecureAuth put the pool
-// into a failed state: every later call returns that error until the pool
-// is replaced. ErrTooManyConnections lowers the live connection limit to
-// the number of connections currently open (at least one) and backs off;
-// calls then use the connections that exist, or wait for one.
+// ErrAuthRequired on an established connection (status 480, for example
+// after the provider expired the session) closes that connection, and the
+// call is retried once on a fresh connection, which authenticates again
+// (nntp.md "Error codes that matter").
+//
+// ErrAuthFailed and ErrInsecureAuth put the pool into a failed state:
+// every later call returns that error until the pool is replaced. So does
+// ErrServiceUnavailable (502) when no connection is open; with connections
+// open, a 502 greeting is treated like a 400, because providers send
+// either when the connection limit is exceeded (nntp.md "Real-world
+// quirks").
+//
+// ErrTooManyConnections lowers the live connection limit to the number of
+// connections currently open (at least one) and starts the dial backoff.
+// Once the backoff has passed, the pool may open one more connection than
+// it has, up to MaxConns; another 400 lowers the limit again. While other
+// connections are open, a failed dial of any kind does not fail the call:
+// it waits for one of the open connections instead. Only when no
+// connection is open does the caller get the dial error.
 type Pool struct {
 	cfg      Config
 	log      *slog.Logger

@@ -21,7 +21,10 @@ func NameFromSubject(subject string) string {
 // element inside a job directory. It splits the name on '/' and '\',
 // drops empty, "." and ".." elements and joins the rest with '_'. Then it
 // strips leading dots from the result, removes control characters and
-// trims whitespace. It returns "unnamed" when nothing is left.
+// trims whitespace. A result longer than 255 bytes is shortened to 255
+// bytes at a UTF-8 boundary, keeping the extension (the part from the
+// last '.') when it is at most 32 bytes. It returns "unnamed" when nothing
+// is left.
 // Example: "../../etc/passwd" becomes "etc_passwd".
 func SanitizeFileName(name string) string {
 	parts := strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' })

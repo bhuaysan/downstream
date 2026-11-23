@@ -13,6 +13,7 @@ const (
 	DefaultMaxConns      = 10
 	DefaultPipelineDepth = 4
 	DefaultIdleTimeout   = 30 * time.Second
+	DefaultReadTimeout   = 60 * time.Second
 )
 
 // Config describes one news server.
@@ -38,4 +39,8 @@ type Config struct {
 	// IdleTimeout closes pooled connections that were unused this long.
 	// Providers drop idle connections after about 60 s without notice.
 	IdleTimeout time.Duration
+	// ReadTimeout fails a connection with ErrConnectionLost when at least
+	// one command is in flight and no bytes arrive for this long, so a
+	// server that stalls mid-response cannot hang a download.
+	ReadTimeout time.Duration
 }
