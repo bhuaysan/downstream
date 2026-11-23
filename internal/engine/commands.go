@@ -384,7 +384,7 @@ func (e *Engine) ReloadServers(ctx context.Context) error {
 		case !ok: // removed or disabled
 			stale = append(stale, r)
 		case keyOf(s) != keyOf(r.srv),
-			r.failed && s.Status != store.ServerLoginFailed: // a connection test passed since
+			r.failed && s.Status == store.ServerOK: // a connection test passed since
 			stale, changed = append(stale, r), append(changed, id)
 		}
 	}
