@@ -173,6 +173,60 @@ func TestE2EFinishRetryWhileAnotherJobRuns(t *testing.T) {
 	r.stop(t) // no panic, Run returns nil
 }
 
+// doc.go "End of a download": a FinishJob that fails is retried on the
+// next flusher tick. When the retry finishes job A, jobs queued behind A
+// are still in the queue: removing A must not disturb the retry loop over
+// them (no panic, no job skipped), and they keep their state with the
+// positions renumbered.
+func TestE2EFinishRetryWithJobsBehind(t *testing.T) {
+	env := e2eNewEnv(t)
+	a := e2eNewFile("a.bin", 30_000, 10_000, 515)
+	tiny := e2eNewFile("tiny.bin", 1_000, 10_000, 516)
+	srv := e2eFakeServer(t, nntptest.Config{}, a, tiny)
+	env.addServer(t, srv, "Primary", 0, 2)
+
+	adder := env.newEngine(nil)
+	ja := e2eAdd(t, adder, engine.AddRequest{Data: e2eNZB(t, "A", a)})
+	jb := e2eAdd(t, adder, engine.AddRequest{Name: "B", Data: e2eNZB(t, "", tiny), Paused: true})
+	jc := e2eAdd(t, adder, engine.AddRequest{Name: "C", Data: e2eNZB(t, "", tiny), Paused: true})
+	env.rawExec(t, fmt.Sprintf(`CREATE TRIGGER e2e_block_a BEFORE INSERT ON history WHEN NEW.job_id = '%s'
+		BEGIN SELECT RAISE(ABORT, 'e2e: history of A blocked'); END`, ja.ID))
+
+	r := env.start(t)
+	evs := e2eSubscribe(t, r.eng, nil)
+	e2eWait(t, r, e2eWaitTimeout, "every segment of A to be saved", func() (bool, string) {
+		n := env.doneBits(t, ja.ID)
+		return n == a.segments(), fmt.Sprintf("%d of %d done bits", n, a.segments())
+	})
+	// Several flusher ticks retry A and fail while B and C wait behind it.
+	time.Sleep(5 * e2eFlushInterval)
+	if j := env.job(t, ja.ID); e2eTerminal(j.State) || j.Position != 0 {
+		t.Fatalf("job A = state %q position %d although its history insert is blocked, want it unfinished at 0", j.State, j.Position)
+	}
+
+	env.rawExec(t, `DROP TRIGGER e2e_block_a`)
+	job := env.waitState(t, r, ja.ID, store.StateCompleted, 5*time.Second)
+	if job.Position != -1 {
+		t.Errorf("A Position = %d, want -1", job.Position)
+	}
+	env.assertFile(t, ja.ID, a)
+	evs.waitFor(t, r, "history.added for A", e2eHistoryAdded(ja.ID, store.StateCompleted))
+
+	// B and C stay queued and paused, renumbered to 0 and 1, and the engine
+	// keeps working (the next retry ticks pass over them).
+	time.Sleep(3 * e2eFlushInterval)
+	e2eAssertQueue(t, env, r, jb.ID, jc.ID)
+	for _, id := range []string{jb.ID, jc.ID} {
+		if j := env.job(t, id); j.State != store.StatePaused {
+			t.Errorf("job %s state = %q, want paused", id, j.State)
+		}
+	}
+	if got := e2eBodies(srv); got != a.segments() {
+		t.Errorf("server received %d BODY commands, want %d (the paused jobs fetch nothing)", got, a.segments())
+	}
+	r.stop(t) // Run returns nil
+}
+
 // assembly.go newFileWriter: the size cap is the highest segment number ×
 // the largest segment bytes value × 1.1 + 1 MiB (numbers may have gaps),
 // or segments × nntp.MaxBodySize when any segment has no bytes value. The
