@@ -373,12 +373,17 @@ func decodeBody(dst, src []byte, pos int) (w, trailer int, err error) {
 			}
 		}
 
-		if !pending && len(line) >= 2 && line[0] == '=' && line[1] == 'y' {
+		// A dangling escape cannot target '=' (critical bytes escape to
+		// '@', 'J', 'M' or '}'), so =yend after one is still the trailer
+		// and the escape is dropped.
+		if len(line) >= 2 && line[0] == '=' && line[1] == 'y' {
 			if hasPrefix(line, "=yend") {
 				return w, pos, nil
 			}
-			pos = next
-			continue
+			if !pending {
+				pos = next
+				continue
+			}
 		}
 
 		if pending && len(line) > 0 {
