@@ -2,8 +2,12 @@ package engine
 
 import (
 	"bytes"
+	"compress/flate"
+	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -132,8 +136,14 @@ type loadedJob struct {
 	cleared []fileProgress
 }
 
+// errUnloadable marks a job whose stored NZB cannot be parsed or whose
+// stored files no longer match it.
+var errUnloadable = errors.New("the stored job is damaged")
+
 // loadQueue reads every job in the queue with its NZB and bitmaps. A job
-// that cannot be loaded is saved as failed (doc.go "End of a download").
+// that is damaged (errUnloadable) is saved as failed; any other error, a
+// store error, fails the start and leaves every job as it is (doc.go "End
+// of a download").
 func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob, error) {
 	recs, err := e.deps.Store.Queue(ctx)
 	if err != nil {
@@ -142,17 +152,17 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 	out := make([]loadedJob, 0, len(recs))
 	for _, rec := range recs {
 		l, err := e.loadJob(ctx, rec, incomplete)
-		if err != nil && ctx.Err() != nil {
+		switch {
+		case err == nil:
+			out = append(out, l)
+		case errors.Is(err, errUnloadable) && ctx.Err() == nil:
+			e.failUnloadable(ctx, rec, incomplete, err)
+		default:
 			for _, x := range out {
 				x.job.cancel()
 			}
-			return nil, ctx.Err()
+			return nil, fmt.Errorf("load job %s: %w", rec.ID, err)
 		}
-		if err != nil {
-			e.failUnloadable(ctx, rec, incomplete, err)
-			continue
-		}
-		out = append(out, l)
 	}
 	return out, nil
 }
@@ -179,11 +189,14 @@ func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete s
 func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) (loadedJob, error) {
 	raw, err := e.deps.Store.JobNZB(ctx, rec.ID)
 	if err != nil {
+		if corruptGzip(err) {
+			return loadedJob{}, fmt.Errorf("%w: unpack nzb: %w", errUnloadable, err)
+		}
 		return loadedJob{}, fmt.Errorf("read nzb: %w", err)
 	}
 	doc, err := nzb.Parse(bytes.NewReader(raw))
 	if err != nil {
-		return loadedJob{}, fmt.Errorf("parse nzb: %w", err)
+		return loadedJob{}, fmt.Errorf("%w: parse nzb: %w", errUnloadable, err)
 	}
 	files, err := e.deps.Store.JobFiles(ctx, rec.ID)
 	if err != nil {
@@ -207,9 +220,17 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	}
 	j, sj, err := buildJob(ctx, rec, doc, files)
 	if err != nil {
-		return loadedJob{}, err
+		return loadedJob{}, fmt.Errorf("%w: %w", errUnloadable, err)
 	}
 	return loadedJob{job: j, sched: sj, cleared: cleared}, nil
+}
+
+// corruptGzip reports an error of unpacking the stored, gzip-compressed
+// NZB: the data is damaged, which is not a store error.
+func corruptGzip(err error) bool {
+	var corrupt flate.CorruptInputError
+	return errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) ||
+		errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &corrupt)
 }
 
 // onDisk reports whether the file of a job exists as a regular file of
