@@ -1,13 +1,23 @@
 package engine
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// maxRecoveryTotal bounds the size of the table pickRecovery builds, since
-// block counts come from untrusted file names.
-const maxRecoveryTotal = 1 << 22
+// maxPar2Blocks is the most recovery blocks a par2 set can have.
+const maxPar2Blocks = 32768
+
+// Bounds of the exact search in pickRecovery, since block counts come from
+// untrusted file names: above maxRecoveryTotal offered blocks, or more
+// than maxRecoveryWork table updates, it picks greedily. Either bound keeps
+// a call within milliseconds while the engine holds its locks.
+const (
+	maxRecoveryTotal = 1 << 16
+	maxRecoveryWork  = 1 << 18
+)
 
 // par2Blocks returns the number of recovery blocks of a par2 recovery
 // volume from its name: "name.vol07+08.par2" has 8 blocks (the number
@@ -28,7 +38,7 @@ func par2Blocks(name string) (blocks int, ok bool) {
 		return 0, false
 	}
 	n, err := strconv.Atoi(count)
-	if err != nil {
+	if err != nil || n > maxPar2Blocks {
 		return 0, false
 	}
 	return n, true
@@ -63,7 +73,8 @@ type recoveryNode struct {
 // Volumes with no blocks are never picked. The search is a subset-sum
 // table over totals; a total of need+max(blocks) or more is never optimal
 // because any volume could be dropped from it, so the table stays small.
-// It is also capped at maxRecoveryTotal.
+// Beyond maxRecoveryTotal offered blocks or maxRecoveryWork table updates
+// it uses pickGreedy, which is fast but not always optimal.
 func pickRecovery(blocks []int, need int) []int {
 	if need <= 0 {
 		return nil
@@ -78,7 +89,10 @@ func pickRecovery(blocks []int, need int) []int {
 	if sum < need {
 		return allIndexes(len(blocks))
 	}
-	upper := min(sum, need+maxBlock-1, maxRecoveryTotal)
+	upper := min(sum, need+maxBlock-1)
+	if sum > maxRecoveryTotal || len(blocks)*(upper+1) > maxRecoveryWork {
+		return pickGreedy(blocks, need)
+	}
 
 	// count[t] is the fewest volumes reaching total t (-1: unreachable);
 	// best[t] is the lexicographically lowest such list. Volumes are
@@ -116,6 +130,31 @@ func pickRecovery(blocks []int, need int) []int {
 		return out
 	}
 	return allIndexes(len(blocks))
+}
+
+// pickGreedy takes volumes largest first (lower index on a tie) until
+// they reach need, then drops the smallest ones the total can spare. The
+// caller has checked that all volumes together reach need.
+func pickGreedy(blocks []int, need int) []int {
+	order := allIndexes(len(blocks))
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(blocks[b], blocks[a]) })
+	var picked []int
+	total := 0
+	for _, i := range order {
+		if total >= need {
+			break
+		}
+		picked = append(picked, i)
+		total += blocks[i]
+	}
+	for k := len(picked) - 1; k >= 0; k-- {
+		if b := blocks[picked[k]]; total-b >= need {
+			total -= b
+			picked = slices.Delete(picked, k, k+1)
+		}
+	}
+	slices.Sort(picked)
+	return picked
 }
 
 func allIndexes(n int) []int {
