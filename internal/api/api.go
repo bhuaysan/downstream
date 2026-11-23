@@ -1,0 +1,136 @@
+// Package api serves the REST API under /api and hands every other path to
+// the web UI.
+package api
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"runtime/debug"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+// Deps are the dependencies of the HTTP router.
+type Deps struct {
+	Logger *slog.Logger
+	// APIKey must be sent in the X-Api-Key header for every /api route
+	// except /api/health.
+	APIKey string
+	// UI serves all paths outside /api.
+	UI http.Handler
+}
+
+// NewRouter returns the daemon's root HTTP handler.
+func NewRouter(d Deps) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID, logRequests(d.Logger), recoverPanics(d.Logger))
+
+	r.Mount("/api", apiRouter(d))
+	r.Handle("/*", d.UI)
+	return r
+}
+
+func apiRouter(d Deps) http.Handler {
+	r := chi.NewRouter()
+	auth := requireAPIKey(d.APIKey)
+
+	r.Get("/health", handleHealth)
+
+	// Unknown routes also require the key, so callers without one cannot
+	// probe which endpoints exist.
+	r.NotFound(auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not found")
+	})).ServeHTTP)
+	r.MethodNotAllowed(auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	})).ServeHTTP)
+	return r
+}
+
+func handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// requireAPIKey rejects requests whose X-Api-Key header does not match key.
+func requireAPIKey(key string) func(http.Handler) http.Handler {
+	want := []byte(key)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			got := []byte(r.Header.Get("X-Api-Key"))
+			if len(want) == 0 || subtle.ConstantTimeCompare(got, want) != 1 {
+				writeError(w, http.StatusUnauthorized, "missing or invalid API key")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// logRequests logs one line per request. It logs only the path, never the
+// query string, because query strings can carry API keys.
+func logRequests(log *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			next.ServeHTTP(ww, r)
+
+			status := ww.Status()
+			if status == 0 {
+				status = http.StatusOK
+			}
+			level := slog.LevelDebug
+			if status >= http.StatusInternalServerError {
+				level = slog.LevelError
+			}
+			log.Log(r.Context(), level, "http request",
+				"method", r.Method,
+				"path", r.URL.Path,
+				"status", status,
+				"bytes", ww.BytesWritten(),
+				"duration", time.Since(start),
+				"request_id", middleware.GetReqID(r.Context()),
+			)
+		})
+	}
+}
+
+// recoverPanics turns a handler panic into a 500 and logs it with the stack.
+func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer func() {
+				rec := recover()
+				if rec == nil {
+					return
+				}
+				if rec == http.ErrAbortHandler { //nolint:errorlint // sentinel compared as recover() value, as net/http does
+					panic(rec)
+				}
+				log.ErrorContext(r.Context(), "handler panic",
+					"panic", rec,
+					"path", r.URL.Path,
+					"stack", string(debug.Stack()),
+				)
+				writeError(w, http.StatusInternalServerError, "internal error")
+			}()
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	// The status line is already sent; an encode error here only means the
+	// client went away, and there is nothing left to tell it.
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
