@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -305,6 +306,68 @@ func TestE2EFileOpenFailureFailsOnlyTheJob(t *testing.T) {
 	r2 := env.start(t)
 	again := e2eAdd(t, r2.eng, engine.AddRequest{Data: e2eNZB(t, "again", other)})
 	env.waitCompleted(t, r2, again.ID)
+	notPaused(t, r2)
+}
+
+// doc.go "End of a download": a file that cannot be created for a reason
+// other than a full or read-only disk fails its job with the reason
+// instead of pausing the queue. A directory with the name of the second
+// file, made in the job directory before Run, makes creating that file
+// fail with EISDIR.
+func TestE2EFileCreateFailureFailsOnlyTheJob(t *testing.T) {
+	env := e2eNewEnv(t)
+	first := e2eNewFile("first.bin", 40_000, 10_000, 461)
+	blocked := e2eNewFile("blocked.bin", 40_000, 10_000, 462)
+	other := e2eNewFile("other.bin", 60_000, 10_000, 463)
+	srv := e2eFakeServer(t, nntptest.Config{}, first, blocked, other)
+	env.addServer(t, srv, "Primary", 0, 2)
+
+	eng := env.newEngine(nil)
+	evs := e2eSubscribe(t, eng, nil)
+	bad := e2eAdd(t, eng, engine.AddRequest{Data: e2eNZB(t, "blocked", first, blocked)})
+	if err := os.MkdirAll(filepath.Join(env.jobDir(t, bad.ID), blocked.Name), 0o750); err != nil {
+		t.Fatalf("create the blocking directory: %v", err)
+	}
+
+	notPaused := func(t *testing.T, r *e2eRun) {
+		t.Helper()
+		st := r.eng.Status()
+		if st.Paused || e2eQueue(t, r).Paused || e2eHasWarning(st, engine.WarnDiskFull, "") {
+			t.Fatalf("the queue was paused by a file that cannot be created: paused %v, warnings %+v", st.Paused, st.Warnings)
+		}
+	}
+
+	r := e2eRunEngine(t, eng)
+	var job store.Job
+	e2eWait(t, r, 15*time.Second, "the job with the blocked file to fail", func() (bool, string) {
+		notPaused(t, r)
+		job = env.job(t, bad.ID)
+		if job.State == store.StateCompleted {
+			t.Fatalf("job completed although %s cannot be created", blocked.Name)
+		}
+		return job.State == store.StateFailed, fmt.Sprintf("state %q", job.State)
+	})
+	if !strings.Contains(job.FailureReason, blocked.Name) || !strings.Contains(job.FailureReason, syscall.EISDIR.Error()) {
+		t.Errorf("FailureReason = %q, want it to name %s and the OS error %q", job.FailureReason, blocked.Name, syscall.EISDIR.Error())
+	}
+	if job.Position != -1 {
+		t.Errorf("failed job Position = %d, want -1", job.Position)
+	}
+	evs.waitFor(t, r, "history.added (failed)", e2eHistoryAdded(bad.ID, store.StateFailed))
+	evs.waitFor(t, r, "job.removed", e2eJobRemoved(bad.ID))
+
+	// Another job on the same server still downloads.
+	next := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "other", other)})
+	env.waitCompleted(t, r, next.ID)
+	env.assertFile(t, next.ID, other)
+	notPaused(t, r)
+	r.stop(t)
+
+	// A restart does not pause either.
+	r2 := env.start(t)
+	again := e2eAdd(t, r2.eng, engine.AddRequest{Data: e2eNZB(t, "again", other)})
+	env.waitCompleted(t, r2, again.ID)
+	env.assertFile(t, again.ID, other)
 	notPaused(t, r2)
 }
 
