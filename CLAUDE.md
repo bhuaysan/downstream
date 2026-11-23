@@ -78,7 +78,7 @@ Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `ye
   - If an article is missing (NNTP 430), try the next server. This is how backup block accounts get used.
   - Only mark a segment as failed after every server has missed it.
 - **Writing files:** decoded segments go straight to their byte offset (`=ypart begin`) in a pre-allocated file. Never write temporary files per segment.
-- **Resume:** finished segments are stored as a bitmap per file in SQLite. A restart must resume without downloading anything again.
+- **Resume:** finished segments are stored as a bitmap per file in SQLite. A restart after a graceful stop must resume without downloading anything again; after a hard crash, at most the segments since the last checkpoint (every 2 s) are fetched again. File data is fsynced before its bits are saved.
 - **Smart par2:** par2 recovery volumes are held back on the first pass. Only fetch as many as the repair needs.
 - **Job states:**
   - `queued → downloading → verifying → repairing → extracting → cleaning → completed | failed`

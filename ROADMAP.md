@@ -105,7 +105,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
   - `servers`, `indexers`, `categories`, `settings`
   - `jobs`, `job_files`, `segments_done` (bitmap), `history`, `job_log`
 - [ ] Repositories with tests (use a temporary SQLite file)
-- [ ] Queue: add, remove, reorder, priority, and pause/resume per job and globally
+- [ ] Queue: add, remove, reorder (priority is the queue position, as in `docs/api.md`), and pause/resume per job and globally
 - [ ] Scheduler:
   - [ ] Hand segments to per-server workers
   - [ ] Try servers in priority order, falling through on 430
@@ -113,7 +113,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
   - [ ] Tell cancellation apart from server failure with `ctx.Err()`, not the error chain: a pool dial that hits its own `ReadTimeout` returns an error that matches `context.DeadlineExceeded` while the caller's context is still live. Either check `ctx.Err()` in the engine, or make `nntp.Pool` map its own dial timeout to a non-context error.
 - [ ] File assembly: pre-allocate, then `WriteAt` at the yEnc part offset, then fsync and close
   - [ ] Damaged parts (`yenc.ErrSizeMismatch`, `ErrCRCMismatch`, `ErrTruncated`) can carry more `Data` than their range: clamp to `End-Begin` before writing at `Begin`, so a bad part never overwrites its neighbour
-- [ ] Resume: save the bitmap and skip finished segments after a restart
+- [ ] Resume: save the bitmap and skip finished segments after a restart. A checkpoint fsyncs the data before it saves the bits; a graceful stop re-downloads nothing, a hard crash at most the last checkpoint interval (2 s)
 - [ ] Speed limit (token bucket) that can be changed at runtime
 - [ ] Smart par2: hold back recovery volumes and release them on demand
 - [ ] API:
