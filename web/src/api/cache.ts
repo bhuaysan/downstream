@@ -1,0 +1,80 @@
+import type { QueryClient } from '@tanstack/react-query'
+
+import { queryKeys } from './queryKeys'
+import type { Job, JobDetail, QueueSnapshot, SearchSnapshot, ServerEvent, Status } from './types'
+
+function byPosition(a: Job, b: Job): number {
+  return a.position - b.position
+}
+
+export function upsertJob(qc: QueryClient, job: Job): void {
+  qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
+    if (!queue) {
+      return queue
+    }
+    const jobs = queue.jobs.some((j) => j.id === job.id)
+      ? queue.jobs.map((j) => (j.id === job.id ? job : j))
+      : [...queue.jobs, job]
+    return { ...queue, jobs: jobs.sort(byPosition) }
+  })
+  const key = queryKeys.job(job.id)
+  const detail = qc.getQueryData<JobDetail>(key)
+  if (detail) {
+    qc.setQueryData<JobDetail>(key, { ...detail, job })
+    // Stages, files and the log only arrive with the detail, so a new
+    // state means the open drawer has to fetch them again.
+    if (detail.job.state !== job.state) {
+      void qc.invalidateQueries({ queryKey: key })
+    }
+  }
+}
+
+/** Stores a search snapshot unless the cache already holds a newer one. */
+export function putSnapshot(qc: QueryClient, snapshot: SearchSnapshot): void {
+  qc.setQueryData<SearchSnapshot>(queryKeys.search(snapshot.id), (cached) =>
+    cached && cached.revision > snapshot.revision ? cached : snapshot,
+  )
+}
+
+/** Positions are renumbered so they stay 0..n-1 after a removal. */
+export function removeJob(qc: QueryClient, id: string): void {
+  qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
+    if (!queue) {
+      return queue
+    }
+    const jobs = queue.jobs
+      .filter((j) => j.id !== id)
+      .sort(byPosition)
+      .map((j, position) => (j.position === position ? j : { ...j, position }))
+    return { ...queue, jobs }
+  })
+}
+
+export function setPaused(qc: QueryClient, paused: boolean): void {
+  qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => (queue ? { ...queue, paused } : queue))
+  qc.setQueryData<Status>(queryKeys.status, (status) => (status ? { ...status, paused } : status))
+}
+
+/** Writes one server event into the cache. */
+export function applyEvent(qc: QueryClient, event: ServerEvent): void {
+  switch (event.type) {
+    case 'status':
+      qc.setQueryData(queryKeys.status, event.data)
+      break
+    case 'job.updated':
+      upsertJob(qc, event.data)
+      break
+    case 'job.removed':
+      removeJob(qc, event.data.id)
+      break
+    case 'queue.paused':
+      setPaused(qc, event.data.paused)
+      break
+    case 'history.added':
+      void qc.invalidateQueries({ queryKey: queryKeys.historyAll })
+      break
+    case 'search.snapshot':
+      putSnapshot(qc, event.data)
+      break
+  }
+}

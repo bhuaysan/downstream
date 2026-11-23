@@ -1,0 +1,714 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-23T18:38:03+00:00",
+  "title": "Design System: Downstream",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "role": "neutral",
+        "displayName": "Paper Ground",
+        "canonical": "oklch(97.3% 0.003 106.4)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#242423",
+          "#40403e",
+          "#5e5e5c",
+          "#80807e",
+          "#a5a5a3",
+          "#cacac9",
+          "#eeeeec"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#404040",
+          "#5d5d5d",
+          "#808080",
+          "#a4a4a4",
+          "#cacaca",
+          "#eeeeee"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised Panel",
+        "canonical": "oklch(95.1% 0.004 106.5)",
+        "tonalRamp": [
+          "#0b0b09",
+          "#242422",
+          "#40403d",
+          "#5e5e5b",
+          "#80807e",
+          "#a5a5a2",
+          "#cbcbc8",
+          "#efefec"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Seam",
+        "canonical": "oklch(88.7% 0.005 106.5)",
+        "tonalRamp": [
+          "#0b0b09",
+          "#242421",
+          "#40403d",
+          "#5e5e5a",
+          "#80807d",
+          "#a5a5a1",
+          "#cbcbc7",
+          "#efefeb"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "Strong Seam",
+        "canonical": "oklch(78.4% 0.008 106.6)",
+        "tonalRamp": [
+          "#0b0b08",
+          "#242420",
+          "#40403b",
+          "#5e5e59",
+          "#81817b",
+          "#a5a59f",
+          "#cbcbc5",
+          "#efefe9"
+        ]
+      },
+      "control": {
+        "role": "neutral",
+        "displayName": "Control Edge",
+        "canonical": "oklch(64.8% 0.010 106.7)",
+        "tonalRamp": [
+          "#0c0b07",
+          "#24241f",
+          "#40403a",
+          "#5e5e58",
+          "#81817a",
+          "#a5a59e",
+          "#cbcbc4",
+          "#efefe7"
+        ]
+      },
+      "fg": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "oklch(23.2% 0.006 285.9)",
+        "tonalRamp": [
+          "#0b0b0e",
+          "#242427",
+          "#3f3f43",
+          "#5d5d61",
+          "#808083",
+          "#a4a4a8",
+          "#cacace",
+          "#eeeef2"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Pencil",
+        "canonical": "oklch(47.8% 0.013 285.9)",
+        "tonalRamp": [
+          "#0b0a10",
+          "#23232a",
+          "#3f3f46",
+          "#5d5d65",
+          "#7f7f88",
+          "#a4a4ac",
+          "#c9c9d3",
+          "#ededf7"
+        ]
+      },
+      "subtle": {
+        "role": "neutral",
+        "displayName": "Hint",
+        "canonical": "oklch(52.3% 0.009 286.1)",
+        "tonalRamp": [
+          "#0b0b0f",
+          "#232328",
+          "#3f3f45",
+          "#5d5d63",
+          "#7f7f86",
+          "#a4a4aa",
+          "#cacad0",
+          "#eeeef5"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Prompt Teal",
+        "canonical": "oklch(51.7% 0.080 183.7)",
+        "tonalRamp": [
+          "#00140f",
+          "#002f28",
+          "#004d44",
+          "#136c62",
+          "#409085",
+          "#67b5aa",
+          "#8ddcd0",
+          "#b1fff4"
+        ]
+      },
+      "on-accent": {
+        "role": "neutral",
+        "displayName": "On Teal",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#404040",
+          "#5d5d5d",
+          "#808080",
+          "#a4a4a4",
+          "#cacaca",
+          "#eeeeee"
+        ]
+      },
+      "ok": {
+        "role": "status",
+        "displayName": "Done Green",
+        "canonical": "oklch(52.1% 0.119 142.5)",
+        "tonalRamp": [
+          "#001400",
+          "#003000",
+          "#084e07",
+          "#2f6e2b",
+          "#53924e",
+          "#77b872",
+          "#9cdf96",
+          "#c0ffb9"
+        ]
+      },
+      "info": {
+        "role": "status",
+        "displayName": "Running Sky",
+        "canonical": "oklch(51.2% 0.111 249.3)",
+        "tonalRamp": [
+          "#000336",
+          "#002356",
+          "#004177",
+          "#226199",
+          "#4784bf",
+          "#6caae7",
+          "#91d0ff",
+          "#b4f5ff"
+        ]
+      },
+      "warn": {
+        "role": "status",
+        "displayName": "Waiting Amber",
+        "canonical": "oklch(54.0% 0.112 65.2)",
+        "tonalRamp": [
+          "#260000",
+          "#451000",
+          "#662f00",
+          "#874e00",
+          "#ad712e",
+          "#d49554",
+          "#fdbb7a",
+          "#ffdf9d"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Failure Rose",
+        "canonical": "oklch(53.5% 0.150 11.2)",
+        "tonalRamp": [
+          "#2c0001",
+          "#4e0015",
+          "#711a2f",
+          "#943c4c",
+          "#bc5f6e",
+          "#e58392",
+          "#ffa9b7",
+          "#ffcdda"
+        ]
+      },
+      "bg-dark": {
+        "role": "neutral",
+        "displayName": "Graphite Ground (dark)",
+        "canonical": "oklch(21.0% 0.006 285.9)",
+        "tonalRamp": [
+          "#0b0b0e",
+          "#242427",
+          "#3f3f43",
+          "#5d5d61",
+          "#808084",
+          "#a4a4a8",
+          "#cacace",
+          "#eeeef2"
+        ]
+      },
+      "surface-dark": {
+        "role": "neutral",
+        "displayName": "Panel (dark)",
+        "canonical": "oklch(24.5% 0.008 285.8)",
+        "tonalRamp": [
+          "#0b0b0e",
+          "#242428",
+          "#3f3f44",
+          "#5d5d62",
+          "#808085",
+          "#a4a4a9",
+          "#cacacf",
+          "#eeeef3"
+        ]
+      },
+      "raised-dark": {
+        "role": "neutral",
+        "displayName": "Raised Panel (dark)",
+        "canonical": "oklch(28.7% 0.011 285.7)",
+        "tonalRamp": [
+          "#0b0b10",
+          "#232329",
+          "#3f3f45",
+          "#5d5d64",
+          "#7f7f87",
+          "#a4a4ab",
+          "#cacad1",
+          "#edeef6"
+        ]
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "Seam (dark)",
+        "canonical": "oklch(30.8% 0.011 285.8)",
+        "tonalRamp": [
+          "#0b0b10",
+          "#232329",
+          "#3f3f45",
+          "#5d5d64",
+          "#7f7f86",
+          "#a4a4ab",
+          "#cacad1",
+          "#edeef6"
+        ]
+      },
+      "line-strong-dark": {
+        "role": "neutral",
+        "displayName": "Strong Seam (dark)",
+        "canonical": "oklch(39.3% 0.013 285.8)",
+        "tonalRamp": [
+          "#0b0a11",
+          "#23232a",
+          "#3f3f47",
+          "#5d5d65",
+          "#7f7f88",
+          "#a3a4ad",
+          "#c9c9d3",
+          "#ededf7"
+        ]
+      },
+      "control-dark": {
+        "role": "neutral",
+        "displayName": "Control Edge (dark)",
+        "canonical": "oklch(54.8% 0.014 285.9)",
+        "tonalRamp": [
+          "#0b0a11",
+          "#23232b",
+          "#3f3f47",
+          "#5d5d65",
+          "#7f7f88",
+          "#a3a3ad",
+          "#c9c9d3",
+          "#ededf8"
+        ]
+      },
+      "fg-dark": {
+        "role": "neutral",
+        "displayName": "Ink (dark)",
+        "canonical": "oklch(93.2% 0.003 286.3)",
+        "tonalRamp": [
+          "#0b0b0c",
+          "#242425",
+          "#3f3f41",
+          "#5d5d5f",
+          "#808082",
+          "#a4a4a6",
+          "#cacacc",
+          "#eeeef0"
+        ]
+      },
+      "muted-dark": {
+        "role": "neutral",
+        "displayName": "Pencil (dark)",
+        "canonical": "oklch(69.2% 0.012 286.1)",
+        "tonalRamp": [
+          "#0b0a10",
+          "#23232a",
+          "#3f3f46",
+          "#5d5d64",
+          "#7f7f87",
+          "#a4a4ac",
+          "#cacad2",
+          "#ededf6"
+        ]
+      },
+      "subtle-dark": {
+        "role": "neutral",
+        "displayName": "Hint (dark)",
+        "canonical": "oklch(66.6% 0.012 286.1)",
+        "tonalRamp": [
+          "#0b0a10",
+          "#23232a",
+          "#3f3f46",
+          "#5d5d64",
+          "#7f7f87",
+          "#a4a4ac",
+          "#c9cad2",
+          "#ededf6"
+        ]
+      },
+      "accent-dark": {
+        "role": "primary",
+        "displayName": "Prompt Teal (dark)",
+        "canonical": "oklch(71.0% 0.085 184.6)",
+        "tonalRamp": [
+          "#001410",
+          "#003029",
+          "#004d45",
+          "#016d63",
+          "#399186",
+          "#61b6ab",
+          "#88ddd1",
+          "#acfff5"
+        ]
+      },
+      "on-accent-dark": {
+        "role": "neutral",
+        "displayName": "On Teal (dark)",
+        "canonical": "oklch(22.4% 0.022 185.7)",
+        "tonalRamp": [
+          "#020e0c",
+          "#172825",
+          "#334441",
+          "#50625f",
+          "#728582",
+          "#96a9a6",
+          "#bbcfcc",
+          "#dff4f0"
+        ]
+      },
+      "ok-dark": {
+        "role": "status",
+        "displayName": "Done Green (dark)",
+        "canonical": "oklch(75.1% 0.109 141.8)",
+        "tonalRamp": [
+          "#001300",
+          "#002f00",
+          "#144d0f",
+          "#366d30",
+          "#589052",
+          "#7cb676",
+          "#a2dd9a",
+          "#c5ffbd"
+        ]
+      },
+      "info-dark": {
+        "role": "status",
+        "displayName": "Running Sky (dark)",
+        "canonical": "oklch(71.3% 0.097 247.1)",
+        "tonalRamp": [
+          "#000731",
+          "#00244f",
+          "#014270",
+          "#296191",
+          "#4d85b7",
+          "#71aade",
+          "#96d1ff",
+          "#baf5ff"
+        ]
+      },
+      "warn-dark": {
+        "role": "status",
+        "displayName": "Waiting Amber (dark)",
+        "canonical": "oklch(76.9% 0.116 73.7)",
+        "tonalRamp": [
+          "#240000",
+          "#431400",
+          "#633200",
+          "#845100",
+          "#a9741f",
+          "#d0994a",
+          "#f8bf71",
+          "#ffe394"
+        ]
+      },
+      "danger-dark": {
+        "role": "status",
+        "displayName": "Failure Rose (dark)",
+        "canonical": "oklch(69.9% 0.126 10.1)",
+        "tonalRamp": [
+          "#2c0002",
+          "#4e0016",
+          "#711a31",
+          "#943c4e",
+          "#bc5f70",
+          "#e48393",
+          "#ffa9b8",
+          "#ffcddc"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "First-run step headings."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Settings section headings."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Dialog, drawer and empty-state titles."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default UI text, nav, inputs."
+      },
+      "body-sm": {
+        "displayName": "Body small",
+        "purpose": "Table cells, labels, banners, toasts, menus."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Hints, notes, table headers, secondary row lines."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Badges, keycaps, tab-bar labels, axis ticks."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Release and file names, numbers, status line, key hints."
+      },
+      "prompt": {
+        "displayName": "Prompt",
+        "purpose": "Query bar text and the brand only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "overlay-dialog",
+        "value": "0 24px 64px -16px rgb(0 0 0 / 0.5)",
+        "purpose": "Centred dialogs only."
+      },
+      {
+        "name": "overlay-menu",
+        "value": "0 12px 32px -12px rgb(0 0 0 / 0.45)",
+        "purpose": "Dropdown menus."
+      },
+      {
+        "name": "overlay-toast",
+        "value": "0 8px 24px -8px rgb(0 0 0 / 0.35)",
+        "purpose": "Toasts."
+      },
+      {
+        "name": "overlay-tooltip",
+        "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
+        "purpose": "Chart tooltip (Tailwind shadow-sm)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "The only easing; default for every transition."
+      },
+      {
+        "name": "duration-default",
+        "value": "160ms",
+        "purpose": "The only UI transition duration."
+      },
+      {
+        "name": "flash",
+        "value": "900ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "One highlight on a changed row, from the selection tint."
+      },
+      {
+        "name": "shimmer",
+        "value": "1.4s linear infinite",
+        "purpose": "Skeleton loading."
+      },
+      {
+        "name": "progress-width",
+        "value": "500ms",
+        "purpose": "Progress bar fill."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "Global prefers-reduced-motion override for all animations and transitions."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "md",
+        "value": "768px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      },
+      {
+        "name": "xl",
+        "value": "1280px"
+      },
+      {
+        "name": "2xl",
+        "value": "1536px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Solid teal; one per view. Carries its keycap when the action has a shortcut.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Add NZB <kbd class=\"ds-kbd ds-kbd-on\">a</kbd></button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:1px solid transparent;border-radius:6px;font:500 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;transition:background-color 160ms cubic-bezier(0.16,1,0.3,1),filter 160ms cubic-bezier(0.16,1,0.3,1);cursor:pointer}.ds-btn:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}.ds-btn-primary{background:var(--c-accent);color:var(--c-on-accent)}.ds-btn-primary:hover{filter:brightness(1.1)}.ds-kbd{display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:20px;padding:0 4px;border:1px solid var(--c-line-strong);border-radius:4px;font:500 0.6875rem/1rem 'Fira Code',ui-monospace,monospace;color:var(--c-muted)}.ds-kbd-on{border-color:color-mix(in srgb,var(--c-on-accent) 40%,transparent);color:color-mix(in srgb,var(--c-on-accent) 80%,transparent);margin-right:-4px}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Default button: surface with a strong seam border.",
+      "html": "<button class=\"ds-btn2\">Try again</button>",
+      "css": ".ds-btn2{height:36px;padding:0 14px;border:1px solid var(--c-line-strong);border-radius:6px;background:var(--c-surface);color:var(--c-fg);font:500 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;transition:background-color 160ms cubic-bezier(0.16,1,0.3,1);cursor:pointer}.ds-btn2:hover{background:var(--c-raised)}.ds-btn2:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}"
+    },
+    {
+      "name": "Danger Button",
+      "kind": "button",
+      "refersTo": "button-danger",
+      "description": "Outlined rose for destructive actions; never solid.",
+      "html": "<button class=\"ds-btn-danger\">Delete</button>",
+      "css": ".ds-btn-danger{height:36px;padding:0 14px;border:1px solid color-mix(in srgb,var(--c-danger) 50%,transparent);border-radius:6px;background:transparent;color:var(--c-danger);font:500 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;cursor:pointer}.ds-btn-danger:hover{background:color-mix(in srgb,var(--c-danger) 10%,transparent)}.ds-btn-danger:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Text field with the 3:1 control border and teal focus ring.",
+      "html": "<input class=\"ds-input\" placeholder=\"news.example.com\">",
+      "css": ".ds-input{height:36px;width:260px;padding:0 12px;border:1px solid var(--c-control);border-radius:6px;background:var(--c-surface);color:var(--c-fg);font:400 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;caret-color:var(--c-accent)}.ds-input::placeholder{color:var(--c-subtle)}.ds-input:hover{border-color:var(--c-muted)}.ds-input:focus-visible{outline:none;border-color:var(--c-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--c-accent) 25%,transparent)}"
+    },
+    {
+      "name": "Query Bar",
+      "kind": "input",
+      "refersTo": "query-bar",
+      "description": "The prompt: mono text with live operator colouring and an Enter keycap.",
+      "html": "<div class=\"ds-query\"><span class=\"ds-query-p\">›</span><span class=\"ds-query-t\">dune <span style=\"color:var(--c-warn)\">res:2160p</span> <span style=\"color:var(--c-danger)\">-hevc</span></span><kbd class=\"ds-kbd\">⏎</kbd></div>",
+      "css": ".ds-query{display:flex;align-items:center;gap:12px;height:48px;width:440px;padding:0 8px 0 16px;border:1px solid var(--c-control);border-radius:8px;background:var(--c-surface);font:400 15px/46px 'Fira Code',ui-monospace,monospace;color:var(--c-fg)}.ds-query:focus-within{border-color:color-mix(in srgb,var(--c-accent) 70%,transparent)}.ds-query-p{color:var(--c-accent)}.ds-query-t{flex:1}.ds-kbd{display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:20px;padding:0 4px;border:1px solid var(--c-line-strong);border-radius:4px;font:500 0.6875rem/1rem 'Fira Code',ui-monospace,monospace;color:var(--c-muted)}"
+    },
+    {
+      "name": "Rail Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Left rail items with their g-shortcut; active item is raised.",
+      "html": "<nav class=\"ds-rail\"><div class=\"ds-brand\"><span>~/</span>downstream</div><a class=\"ds-nav ds-nav-on\" href=\"#\">Search<span>g s</span></a><a class=\"ds-nav\" href=\"#\">Queue<span>g q</span></a><a class=\"ds-nav\" href=\"#\">History<span>g h</span></a></nav>",
+      "css": ".ds-rail{display:flex;flex-direction:column;gap:2px;width:196px;padding:16px 10px;background:var(--c-bg);border-right:1px solid var(--c-line)}.ds-brand{padding:0 10px 24px;font:500 15px 'Fira Code',ui-monospace,monospace;color:var(--c-fg)}.ds-brand span{color:var(--c-accent)}.ds-nav{display:flex;justify-content:space-between;padding:6px 10px;border-radius:6px;color:var(--c-muted);text-decoration:none;font:400 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;transition:background-color 160ms cubic-bezier(0.16,1,0.3,1)}.ds-nav span{font:400 0.6875rem 'Fira Code',ui-monospace,monospace;color:var(--c-subtle)}.ds-nav:hover,.ds-nav-on{background:var(--c-raised);color:var(--c-fg)}.ds-nav:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}"
+    },
+    {
+      "name": "Status Dot and Label",
+      "kind": "custom",
+      "refersTo": "status-dot",
+      "description": "Shape plus word: circle running/ok, dashed ring waiting, square failed.",
+      "html": "<div class=\"ds-states\"><span><i class=\"ds-dot ds-run\"></i>Downloading</span><span><i class=\"ds-dot ds-wait\"></i>Paused</span><span><i class=\"ds-dot ds-fail\"></i>Failed</span><span><i class=\"ds-dot ds-ok\"></i>Completed</span><span><i class=\"ds-dot ds-idle\"></i>Queued</span></div>",
+      "css": ".ds-states{display:flex;gap:16px;font:400 0.8125rem/1.25rem 'Schibsted Grotesk',system-ui,sans-serif;color:var(--c-fg)}.ds-states span{display:inline-flex;align-items:center;gap:8px}.ds-dot{display:inline-block;width:8px;height:8px;border-radius:9999px}.ds-run{background:var(--c-info)}.ds-ok{background:var(--c-ok)}.ds-wait{border:1.5px dashed var(--c-warn)}.ds-fail{background:var(--c-danger);border-radius:2px}.ds-idle{border:1.5px solid var(--c-line-strong)}"
+    },
+    {
+      "name": "Badge",
+      "kind": "chip",
+      "refersTo": "badge",
+      "description": "Outlined tag for release attributes; never filled.",
+      "html": "<span class=\"ds-badge\">2160p</span> <span class=\"ds-badge\">WEB-DL</span> <span class=\"ds-badge\">HDR</span>",
+      "css": ".ds-badge{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px solid var(--c-line-strong);border-radius:4px;color:var(--c-muted);font:500 0.6875rem/1rem 'Schibsted Grotesk',system-ui,sans-serif;white-space:nowrap}"
+    },
+    {
+      "name": "Warning Banner",
+      "kind": "card",
+      "refersTo": "container",
+      "description": "10% status tint with a 40% border: what happened, what Downstream did, what to do.",
+      "html": "<div class=\"ds-banner\" role=\"status\">Disk space is low. <span>Downloads keep running. Free some space before the queue grows.</span></div>",
+      "css": ".ds-banner{padding:10px 16px;border:1px solid color-mix(in srgb,var(--c-warn) 40%,transparent);border-radius:8px;background:color-mix(in srgb,var(--c-warn) 10%,transparent);color:var(--c-fg);font:400 0.8125rem/1.25rem 'Schibsted Grotesk',system-ui,sans-serif;max-width:560px}.ds-banner span{color:var(--c-muted)}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Well-Made Terminal",
+    "overview": "Downstream looks and behaves like a good modern terminal. The query is a prompt, search results read like a command palette, and every action shows its key. Surfaces are graphite (or warm paper in light mode), separated by hairline seams instead of shadows. Colour is rare and always means something: teal is where you are, and four status colours say what the pipeline is doing.\n\nThe UI is dense and quiet because downloads run unattended. People come to find something, grab it and leave; the status line tells them how it is going without a visit to the queue. Light and dark are equal citizens and follow the system; the theme toggle only overrides it.\n\nThis system rejects the category default: **pastel status pills in rounded cards on a grey admin dashboard.** It also rejects neon, glow and anything that looks like a gaming rig.",
+    "keyCharacteristics": [
+      "Two faces: Schibsted Grotesk for UI words, Fira Code for release names, numbers, the query and key hints.",
+      "Flat. Tonal layers (bg, surface, raised) and 1px seams; shadows only on floating overlays.",
+      "One accent (teal) with a short, closed list of jobs.",
+      "Keys are part of the UI: keycaps on actions, shortcuts in the rail, \"grab ⏎\" on the focused row.",
+      "Dense rows (36px), 14px body text, one motion curve."
+    ],
+    "rules": [
+      {
+        "name": "The Short List Rule",
+        "body": "Teal does exactly six jobs: prompt, focus ring, selection, active navigation, primary button, brand `~/`. A seventh use needs a change to this file first.",
+        "section": "colors"
+      },
+      {
+        "name": "The Words Stay Ink Rule",
+        "body": "Text never takes a status colour, except short status labels (\"paused\", \"downloading\"), status and error messages, and query token colouring. Body copy, names and numbers stay `fg`, `muted` or `subtle`.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tint, Not Pill Rule",
+        "body": "Status surfaces are a 10% tint of the status colour with a 40% border (`bg-warn/10 border-warn/40`). Never a solid status fill behind text, never a pastel pill.",
+        "section": "colors"
+      },
+      {
+        "name": "The Machine Text Rule",
+        "body": "If a machine produced it or the user types it as syntax (release names, file names, numbers, the query, keys), it is Fira Code. Everything a person reads as language is Schibsted Grotesk.",
+        "section": "typography"
+      },
+      {
+        "name": "The No Kicker Rule",
+        "body": "No uppercase eyebrows, letter-spaced labels or section kickers above headings. A heading is enough.",
+        "section": "typography"
+      },
+      {
+        "name": "The Only Floaters Rule",
+        "body": "A shadow means \"this floats above the page and will go away\". If it does not float (a card, a banner, a selected row, a button), it has no shadow. If a surface needs to stand out, give it `raised` or a border.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do use the `--c-*` tokens through their Tailwind names (`bg-surface`, `text-muted`, `border-control`) and nothing else for colour.",
+      "Do keep teal to its six jobs: prompt, focus ring, selection, active nav, primary button, brand `~/`.",
+      "Do use `info` for anything running, `ok` for done, `warn` for waiting or a warning, `danger` for failure, and always pair the colour with a word and, for dots, a shape.",
+      "Do show the keycap on every action that has a shortcut, and keep `docs/ux-flows.md` and the `?` dialog in sync when you add one.",
+      "Do set release and file names in Fira Code, break release names with `breakName()`, and middle-truncate file names.",
+      "Do use `control` (3:1) for borders of anything typed into or toggled, and `line`/`line-strong` only for decoration.",
+      "Do write banners and errors as: what happened, what Downstream already did, what you can do.",
+      "Do use the 160ms ease-out transition and let the global reduced-motion rule handle accessibility.",
+      "Do check new screens in light and dark, at phone, tablet and desktop widths, and add new components to `/design`."
+    ],
+    "donts": [
+      "Don't build pastel status pills in rounded cards on a grey admin dashboard. Status is a dot and a word, or an outlined badge.",
+      "Don't use neon, glow, gradients on surfaces or glassmorphism. The reference is a modern terminal, not a gaming rig.",
+      "Don't put shadows on anything that does not float. Only dialogs, menus, toasts and tooltips get one.",
+      "Don't use more than one solid teal primary button per view, and never use solid status fills for buttons.",
+      "Don't colour body text, names or numbers with status colours.",
+      "Don't use teal for decoration, links, headings, icons or data series.",
+      "Don't add uppercase eyebrows, letter-spaced kickers or bold (600+) weights.",
+      "Don't add raw hex values, Tailwind palette colours, new radii or one-off font sizes in screens.",
+      "Don't place inputs or switches on a `raised` panel; the control border drops below 3:1 there.",
+      "Don't add a legend to a single-series chart or encode a second series without a design change here first.",
+      "Don't poll for live data or add per-component motion opt-outs."
+    ]
+  }
+}

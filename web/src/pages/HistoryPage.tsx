@@ -1,7 +1,199 @@
-import { PagePlaceholder } from '../components/PagePlaceholder'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useEffect, useRef, useState, type JSX } from 'react'
 
-export function HistoryPage() {
+import { useCategories, useHistory } from '../api/queries'
+import type { HistoryItem } from '../api/types'
+import { useConnection } from '../api/useConnection'
+import { DeleteJobsDialog } from '../components/DeleteJobsDialog'
+import { JobDetailDrawer } from '../components/JobDetailDrawer'
+import { Button } from '../components/ui/Button'
+import { HistoryFilters } from './history/HistoryFilters'
+import {
+  hasFilters,
+  historySearch,
+  parseHistoryFilters,
+  toQuery,
+  type HistoryFilters as Filters,
+} from './history/historyParams'
+import {
+  HistoryEmpty,
+  HistoryError,
+  HistoryNoMatches,
+  HistorySkeleton,
+} from './history/HistoryStates'
+import { HistoryTable } from './history/HistoryTable'
+import type { RowHandlers } from './history/rowHandlers'
+import { useHistoryActions } from './history/useHistoryActions'
+import { useNewFlash } from './history/useNewFlash'
+
+/** The history id in /history/<id>, or null on /history. */
+function jobIdFrom(pathname: string): string | null {
+  const match = /^\/history\/([^/]+)/.exec(pathname)
+  return match?.[1] ? decodeURIComponent(match[1]) : null
+}
+
+export function HistoryPage(): JSX.Element {
+  const navigate = useNavigate()
+  // Read from the raw location: the typed route API loops back through the router types.
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr })
+  const openId = jobIdFrom(pathname)
+  const filters = parseHistoryFilters(searchStr)
+  const history = useHistory(toQuery(filters))
+  const categories = useCategories()
+  const actions = useHistoryActions()
+  const offline = useConnection() === 'offline'
+
+  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<HistoryItem | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+
+  const pages = history.data?.pages
+  const items = pages?.flatMap((p) => p.items)
+  const flashing = useNewFlash(items ?? [])
+  // Keeps the Failed count while a changed filter is loading.
+  const [failedCount, setFailedCount] = useState(0)
+  const freshCount = pages?.[0]?.failedCount
+  if (freshCount !== undefined && freshCount !== failedCount) {
+    setFailedCount(freshCount)
+  }
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = history
+
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || !hasNextPage) {
+      return
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) {
+        void fetchNextPage()
+      }
+    })
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+    }
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, items?.length])
+
+  const setFilters = (next: Filters) => {
+    void navigate({ to: '/history', search: historySearch(next) })
+  }
+  const closeDrawer = () => {
+    void navigate({ to: '/history', search: historySearch(filters) })
+  }
+
+  const handlers: RowHandlers = {
+    onFocus: (id) => {
+      setFocusedId(id)
+      listRef.current?.focus()
+    },
+    onOpen: (item) => {
+      void navigate({
+        to: '/history/$jobId',
+        params: { jobId: item.id },
+        search: historySearch(filters),
+      })
+    },
+    onRetry: (item, stage) => void actions.retry(item, stage),
+    onDelete: setDeleting,
+  }
+
   return (
-    <PagePlaceholder title="History" description="Finished and failed jobs will show up here." />
+    <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
+      <h1 className="sr-only">History</h1>
+      {items?.length === 0 && !hasFilters(filters) ? (
+        <HistoryEmpty />
+      ) : (
+        <>
+          <HistoryFilters
+            filters={filters}
+            failedCount={failedCount}
+            categories={categories.data ?? []}
+            onChange={setFilters}
+          />
+          {items === undefined ? (
+            history.isError ? (
+              <HistoryError
+                message={history.error.message}
+                onRetry={() => {
+                  void history.refetch()
+                }}
+              />
+            ) : (
+              <HistorySkeleton />
+            )
+          ) : items.length === 0 ? (
+            <HistoryNoMatches
+              filters={filters}
+              onClear={() => {
+                setFilters({})
+              }}
+            />
+          ) : (
+            <div className="flex flex-col items-center gap-3">
+              <div className="w-full">
+                <HistoryTable
+                  items={items}
+                  focusedId={focusedId}
+                  flashing={flashing}
+                  disabled={offline}
+                  handlers={handlers}
+                  menuFor={menuFor}
+                  onMenu={setMenuFor}
+                  containerRef={listRef}
+                />
+              </div>
+              {hasNextPage && (
+                <div ref={sentinelRef}>
+                  <Button
+                    icon="arrowDown"
+                    loading={isFetchingNextPage}
+                    onClick={() => {
+                      void fetchNextPage()
+                    }}
+                  >
+                    Show more
+                  </Button>
+                </div>
+              )}
+              {history.isFetchNextPageError && (
+                <p role="alert" className="text-sm text-danger">
+                  More entries could not be loaded: {history.error.message}
+                </p>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      <JobDetailDrawer
+        jobId={openId}
+        onClose={closeDrawer}
+        onRetry={(job, stage) => {
+          void actions.retry(job, stage).then((done) => {
+            if (done) {
+              closeDrawer()
+            }
+          })
+        }}
+        onRemove={(job, deleteFiles) => actions.remove([job], deleteFiles)}
+      />
+      <DeleteJobsDialog
+        jobs={deleting && !offline ? [deleting] : []}
+        fromHistory
+        onClose={() => {
+          setDeleting(null)
+        }}
+        onConfirm={(deleteFiles) => {
+          const target = deleting
+          setDeleting(null)
+          if (target) {
+            void actions.remove([target], deleteFiles)
+          }
+        }}
+      />
+    </div>
   )
 }

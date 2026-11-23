@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#18181b;--p:#202024;--p2:#2a2a30;--line:#2f2f35;--fg:#e8e8ea;--dim:#9b9ba3;--teal:#5eb3a8;--amb:#e0a85a;--rose:#e07b8c;--sky:#6fa8dc}
+*{box-sizing:border-box;margin:0}
+body{width:1440px;height:900px;overflow:hidden;font-family:"Schibsted Grotesk",sans-serif;color:var(--fg);background:var(--bg);display:grid;grid-template-columns:196px 1fr;grid-template-rows:1fr 34px}
+.m{font-family:'Fira Code',monospace}
+.rail{border-right:1px solid var(--line);padding:18px 10px;grid-row:1/3}
+.brand{font:500 15px 'Fira Code';padding:0 10px 22px}.brand span{color:var(--teal)}
+.rail a{display:flex;justify-content:space-between;padding:7px 10px;border-radius:6px;font-size:14px;color:var(--dim)}
+.rail a.on{background:var(--p2);color:var(--fg)}.rail a kbd{font:400 12px 'Fira Code';color:var(--dim)}
+.main{padding:18px 24px 0;display:grid;grid-template-columns:200px 1fr;grid-template-rows:auto auto 1fr;column-gap:24px;overflow:hidden}
+.q{grid-column:1/3;background:var(--p);border:1px solid var(--line);border-radius:8px;height:46px;display:flex;align-items:center;gap:8px;padding:0 14px;font:400 15px 'Fira Code'}
+.q .pr{color:var(--teal)}.q .op{color:var(--amb)}.q .ex{color:var(--rose)}.q .gh{color:#8e8e96}
+.q kbd{margin-left:auto;font:400 12px 'Fira Code';color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:1px 6px}
+.ix{grid-column:1/3;display:flex;gap:18px;margin:12px 0 16px;font-size:13px;color:var(--dim)}
+.ix span{display:flex;align-items:center;gap:6px}.ix i{width:7px;height:7px;border-radius:50%;background:var(--teal)}
+.ix .w i{background:none;border:1.5px dashed var(--amb)}.ix .f{color:var(--rose)}.ix .f i{background:var(--rose)}
+.fa h5{font-size:12px;font-weight:500;color:var(--dim);margin:0 0 4px}
+.fa ul{list-style:none;padding:0;margin-bottom:14px;font-size:13px}
+.fa li{display:flex;justify-content:space-between;padding:3px 8px;border-radius:5px;color:var(--dim)}
+.fa li.on{background:var(--p2);color:var(--fg)}.fa li span{font:400 12px 'Fira Code'}
+.list{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.row{display:grid;grid-template-columns:1fr 150px 80px 70px 120px;gap:12px;align-items:center;padding:7px 14px;border-bottom:1px solid var(--line);font-size:13px}
+.row .t{font:400 13px 'Fira Code';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .d{font:400 12px 'Fira Code';color:var(--dim)}
+.row .tg span{font-size:11px;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-right:3px}
+.row.hd{font-size:12px;color:var(--dim);background:var(--p)}
+.row.sel{background:var(--p2);box-shadow:inset 2px 0 0 var(--teal)}
+.row .k{text-align:right;font:400 12px 'Fira Code';color:var(--dim)}
+.row.sel .k{color:var(--fg)}.row .k b{border:1px solid var(--line);border-radius:4px;padding:0 5px;font-weight:400;margin-left:4px}
+.qd{color:var(--teal);text-align:right;font-size:12px}
+.status{grid-column:2;border-top:1px solid var(--line);display:flex;align-items:center;gap:22px;padding:0 24px;font:400 12px 'Fira Code';color:var(--dim)}
+.status .s{color:var(--sky)}.status .r{margin-left:auto}
+</style></head><body>
+<aside class="rail"><div class="brand"><span>~/</span>downstream</div><a class="on">Search <kbd>g s</kbd></a><a>Queue <kbd>7</kbd></a><a>History <kbd>2</kbd></a><a>Settings <kbd>g ,</kbd></a></aside>
+<main class="main">
+<div class="q"><span class="pr">›</span> the expanse s02 <span class="op">res:1080p</span> <span class="ex">-hevc</span> <span class="gh">size:&lt;8GB</span><kbd>⏎</kbd></div>
+<div class="ix"><span><i></i>altitude 38</span><span><i></i>kestrel 24</span><span class="w"><i></i>nordlicht</span><span class="f"><i></i>brackwater timed out · retry</span><span style="margin-left:auto">75 results · 1.3 s</span></div>
+<aside class="fa"><h5>Resolution</h5><ul><li class="on">1080p <span>52</span></li><li>2160p <span>9</span></li><li>720p <span>14</span></li></ul>
+<h5>Source</h5><ul><li>BluRay <span>21</span></li><li>WEB-DL <span>26</span></li><li>WEBRip <span>5</span></li></ul>
+<h5>Group</h5><ul><li>ROVERS <span>10</span></li><li>NTb <span>8</span></li><li>DEMAND <span>6</span></li></ul></aside>
+<section class="list">
+<div class="row hd"><span>Release</span><span>Tags</span><span>Size</span><span>Age</span><span></span></div>
+<div class="row sel"><span class="t">The.Expanse.S02E01.Safe.1080p.BluRay.x264-ROVERS</span><span class="tg"><span>1080p</span><span>BluRay</span></span><span class="d">3.21 GB</span><span class="d">2431d</span><span class="k">grab <b>⏎</b></span></div>
+<div class="row"><span class="t">The.Expanse.S02E01.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb</span><span class="tg"><span>1080p</span><span>WEB-DL</span></span><span class="d">2.74 GB</span><span class="d">1802d</span><span class="qd">queued</span></div>
+<div class="row"><span class="t">The.Expanse.S02E02.Doors.and.Corners.1080p.BluRay.x264-ROVERS</span><span class="tg"><span>1080p</span><span>BluRay</span></span><span class="d">3.19 GB</span><span class="d">2431d</span><span></span></div>
+<div class="row"><span class="t">The.Expanse.S02E03.Static.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb</span><span class="tg"><span>1080p</span><span>WEB-DL</span></span><span class="d">2.70 GB</span><span class="d">1802d</span><span></span></div>
+<div class="row"><span class="t">The.Expanse.S02E04.Godspeed.1080p.BluRay.DTS.x264-DEMAND</span><span class="tg"><span>1080p</span><span>BluRay</span></span><span class="d">4.48 GB</span><span class="d">2190d</span><span></span></div>
+<div class="row"><span class="t">The.Expanse.S02E05.Home.1080p.BluRay.x264-ROVERS</span><span class="tg"><span>1080p</span><span>BluRay</span></span><span class="d">3.22 GB</span><span class="d">2431d</span><span></span></div>
+<div class="row"><span class="t">The.Expanse.S02E06.Paradigm.Shift.1080p.AMZN.WEB-DL.DDP5.1.H.264-NTb</span><span class="tg"><span>1080p</span><span>WEB-DL</span></span><span class="d">2.69 GB</span><span class="d">1802d</span><span></span></div>
+<div class="row"><span class="t">The.Expanse.S02E07.The.Seventh.Man.1080p.BluRay.x264-ROVERS</span><span class="tg"><span>1080p</span><span>BluRay</span></span><span class="d">3.20 GB</span><span class="d">2431d</span><span></span></div>
+<div class="row"><span class="t">The.Expanse.S02E08.Pyre.1080p.WEBRip.x264-DEMAND</span><span class="tg"><span>1080p</span><span>WEBRip</span></span><span class="d">1.94 GB</span><span class="d">2188d</span><span></span></div>
+<div class="row"><span class="t">The.Expanse.S02E09.The.Weeping.Somnambulist.1080p.BluRay.x264-ROVERS</span><span class="tg"><span>1080p</span><span>BluRay</span></span><span class="d">3.24 GB</span><span class="d">2431d</span><span></span></div>
+<div class="row"><span class="t">The.Expanse.S02E10.Cascade.1080p.BluRay.x264-ROVERS</span><span class="tg"><span>1080p</span><span>BluRay</span></span><span class="d">3.18 GB</span><span class="d">2431d</span><span></span></div>
+</section></main>
+<footer class="status"><span>↓ 38.4 MB/s</span><span class="s">downloading 74%</span><span>7 jobs · 42.1 GB · 18 min</span><span>p pause all</span><span class="r">1.8 TB free</span></footer>
+</body></html>

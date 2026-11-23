@@ -2,7 +2,7 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0 is merged: the daemon starts, serves the UI shell from the binary and answers `/api/health`. M1 (protocol layer) is complete on `feat/m1-protocol` and waiting for the merge decision. Next: M2, and D1 in parallel.
+**Status:** M0, M1 and D1 are merged. The daemon starts, serves the UI shell and answers `/api/health`; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`) is on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M2 (download engine, in progress on `feat/m2-engine`). D1 left a few deferred items, listed under D1.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
 
@@ -33,41 +33,48 @@ Open **(verify)** items in `docs/specs/` must be checked during the milestone th
 ## D1: UI/UX design (`feat/d1-ui-design`, parallel to M1–M4)
 Goal: a complete, clickable UI prototype in `web/` that runs on mock data, plus the design system and the API contract the backend milestones implement. Mainly UI and UX work, done with the design skills (see `docs/claude-workflow.md`, "Design track").
 
-Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIGN.md` and `docs/api.md`.
+Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIGN.md`, `PRODUCT.md`, `docs/ux-flows.md`, `docs/api.md` and the design tool's `.impeccable/` folder.
 
 **UX foundations**
-- [ ] User flows written down in `docs/ux-flows.md`:
-  - [ ] First run: add a server, test it, add an indexer, test it
-  - [ ] Search → filter with facets → grab → watch progress → find it in history
-  - [ ] Manual add: drop an NZB, paste a URL
-  - [ ] Something goes wrong: failed article, failed repair, indexer down, server rejects login, disk full
-- [ ] Screen inventory with every state per screen: empty, loading, partial (some indexers failed), error, offline daemon
-- [ ] Information architecture and navigation, keyboard shortcuts (for example `/` focuses search, `p` pauses all)
+- [x] User flows written down in `docs/ux-flows.md`:
+  - [x] First run: add a server, test it, add an indexer, test it
+  - [x] Search → filter with facets → grab → watch progress → find it in history
+  - [x] Manual add: drop an NZB, paste a URL
+  - [x] Something goes wrong: failed article, failed repair, indexer down, server rejects login, disk full
+- [x] Screen inventory with every state per screen: empty, loading, partial (some indexers failed), error, offline daemon
+- [x] Information architecture and navigation, keyboard shortcuts (for example `/` focuses search, `p` pauses all)
 
 **Design direction and system**
-- [ ] Visual direction agreed with the user, using the `impeccable` skill
-- [ ] Design tokens as CSS variables / Tailwind theme: colors (light and dark), typography, spacing, radii, motion
-- [ ] Base components: buttons, inputs, select, toggle, table, badge, progress bar, toast, dialog, drawer, empty state, skeleton
-- [ ] UI copy (labels, tooltips, empty states, error messages) reviewed with the `plain-human-docs` skill
+- [x] Visual direction agreed with the user, using the `impeccable` skill
+- [x] Design tokens as CSS variables / Tailwind theme: colors (light and dark), typography, spacing, radii, motion
+- [x] Base components: buttons, inputs, select, toggle, table, badge, progress bar, toast, dialog, drawer, empty state, skeleton
+- [x] UI copy (labels, tooltips, empty states, error messages) reviewed with the `plain-human-docs` skill
 
 **Screens (on mock data)**
-- [ ] Mock API layer in `web/src/api/mock/` that implements the same client interface as the real one, switched on with `VITE_API_MOCK=1`. Fixtures are fake and realistic: long release names, 40+ jobs, failing indexers.
-- [ ] Queue: live progress and speed, ETA, reorder, pause/resume, NZB drop zone
-- [ ] Speed and throughput chart, built with the `dataviz` skill
-- [ ] Search: query bar with syntax highlighting and operator autocomplete, facet sidebar, dense results table, per-indexer error banner, grab with category picker
-- [ ] History: status, stage log drawer, retry
-- [ ] Settings: servers, indexers (with caps preview), categories, paths, speed limit
-- [ ] Global status bar and first-run onboarding
+- [x] Mock API layer in `web/src/api/mock/` that implements the same client interface as the real one, switched on with `VITE_API_MOCK=1`. Fixtures are fake and realistic: long release names, 40+ jobs, failing indexers.
+- [x] Queue: live progress and speed, ETA, reorder, pause/resume, NZB drop zone
+- [x] Speed and throughput chart, built with the `dataviz` skill
+- [x] Search: query bar with syntax highlighting and operator autocomplete, facet sidebar, dense results table, per-indexer error banner, grab with category picker
+- [x] History: status, stage log drawer, retry
+- [x] Settings: servers, indexers (with caps preview), categories, paths, speed limit
+- [x] Global status bar and first-run onboarding
 
 **Quality**
-- [ ] Responsive: desktop first, usable on tablet and phone (checked in the browser pane at all three widths)
-- [ ] Accessibility: full keyboard navigation, visible focus, WCAG AA contrast in both themes, `prefers-reduced-motion` respected
-- [ ] Finish review with the `impeccable-finish-reviewer` agent, findings fixed
-- [ ] `DESIGN.md` written from the finished build with the `impeccable-documenter` agent
+- [x] Responsive: desktop first, usable on tablet and phone (checked in the browser pane at all three widths)
+- [x] Accessibility: full keyboard navigation, visible focus, WCAG AA contrast in both themes, `prefers-reduced-motion` respected
+- [x] Finish review with the `impeccable-finish-reviewer` agent, findings fixed
+- [x] `DESIGN.md` written from the finished build with the `impeccable-documenter` agent
+- [ ] Tablet (`md`–`lg`): collapse the 196 px rail to icons with their keys, so Search keeps its Tags column (finish review, deferred)
+- [ ] Deferred from the D1 code review, to build when the real API is connected (M5) or later:
+  - [ ] Drag to reorder the queue and the server list on desktop (keyboard and menu reorder already work)
+  - [ ] Change the category of several selected jobs at once
+  - [ ] Virtualised queue list for 500+ jobs (see M5, large queues)
+  - [ ] Screen readers: make the keyboard lists real grids (`role="grid"`, rows and cells) so the highlighted row is announced reliably; today they use `aria-activedescendant` on a group
+  - [ ] Save a search from the UI (`POST`/`DELETE /api/search/saved` were removed from the contract until then)
 
 **API contract**
-- [ ] First draft of `docs/api.md` right after the mock layer exists, merged to `main` early so M2 can build against it: endpoints, request/response DTOs, SSE event types.
-- [ ] Final `docs/api.md` matching everything the finished prototype uses. M2–M4 implement against it; changes on either side go through this file.
+- [x] First draft of `docs/api.md` right after the mock layer exists, merged to `main` early so M2 can build against it: endpoints, request/response DTOs, SSE event types.
+- [x] Final `docs/api.md` matching everything the finished prototype uses. M2–M4 implement against it; changes on either side go through this file.
 
 **Done when:** you have approved the direction and the prototype. Every screen and state in the inventory works on mock data. `pnpm -C web build`, type-check and lint pass. `DESIGN.md` and `docs/api.md` exist and match the prototype.
 
