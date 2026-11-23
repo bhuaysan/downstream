@@ -186,6 +186,7 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 	}
 
 	have := map[int]bool{}
+	badBytes := 0
 	for _, xs := range xf.Segments {
 		num, err := strconv.Atoi(strings.TrimSpace(xs.Number))
 		if err != nil || num < 1 {
@@ -202,6 +203,10 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 			n.warnf("file %q: skipping segment %d with empty message-id", f.Name, num)
 			continue
 		}
+		if !validMessageID(id) {
+			n.warnf("file %q: skipping segment %d with unsafe message-id (%d octets)", f.Name, num, len(id))
+			continue
+		}
 		if have[num] {
 			n.warnf("file %q: duplicate segment %d (%s) ignored", f.Name, num, id)
 			continue
@@ -209,10 +214,13 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 		have[num] = true
 		size, err := strconv.ParseInt(strings.TrimSpace(xs.Bytes), 10, 64)
 		if err != nil || size < 0 {
-			n.warnf("file %q: segment %d has missing or invalid bytes attribute %q, using 0", f.Name, num, xs.Bytes)
+			badBytes++
 			size = 0
 		}
 		f.Segments = append(f.Segments, Segment{Number: num, Bytes: size, MessageID: id})
+	}
+	if badBytes > 0 {
+		n.warnf("file %q: %d segments have a missing or invalid bytes attribute, using 0", f.Name, badBytes)
 	}
 	if len(f.Segments) == 0 {
 		n.warnf("file %q (subject %q): no segments, skipped", f.Name, f.Subject)
@@ -225,6 +233,24 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 	}
 	seen[f.Subject] = true
 	n.Files = append(n.Files, f)
+}
+
+// maxMessageIDLen is the longest bare message-id: RFC 3977 section 3.6 allows
+// 250 octets including the angle brackets.
+const maxMessageIDLen = 248
+
+// validMessageID reports whether id is safe to put into an NNTP command: not
+// too long and free of control characters, spaces, DEL and angle brackets.
+func validMessageID(id string) bool {
+	if len(id) > maxMessageIDLen {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if c := id[i]; c <= ' ' || c == 0x7f || c == '<' || c == '>' {
+			return false
+		}
+	}
+	return true
 }
 
 func (n *NZB) warnf(format string, args ...any) {
