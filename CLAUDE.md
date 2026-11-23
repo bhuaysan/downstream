@@ -1,0 +1,110 @@
+# Downstream
+
+Downstream is a self-hosted Usenet downloader. It runs as a Go daemon with an embedded React web UI.
+- You add news servers (for example Eweka) and Newznab indexers.
+- Search runs across all indexers at once and has its own query language.
+- The pipeline downloads NZBs, decodes yEnc, repairs with par2 and unpacks rar/7z.
+
+Progress and the task list are in [ROADMAP.md](ROADMAP.md). Read it before you start work and update it as you go.
+
+## Stack
+- **Backend:** Go (see `go.mod` for the version). Module name is `downstream`, and it builds one binary called `downstream`.
+  - HTTP router: `chi`
+  - Database: SQLite via `modernc.org/sqlite`, which is pure Go. Never add a cgo dependency.
+  - Config: `gopkg.in/yaml.v3`
+  - Logging: `log/slog`
+- **Frontend:** React, TypeScript, Vite, TanStack Query and Tailwind, in `web/`. Use **pnpm**, not npm.
+  - The production build (`web/dist`) is embedded into the binary by `internal/webui` with `go:embed`.
+- **External tools:** `par2`, `unrar` and `7z` are called with `os/exec`. Their paths are configurable.
+  - Do not write par2 or rar code ourselves.
+  - Tests that need one of these tools must call `t.Skip` when it is not on `PATH`.
+
+## Commands
+Milestone 0 adds these Makefile targets. Use them rather than running the underlying commands yourself.
+```
+make build      # web build + go build -> bin/downstream
+make test       # go test -race ./...
+make lint       # go vet + golangci-lint + pnpm -C web typecheck/lint
+make dev        # Go server with live reload + Vite dev server (proxy /api)
+make web        # pnpm -C web build
+```
+To run a single Go test: `go test ./internal/yenc -run TestDecode -v`
+
+## Layout
+```
+cmd/downstream/   entrypoint: flags, wiring, graceful shutdown
+internal/config   config.yaml (startup settings only: listen addr, data dir, API key)
+internal/store    SQLite, embedded SQL migrations, repositories
+internal/nzb      NZB XML parsing -> files/segments model
+internal/yenc     yEnc decoder (multi-part, CRC32)
+internal/nntp     NNTP client (TLS, AUTHINFO, pipelined BODY), per-server pools
+internal/nntp/nntptest  in-process fake NNTP server for tests
+internal/engine   queue, scheduler, segment workers, file assembly, speed limit
+internal/postproc par2 verify/repair, unrar/7z extract, cleanup, move
+internal/indexer  Newznab client (caps, search, tvsearch, movie, NZB fetch)
+internal/search   query parser, release-name parser, fan-out, dedupe, ranking, facets
+internal/api      REST handlers, SSE (/api/events), auth middleware
+internal/webui    go:embed of web/dist
+web/              React app
+docs/             search-syntax.md, architecture notes
+```
+Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `yenc`, `indexer`, `store`. The lower packages never import `api` or `engine`.
+
+## Key design decisions (do not change without asking)
+- **Where settings live:**
+  - Servers, indexers, categories and paths are stored in **SQLite** and edited in the UI.
+  - `config.yaml` holds startup settings only.
+- **Server order:** servers are tried by `priority`, lowest number first.
+  - If an article is missing (NNTP 430), try the next server. This is how backup block accounts get used.
+  - Only mark a segment as failed after every server has missed it.
+- **Writing files:** decoded segments go straight to their byte offset (`=ypart begin`) in a pre-allocated file. Never write temporary files per segment.
+- **Resume:** finished segments are stored as a bitmap per file in SQLite. A restart must resume without downloading anything again.
+- **Smart par2:** par2 recovery volumes are held back on the first pass. Only fetch as many as the repair needs.
+- **Job states:**
+  - `queued → downloading → verifying → repairing → extracting → cleaning → completed | failed`
+  - A job can also be `paused`.
+  - Every state change is saved to the store and published on SSE.
+- **Search:**
+  - Turn as much of the query as possible into Newznab parameters, and filter the rest locally.
+  - If one indexer fails or times out, still return results from the others and report that indexer's error.
+
+## Go conventions
+- Pass `context.Context` as the first argument to anything that does I/O or blocks. Respect cancellation; shutdown depends on it.
+- No package-level mutable state and no `init()` side effects. Pass dependencies in through constructors (`New...(deps)`).
+- Define interfaces in the package that uses them, and keep them small.
+- Wrap errors with context: `fmt.Errorf("fetch article %s: %w", id, err)`. Use sentinel errors for conditions the caller checks for, such as `nntp.ErrNoSuchArticle`.
+- Every goroutine needs a clear owner and a way to stop. Use `errgroup` or a `WaitGroup` together with the context.
+- Use `slog` with structured fields. **Never log passwords, API keys or full indexer URLs that include `apikey=`.**
+- Use `gofmt` and `goimports`. golangci-lint must report nothing.
+
+## Frontend conventions
+- Use TypeScript strict mode. Do not use `any` unless there is a comment explaining why.
+- All server state goes through TanStack Query, and the API client lives in `web/src/api/`.
+- Live data comes from SSE and updates the query cache. Do not poll.
+- Keep components small. Pages go in `web/src/pages/` and shared pieces in `web/src/components/`.
+
+## Testing
+- **Write tests first** for `yenc`, `nzb`, `nntp`, `engine` and `search`. Write the failing test, then the implementation.
+- Tests must never use the real network or real Usenet or indexer accounts.
+  - Use `nntptest` for NNTP and `httptest` for Newznab.
+- Write table-driven tests for parsers (query syntax, release names, yEnc headers, NZB).
+- The engine needs an end-to-end test:
+  1. Create a random file, encode it as yEnc and serve it from `nntptest`.
+  2. Download it with the engine and compare SHA-256 hashes.
+  3. Also test failover to a backup server and resuming after a restart.
+- Put fixtures in each package's `testdata/` folder.
+
+## Git workflow
+- `main` must always build and pass its tests.
+- Use one branch per milestone, named `feat/m<N>-<slug>` (for example `feat/m1-protocol`). Small fixes go on `fix/<slug>`.
+- Commits use English Conventional Commits (`feat(nntp): pipeline BODY commands`, `test(yenc): ...`, `chore: ...`).
+  - Each commit should be small and still build.
+- Before merging into `main`, check the following:
+  1. `make test` and `make lint` pass.
+  2. The milestone's "Done when" items in ROADMAP.md are met and ticked off.
+  3. A `/code-review` has been run on the branch, and its findings are fixed.
+  4. Merge with `git merge --no-ff`.
+- Never commit secrets. `config.yaml`, `*.db`, the data folder and `.env` are git-ignored. `config.example.yaml` is the only config template.
+
+## Language
+All code, comments, commit messages and docs are in **English**. Conversation with the user is in German.

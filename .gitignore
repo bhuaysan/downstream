@@ -1,0 +1,21 @@
+# Build output
+/bin/
+/web/dist/
+/web/node_modules/
+
+# Local config, data and secrets
+/config.yaml
+/data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.env
+.env.*
+.claude/settings.local.json
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
