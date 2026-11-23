@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
@@ -145,7 +146,7 @@ func logRequests(log *slog.Logger) func(http.Handler) http.Handler {
 func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer func() {
+			defer func(ctx context.Context) {
 				rec := recover()
 				if rec == nil {
 					return
@@ -153,13 +154,13 @@ func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 				if rec == http.ErrAbortHandler { //nolint:errorlint // sentinel compared as recover() value, as net/http does
 					panic(rec)
 				}
-				log.ErrorContext(r.Context(), "handler panic",
+				log.ErrorContext(ctx, "handler panic",
 					"panic", rec,
 					"path", r.URL.Path,
 					"stack", string(debug.Stack()),
 				)
 				writeError(w, http.StatusInternalServerError, "internal error")
-			}()
+			}(r.Context())
 			next.ServeHTTP(w, r)
 		})
 	}
