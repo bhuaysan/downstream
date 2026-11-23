@@ -319,10 +319,10 @@ func (s *Server) serve(raw net.Conn, refused bool) {
 				return
 			}
 		}
-		keep := s.respond(c, st, line)
 		s.mu.Lock()
 		st.pending--
 		s.mu.Unlock()
+		keep := s.respond(c, st, line)
 		if !keep {
 			return
 		}
@@ -330,7 +330,7 @@ func (s *Server) serve(raw net.Conn, refused bool) {
 }
 
 type connState struct {
-	// pending counts commands read but not yet answered; guarded by Server.mu.
+	// pending counts commands read whose response has not been started; guarded by Server.mu.
 	pending int
 	authed  bool
 	user    string
