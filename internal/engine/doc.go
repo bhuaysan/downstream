@@ -52,12 +52,15 @@
 //     for every segment it has not tried, so segments wait for it;
 //   - failed: it rejected the login (481/482, insecure auth, 480 after the
 //     pool's re-login). It is no longer a candidate until ReloadServers
-//     resets it: ReloadServers resets a failed server whose definition
-//     changed, and one whose stored status is no longer login-failed (a
-//     successful connection test saved "ok"). Disabled and removed servers
-//     are not candidates either. A 502 is not a failure: providers send it
-//     when the account is at its connection limit, so it counts as a
-//     transient error and leads to unreachable.
+//     resets it (see below). Disabled and removed servers
+//     are not candidates either. A 502 is not a failure at first:
+//     providers send it when the account is at its connection limit, so it
+//     counts as a transient error and leads to unreachable. When the
+//     recovery probe of an unreachable server gets 502 six times in a row
+//     (about 20 minutes), the account is refused for good and the server
+//     becomes failed ("refused the service"). ReloadServers resets a failed
+//     server only when its definition changed or its stored status is
+//     "ok" (a passed connection test).
 //
 // A segment starts in the best tier that has a usable server. On 430 (or a
 // body that is not usable yEnc) the server is added to the segment's tried
@@ -89,12 +92,23 @@
 // par2 index file (par2 can repair), and as "failed" otherwise. Damaged
 // segments count as done. The files stay in the job directory.
 //
-// A job that cannot be loaded at startup (unreadable NZB, files that no
-// longer match it) is saved as "failed" with the reason; the others load
-// normally. A file that cannot be created or opened for a reason other
-// than a full or read-only disk (ENOSPC, EDQUOT, EROFS) fails its job with
-// the reason instead of pausing the queue. A FinishJob that fails is
-// retried on the next flusher tick.
+// A job whose stored NZB cannot be parsed, or whose stored files no longer
+// match it, is saved as "failed" with the reason at startup; the others
+// load normally. A store error while loading (busy, I/O) still fails the
+// start, so a transient error never fails a healthy job.
+//
+// A file that cannot be created because of its name (ENAMETOOLONG,
+// EINVAL, EILSEQ, EISDIR, ENOTDIR, EFBIG) fails only its job, with a
+// reason that names the file. Every other create, open or write error
+// (ENOSPC, EDQUOT, EROFS, EACCES, EIO, ESTALE, ...) is a disk problem: the
+// queue pauses with WarnDiskFull, so a broken mount never drains the
+// queue into the history.
+//
+// The scheduler's JobDone is authoritative: when it arrives while another
+// worker has not yet recorded its file as complete, the job is finished as
+// soon as that happens. A FinishJob that fails is retried on the next
+// flusher tick; such a job has already left the scheduler, and only its
+// first failure is logged at error level.
 //
 // # Resume
 //

@@ -38,6 +38,9 @@ type AddRequest struct {
 // characters of the job id>; it is created when the first file is.
 //
 // AddNZB works before Run: the job is then picked up when Run starts.
+// Once the job is stored, the rest (reading its files back, enqueueing,
+// publishing) runs with a context detached from ctx, so a cancelled
+// request never leaves a stored job that is not in the queue.
 func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	doc, err := nzb.Parse(bytes.NewReader(req.Data))
 	if err != nil {
@@ -251,12 +254,13 @@ func (e *Engine) SetJobCategory(ctx context.Context, id, category string) error 
 	return nil
 }
 
-// DeleteJob removes a job from the queue. Once it has started removing
-// the job, the store write uses a context detached from ctx, so a client
-// that goes away cannot leave a half-deleted job. It cancels the job's fetches in
-// flight, waits until no worker writes to its files, closes them, deletes
-// the job directory when deleteFiles is set, deletes the job from the
-// store and publishes job.removed.
+// DeleteJob removes a job from the queue. It cancels the job's fetches in
+// flight, waits until no worker writes to its files and closes them, then
+// deletes the job from the store and publishes job.removed, using a
+// context detached from ctx so a client that goes away cannot leave a
+// half-deleted job. Only after that, when deleteFiles is set, it removes
+// the job directory; an error there is logged and returned, but the job
+// stays deleted.
 func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
@@ -338,8 +342,8 @@ func (e *Engine) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error 
 // running: runners of removed, disabled or changed servers are stopped
 // (their fetches in flight are cancelled and the segments requeued without
 // a tried mark), new and changed ones are started, and the down state of
-// a changed server is cleared. A failed server whose stored status is no
-// longer login-failed (a connection test saved "ok") is reset the same
+// a changed server is cleared. A failed server whose stored status is
+// "ok" (a passed connection test) is reset the same
 // way. Call it after every server change.
 func (e *Engine) ReloadServers(ctx context.Context) error {
 	e.cmdMu.Lock()

@@ -63,9 +63,10 @@ type piece struct {
 // newFileWriter prepares a writer for the file name inside root (the job
 // directory, opened with os.OpenRoot so the file cannot escape it). name
 // must already be sanitized. segments is the NZB segment count; maxSize
-// caps the decoded file size: the NZB byte total of the file × 1.1 + 1 MiB
-// when the NZB gives sizes (decoded data is never larger than encoded),
-// else segments × nntp.MaxBodySize. knownSize is
+// caps the decoded file size: the highest segment number × the largest
+// segment bytes value × 1.1 + 1 MiB (numbers may have gaps, and decoded
+// data is never larger than encoded), or segments × nntp.MaxBodySize when
+// any segment of the file has no bytes value. knownSize is
 // the size saved by an earlier run, 0 when unknown. It does not touch the
 // disk.
 func newFileWriter(root *os.Root, name string, segments int, maxSize, knownSize int64) *fileWriter {
