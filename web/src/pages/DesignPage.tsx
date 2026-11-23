@@ -261,7 +261,7 @@ export function DesignPage() {
                       grab <Kbd>⏎</Kbd>
                     </span>
                   ) : i === 1 ? (
-                    <span className="text-xs text-accent">Queued</span>
+                    <span className="text-xs text-info">Queued</span>
                   ) : null}
                 </Td>
               </Tr>
