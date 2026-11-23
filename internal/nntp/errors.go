@@ -37,10 +37,6 @@ var (
 	ErrPoolClosed = errors.New("nntp: pool closed")
 )
 
-// errNotImplemented is returned by the API stubs until the package is
-// implemented.
-var errNotImplemented = errors.New("nntp: not implemented")
-
 // ResponseError is an unexpected status line from the server.
 type ResponseError struct {
 	Code int
@@ -55,4 +51,18 @@ func (e *ResponseError) Error() string {
 // Is maps status codes to the sentinel errors: 430 ErrNoSuchArticle,
 // 480 ErrAuthRequired, 481 and 482 ErrAuthFailed, 400
 // ErrTooManyConnections, 502 ErrServiceUnavailable.
-func (e *ResponseError) Is(target error) bool { return false }
+func (e *ResponseError) Is(target error) bool {
+	switch e.Code {
+	case 430:
+		return target == ErrNoSuchArticle
+	case 480:
+		return target == ErrAuthRequired
+	case 481, 482:
+		return target == ErrAuthFailed
+	case 400:
+		return target == ErrTooManyConnections
+	case 502:
+		return target == ErrServiceUnavailable
+	}
+	return false
+}
