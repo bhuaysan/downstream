@@ -189,8 +189,10 @@ func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete s
 func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) (loadedJob, error) {
 	raw, err := e.deps.Store.JobNZB(ctx, rec.ID)
 	if err != nil {
-		if corruptGzip(err) {
-			return loadedJob{}, fmt.Errorf("%w: unpack nzb: %w", errUnloadable, err)
+		// The job came from the queue, so ErrNotFound means its NZB is
+		// missing, not the job.
+		if errors.Is(err, store.ErrNotFound) || corruptGzip(err) {
+			return loadedJob{}, fmt.Errorf("%w: read nzb: %w", errUnloadable, err)
 		}
 		return loadedJob{}, fmt.Errorf("read nzb: %w", err)
 	}
@@ -226,11 +228,11 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 }
 
 // corruptGzip reports an error of unpacking the stored, gzip-compressed
-// NZB: the data is damaged, which is not a store error.
+// NZB: the data is empty or damaged, which is not a store error.
 func corruptGzip(err error) bool {
 	var corrupt flate.CorruptInputError
-	return errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) ||
-		errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &corrupt)
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, gzip.ErrHeader) || errors.Is(err, gzip.ErrChecksum) || errors.As(err, &corrupt)
 }
 
 // onDisk reports whether the file of a job exists as a regular file of
