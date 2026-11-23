@@ -192,6 +192,10 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 			n.warnf("file %q: skipping segment with invalid number %q", f.Name, xs.Number)
 			continue
 		}
+		if num > MaxSegmentNumber {
+			n.warnf("file %q: skipping segment %d above the limit of %d", f.Name, num, MaxSegmentNumber)
+			continue
+		}
 		id := strings.TrimSpace(xs.ID)
 		id = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(id, "<"), ">"))
 		if id == "" {
@@ -205,6 +209,7 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 		have[num] = true
 		size, err := strconv.ParseInt(strings.TrimSpace(xs.Bytes), 10, 64)
 		if err != nil || size < 0 {
+			n.warnf("file %q: segment %d has missing or invalid bytes attribute %q, using 0", f.Name, num, xs.Bytes)
 			size = 0
 		}
 		f.Segments = append(f.Segments, Segment{Number: num, Bytes: size, MessageID: id})

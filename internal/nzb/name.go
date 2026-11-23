@@ -3,6 +3,7 @@ package nzb
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // NameFromSubject derives a file name from an article subject: the text in
@@ -46,5 +47,28 @@ func SanitizeFileName(name string) string {
 	if s == "" {
 		return "unnamed"
 	}
-	return s
+	return capNameLength(s)
+}
+
+const (
+	maxNameBytes = 255
+	maxExtBytes  = 32
+)
+
+// capNameLength shortens s to maxNameBytes at a UTF-8 boundary, keeping the
+// extension (from the last '.', dot included) when it is at most maxExtBytes.
+func capNameLength(s string) string {
+	if len(s) <= maxNameBytes {
+		return s
+	}
+	ext := ""
+	if i := strings.LastIndexByte(s, '.'); i > 0 && len(s)-i <= maxExtBytes {
+		ext = s[i:]
+		s = s[:i]
+	}
+	n := maxNameBytes - len(ext)
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + ext
 }
