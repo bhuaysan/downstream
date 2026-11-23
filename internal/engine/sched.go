@@ -1,9 +1,11 @@
-//nolint:unused // Contract stub: the tests written next use it; the implementation removes this line.
 package engine
 
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
+	"sync"
 
 	"downstream/internal/store"
 )
@@ -27,7 +29,25 @@ var errSchedClosed = errors.New("engine: scheduler closed")
 // Workers of lower tiers only get segments from their tier's failover
 // queue. A failover queue is FIFO, and a worker takes the first segment
 // whose tried set does not contain its server.
-type sched struct{}
+//
+// A segment that is not fresh and not in flight is pending: it sits in the
+// failover queue of a tier (keyed by priority) or, when no usable server
+// is left for it, in the parked list. Every server change re-checks the
+// pending segments (replan).
+type sched struct {
+	mu sync.Mutex
+	// wake is closed and replaced to wake every waiting worker.
+	wake    chan struct{}
+	closed  bool
+	paused  bool
+	servers map[string]*serverEntry
+	// tiers are the distinct server priorities, ascending.
+	tiers  []int
+	jobs   []*queuedJob // queue order
+	byID   map[string]*queuedJob
+	queues map[int][]*pending // failover queues by tier priority
+	parked []*pending
+}
 
 // serverState is the state of a server in the scheduler; see the package
 // doc, "Failover".
@@ -85,6 +105,9 @@ type task struct {
 	FirstOfJob bool
 	// tried holds the servers that missed this segment.
 	tried []string
+	// tier is the priority of the tier the task was handed out in; requeue
+	// returns the segment there.
+	tier int
 }
 
 // result tells the caller what a reported result finished.
@@ -106,9 +129,58 @@ type fileProgress struct {
 	Missing store.Bitmap
 }
 
+// serverEntry is the scheduler's view of one server.
+type serverEntry struct {
+	priority int
+	state    serverState
+}
+
+// queuedJob is the scheduler's state of one job.
+type queuedJob struct {
+	id     string
+	paused bool
+	// first: the next task of the job carries FirstOfJob.
+	first    bool
+	files    []*queuedFile
+	inflight int
+}
+
+// queuedFile is the scheduler's state of one file.
+type queuedFile struct {
+	segments int
+	heldBack bool
+	done     store.Bitmap
+	missing  store.Bitmap
+	// busy marks segments in flight or pending.
+	busy store.Bitmap
+	// cursor: every segment below it is done, missing or busy.
+	cursor int
+	// left counts the segments that are neither done nor missing.
+	left  int
+	dirty bool
+}
+
+// fresh reports whether segment seg can be handed out from the bitmaps.
+func (f *queuedFile) fresh(seg int) bool {
+	return !f.done.Has(seg) && !f.missing.Has(seg) && !f.busy.Has(seg)
+}
+
+// pending is a segment that waits in a failover queue or the parked list.
+type pending struct {
+	job   *queuedJob
+	file  int
+	seg   int
+	tried []string
+}
+
 // newSched returns an empty, unpaused scheduler without servers.
 func newSched() *sched {
-	return &sched{}
+	return &sched{
+		wake:    make(chan struct{}),
+		servers: map[string]*serverEntry{},
+		byID:    map[string]*queuedJob{},
+		queues:  map[int][]*pending{},
+	}
 }
 
 // setServers replaces the server list with the enabled servers. New
@@ -117,7 +189,25 @@ func newSched() *sched {
 // returns the waiting segments that the change left without a candidate
 // (see the package doc), already marked missing.
 func (s *sched) setServers(servers []schedServer) []missed {
-	return nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next := make(map[string]*serverEntry, len(servers))
+	for _, sv := range servers {
+		state := serverUsable
+		if old, ok := s.servers[sv.ID]; ok {
+			state = old.state
+		}
+		next[sv.ID] = &serverEntry{priority: sv.Priority, state: state}
+	}
+	s.servers = next
+	s.tiers = s.tiers[:0]
+	for _, sv := range next {
+		if !slices.Contains(s.tiers, sv.priority) {
+			s.tiers = append(s.tiers, sv.priority)
+		}
+	}
+	slices.Sort(s.tiers)
+	return s.replan()
 }
 
 // setServerState changes the state of one server and wakes the workers.
@@ -133,32 +223,124 @@ func (s *sched) setServers(servers []schedServer) []missed {
 // marked missing and next blocks for every server. Unknown ids are
 // ignored.
 func (s *sched) setServerState(id string, state serverState) []missed {
-	return nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sv, ok := s.servers[id]
+	if !ok {
+		return nil
+	}
+	sv.state = state
+	return s.replan()
 }
 
 // addJob appends a job at the end of the queue order.
-func (s *sched) addJob(j schedJob) {}
+func (s *sched) addJob(j schedJob) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.byID[j.ID]; ok {
+		return
+	}
+	q := &queuedJob{id: j.ID, paused: j.Paused, first: true}
+	for _, f := range j.Files {
+		qf := &queuedFile{
+			segments: f.Segments,
+			heldBack: f.HeldBack,
+			done:     fitBitmap(f.Done, f.Segments),
+			missing:  fitBitmap(f.Missing, f.Segments),
+			busy:     store.NewBitmap(f.Segments),
+		}
+		for seg := range f.Segments {
+			if !qf.done.Has(seg) && !qf.missing.Has(seg) {
+				qf.left++
+			}
+		}
+		q.files = append(q.files, qf)
+	}
+	s.jobs = append(s.jobs, q)
+	s.byID[j.ID] = q
+	s.broadcast()
+}
+
+// fitBitmap returns b when it has room for n bits, else a copy that has.
+func fitBitmap(b store.Bitmap, n int) store.Bitmap {
+	want := len(store.NewBitmap(n))
+	if len(b) >= want {
+		return b
+	}
+	out := store.NewBitmap(n)
+	copy(out, b)
+	return out
+}
 
 // removeJob drops a job, its queued failover segments and its bitmaps.
 // Results reported later for its tasks are ignored and return a zero
 // result.
-func (s *sched) removeJob(id string) {}
+func (s *sched) removeJob(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.byID[id]
+	if !ok {
+		return
+	}
+	delete(s.byID, id)
+	s.jobs = slices.DeleteFunc(s.jobs, func(x *queuedJob) bool { return x == j })
+	s.dropPending(j)
+	s.broadcast()
+}
 
 // setJobPaused pauses or resumes one job. Pausing drops the job's queued
 // failover segments (they are handed out again from the bitmaps on
 // resume); tasks in flight still report normally. Resuming sets
 // FirstOfJob on the next task of the job.
-func (s *sched) setJobPaused(id string, paused bool) {}
+func (s *sched) setJobPaused(id string, paused bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.byID[id]
+	if !ok || j.paused == paused {
+		return
+	}
+	j.paused = paused
+	if paused {
+		s.dropPending(j)
+	} else {
+		j.first = true
+	}
+	s.broadcast()
+}
 
 // moveJob moves a job to position pos in the queue order (clamped).
-func (s *sched) moveJob(id string, pos int) {}
+func (s *sched) moveJob(id string, pos int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.byID[id]
+	if !ok {
+		return
+	}
+	s.jobs = slices.DeleteFunc(s.jobs, func(x *queuedJob) bool { return x == j })
+	s.jobs = slices.Insert(s.jobs, min(max(pos, 0), len(s.jobs)), j)
+	s.broadcast()
+}
 
 // release makes a held-back file of a job schedulable.
-func (s *sched) release(id string, file int) {}
+func (s *sched) release(id string, file int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.byID[id]
+	if !ok || file < 0 || file >= len(j.files) {
+		return
+	}
+	j.files[file].heldBack = false
+	s.broadcast()
+}
 
 // setPaused pauses or resumes all hand-outs. Tasks in flight still report
 // normally.
-func (s *sched) setPaused(paused bool) {}
+func (s *sched) setPaused(paused bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.paused = paused
+	s.broadcast()
+}
 
 // next blocks until there is a task for server id (only usable servers
 // get tasks), and returns it. It
@@ -166,13 +348,107 @@ func (s *sched) setPaused(paused bool) {}
 // never polls: complete, miss, requeue, and every change of servers,
 // jobs or pause state wake the waiting workers.
 func (s *sched) next(ctx context.Context, server string) (task, error) {
-	return task{}, errNotImplemented
+	for {
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return task{}, errSchedClosed
+		}
+		if err := ctx.Err(); err != nil {
+			s.mu.Unlock()
+			return task{}, err
+		}
+		if t, ok := s.take(server); ok {
+			s.mu.Unlock()
+			return t, nil
+		}
+		wake := s.wake
+		s.mu.Unlock()
+
+		select {
+		case <-ctx.Done():
+			return task{}, ctx.Err()
+		case <-wake:
+		}
+	}
+}
+
+// take hands out the next task for server, if there is one: first from
+// the server's failover queue, then, for the best usable tier, a fresh
+// segment. The caller holds s.mu.
+func (s *sched) take(server string) (task, bool) {
+	sv, ok := s.servers[server]
+	if s.paused || !ok || sv.state != serverUsable {
+		return task{}, false
+	}
+	q := s.queues[sv.priority]
+	for i, p := range q {
+		if slices.Contains(p.tried, server) {
+			continue
+		}
+		s.setQueue(sv.priority, slices.Delete(q, i, i+1))
+		return s.handOut(p.job, p.file, p.seg, p.tried, sv.priority), true
+	}
+	if best, ok := s.firstUsableTier(nil); !ok || best != sv.priority {
+		return task{}, false
+	}
+	return s.takeFresh(sv.priority)
+}
+
+// takeFresh hands out the next fresh segment in queue order. The caller
+// holds s.mu.
+func (s *sched) takeFresh(tier int) (task, bool) {
+	for _, j := range s.jobs {
+		if j.paused {
+			continue
+		}
+		for fi, f := range j.files {
+			if f.heldBack {
+				continue
+			}
+			for f.cursor < f.segments && !f.fresh(f.cursor) {
+				f.cursor++
+			}
+			if f.cursor == f.segments {
+				continue
+			}
+			seg := f.cursor
+			f.busy.Set(seg)
+			f.cursor++
+			return s.handOut(j, fi, seg, nil, tier), true
+		}
+	}
+	return task{}, false
+}
+
+// handOut counts a segment as in flight and returns its task. The caller
+// holds s.mu and has set the segment's busy bit.
+func (s *sched) handOut(j *queuedJob, file, seg int, tried []string, tier int) task {
+	j.inflight++
+	t := task{Job: j.id, File: file, Seg: seg, FirstOfJob: j.first, tried: tried, tier: tier}
+	j.first = false
+	return t
 }
 
 // complete records that a segment was fetched and written (damaged parts
 // included): it sets the done bit and marks the file dirty.
+//
+// It wakes nobody: a finished segment never makes work available.
 func (s *sched) complete(t task) result {
-	return result{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, f, ok := s.lookup(t)
+	if !ok {
+		return result{}
+	}
+	j.inflight--
+	f.busy.Clear(t.Seg)
+	if !f.done.Has(t.Seg) && !f.missing.Has(t.Seg) {
+		f.left--
+	}
+	f.done.Set(t.Seg)
+	f.dirty = true
+	return s.resultOf(j, f, false)
 }
 
 // miss records that server did not have the segment (430 or unusable
@@ -183,8 +459,26 @@ func (s *sched) complete(t task) result {
 // candidate left it sets the missing bit, marks the file dirty and
 // reports Missing, unless no server is usable or unreachable at all: then
 // the segment waits and the result is zero.
+//
+// The segment goes to the first tier, by priority, that has a usable
+// candidate; tiers before the missing server's own have normally tried it
+// already. Segments of a paused job that still have a candidate are
+// dropped, as setJobPaused does.
 func (s *sched) miss(t task, server string) result {
-	return result{}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, _, ok := s.lookup(t)
+	if !ok {
+		return result{}
+	}
+	j.inflight--
+	tried := t.tried
+	if !slices.Contains(tried, server) {
+		tried = append(slices.Clip(tried), server)
+	}
+	r, _ := s.place(&pending{job: j, file: t.File, seg: t.Seg, tried: tried})
+	s.broadcast()
+	return r
 }
 
 // requeue returns a segment unchanged, without a tried mark, to the front
@@ -196,19 +490,255 @@ func (s *sched) miss(t task, server string) result {
 // candidate anywhere it waits, and the next setServers or setServerState
 // call re-checks it and returns it in missed if it has no candidate left.
 // Segments of removed or paused jobs are dropped instead.
-func (s *sched) requeue(t task) {}
+func (s *sched) requeue(t task) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, _, ok := s.lookup(t)
+	if !ok {
+		return
+	}
+	j.inflight--
+	p := &pending{job: j, file: t.File, seg: t.Seg, tried: t.tried}
+	switch {
+	case j.paused:
+		s.drop(p)
+	case s.usableIn(t.tier, p.tried):
+		s.setQueue(t.tier, slices.Insert(s.queues[t.tier], 0, p))
+	default:
+		if tier, ok := s.firstUsableTier(p.tried); ok {
+			s.setQueue(tier, append(s.queues[tier], p))
+		} else {
+			s.parked = append(s.parked, p)
+		}
+	}
+	s.broadcast()
+}
 
 // snapshot returns copies of the bitmaps of every file that changed since
 // the last snapshot and clears the dirty marks. The caller fsyncs those
 // files and saves the snapshot; if saving fails it calls markDirty with
 // the same snapshot so the next checkpoint retries it.
 func (s *sched) snapshot() []fileProgress {
-	return nil
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []fileProgress
+	for _, j := range s.jobs {
+		for i, f := range j.files {
+			if !f.dirty {
+				continue
+			}
+			f.dirty = false
+			out = append(out, fileProgress{Job: j.id, File: i, Done: f.done.Clone(), Missing: f.missing.Clone()})
+		}
+	}
+	return out
 }
 
 // markDirty marks the files of a failed snapshot dirty again.
-func (s *sched) markDirty(p []fileProgress) {}
+func (s *sched) markDirty(p []fileProgress) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, fp := range p {
+		if j, ok := s.byID[fp.Job]; ok && fp.File >= 0 && fp.File < len(j.files) {
+			j.files[fp.File].dirty = true
+		}
+	}
+}
 
 // close wakes every waiting worker; next returns errSchedClosed from then
 // on.
-func (s *sched) close() {}
+func (s *sched) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	s.broadcast()
+}
+
+// broadcast wakes every waiting worker. The caller holds s.mu.
+func (s *sched) broadcast() {
+	close(s.wake)
+	s.wake = make(chan struct{})
+}
+
+// lookup returns the job and file of a task, or false when the job was
+// removed. The caller holds s.mu.
+func (s *sched) lookup(t task) (*queuedJob, *queuedFile, bool) {
+	j, ok := s.byID[t.Job]
+	if !ok || t.File < 0 || t.File >= len(j.files) {
+		return nil, nil, false
+	}
+	f := j.files[t.File]
+	if t.Seg < 0 || t.Seg >= f.segments {
+		return nil, nil, false
+	}
+	return j, f, true
+}
+
+// resultOf reports what the last change to file f of job j finished. The
+// caller holds s.mu.
+func (s *sched) resultOf(j *queuedJob, f *queuedFile, missing bool) result {
+	r := result{Missing: missing, FileDone: f.left == 0}
+	if !r.FileDone || j.inflight > 0 {
+		return r
+	}
+	for _, other := range j.files {
+		if !other.heldBack && other.left > 0 {
+			return r
+		}
+	}
+	r.JobDone = true
+	return r
+}
+
+// place puts a segment that is not in flight where it belongs: the
+// failover queue of the first tier with a usable candidate, the parked
+// list when its remaining candidates are all unreachable (or no server is
+// usable or unreachable at all), or missing when no candidate is left. It
+// reports whether the segment was marked missing. The caller holds s.mu.
+func (s *sched) place(p *pending) (result, bool) {
+	if !s.hasCandidate(p.tried) && s.anyAlive() {
+		return s.markMissing(p), true
+	}
+	if p.job.paused {
+		s.drop(p)
+		return result{}, false
+	}
+	if tier, ok := s.firstUsableTier(p.tried); ok {
+		s.setQueue(tier, append(s.queues[tier], p))
+	} else {
+		s.parked = append(s.parked, p)
+	}
+	return result{}, false
+}
+
+// replan re-checks every pending segment after a server change: queued
+// segments whose tier still has a usable candidate stay in place; all
+// others, parked ones included, are placed again. It returns the segments
+// that were marked missing and wakes the workers. The caller holds s.mu.
+func (s *sched) replan() []missed {
+	defer s.broadcast()
+	var moved []*pending
+	for _, tier := range slices.Sorted(maps.Keys(s.queues)) {
+		q := s.queues[tier]
+		kept := q[:0]
+		for _, p := range q {
+			if s.usableIn(tier, p.tried) {
+				kept = append(kept, p)
+			} else {
+				moved = append(moved, p)
+			}
+		}
+		clear(q[len(kept):])
+		s.setQueue(tier, kept)
+	}
+	moved = append(moved, s.parked...)
+	s.parked = nil
+
+	var out []missed
+	for _, p := range moved {
+		if r, isMissing := s.place(p); isMissing {
+			t := task{Job: p.job.id, File: p.file, Seg: p.seg, tried: p.tried}
+			out = append(out, missed{Task: t, Result: r})
+		}
+	}
+	return out
+}
+
+// markMissing sets the missing bit of a pending segment. The caller holds
+// s.mu.
+func (s *sched) markMissing(p *pending) result {
+	f := p.job.files[p.file]
+	f.busy.Clear(p.seg)
+	if !f.done.Has(p.seg) && !f.missing.Has(p.seg) {
+		f.left--
+	}
+	f.missing.Set(p.seg)
+	f.dirty = true
+	return s.resultOf(p.job, f, true)
+}
+
+// drop makes a pending or returned segment fresh again, so it is handed
+// out from the bitmaps later. The caller holds s.mu.
+func (s *sched) drop(p *pending) {
+	f := p.job.files[p.file]
+	f.busy.Clear(p.seg)
+	f.cursor = min(f.cursor, p.seg)
+}
+
+// dropPending drops every pending segment of job j. The caller holds s.mu.
+func (s *sched) dropPending(j *queuedJob) {
+	for tier, q := range s.queues {
+		s.setQueue(tier, s.dropOf(q, j))
+	}
+	s.parked = s.dropOf(s.parked, j)
+}
+
+// dropOf drops the segments of job j from q and returns the rest. The
+// caller holds s.mu.
+func (s *sched) dropOf(q []*pending, j *queuedJob) []*pending {
+	kept := q[:0]
+	for _, p := range q {
+		if p.job == j {
+			s.drop(p)
+		} else {
+			kept = append(kept, p)
+		}
+	}
+	clear(q[len(kept):])
+	return kept
+}
+
+// setQueue stores the failover queue of a tier, dropping empty ones. The
+// caller holds s.mu.
+func (s *sched) setQueue(tier int, q []*pending) {
+	if len(q) == 0 {
+		delete(s.queues, tier)
+		return
+	}
+	s.queues[tier] = q
+}
+
+// usableIn reports whether tier has a usable server that has not tried
+// the segment. The caller holds s.mu.
+func (s *sched) usableIn(tier int, tried []string) bool {
+	for id, sv := range s.servers {
+		if sv.priority == tier && sv.state == serverUsable && !slices.Contains(tried, id) {
+			return true
+		}
+	}
+	return false
+}
+
+// firstUsableTier returns the best tier with a usable server that has not
+// tried the segment. With tried nil it is the tier that gets fresh
+// segments. The caller holds s.mu.
+func (s *sched) firstUsableTier(tried []string) (int, bool) {
+	for _, tier := range s.tiers {
+		if s.usableIn(tier, tried) {
+			return tier, true
+		}
+	}
+	return 0, false
+}
+
+// hasCandidate reports whether a server that is not failed has not tried
+// the segment. The caller holds s.mu.
+func (s *sched) hasCandidate(tried []string) bool {
+	for id, sv := range s.servers {
+		if sv.state != serverFailed && !slices.Contains(tried, id) {
+			return true
+		}
+	}
+	return false
+}
+
+// anyAlive reports whether any server is usable or unreachable. The
+// caller holds s.mu.
+func (s *sched) anyAlive() bool {
+	for _, sv := range s.servers {
+		if sv.state != serverFailed {
+			return true
+		}
+	}
+	return false
+}
