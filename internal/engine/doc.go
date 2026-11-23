@@ -48,9 +48,14 @@
 //   - unreachable: it failed transiently maxTransient times in a row and is
 //     retried after a backoff. It gets no segments but is still a candidate
 //     for every segment it has not tried, so segments wait for it;
-//   - failed: it rejected the login or refused service. It is no longer a
-//     candidate until ReloadServers resets it. Disabled and removed servers
-//     are not candidates either.
+//   - failed: it rejected the login (481/482, insecure auth, 480 after the
+//     pool's re-login). It is no longer a candidate until ReloadServers
+//     resets it: ReloadServers resets a failed server whose definition
+//     changed, and one whose stored status is no longer login-failed (a
+//     successful connection test saved "ok"). Disabled and removed servers
+//     are not candidates either. A 502 is not a failure: providers send it
+//     when the account is at its connection limit, so it counts as a
+//     transient error and leads to unreachable.
 //
 // A segment starts in the best tier that has a usable server. On 430 (or a
 // body that is not usable yEnc) the server is added to the segment's tried
@@ -73,11 +78,21 @@
 // # End of a download
 //
 // A job's download is finished when every file that is not held back is
-// complete (each segment done or missing) and nothing is in flight. Until
-// M3 adds post-processing, the job then ends as "completed" when no
-// segment is missing or the job has a par2 index file (par2 can repair),
-// and as "failed" otherwise. Damaged segments count as done. The files
-// stay in the job directory.
+// complete (each segment done or missing) and nothing is in flight. If a
+// segment is missing or damaged and recovery volumes are still held back,
+// all of them are released first and the job keeps downloading, so a
+// later repair finds every block on disk (M3 replaces this with the exact
+// block count from par2 verify). Until M3 adds post-processing, the job
+// then ends as "completed" when no segment is missing or the job has a
+// par2 index file (par2 can repair), and as "failed" otherwise. Damaged
+// segments count as done. The files stay in the job directory.
+//
+// A job that cannot be loaded at startup (unreadable NZB, files that no
+// longer match it) is saved as "failed" with the reason; the others load
+// normally. A file that cannot be created or opened for a reason other
+// than a full or read-only disk (ENOSPC, EDQUOT, EROFS) fails its job with
+// the reason instead of pausing the queue. A FinishJob that fails is
+// retried on the next flusher tick.
 //
 // # Resume
 //

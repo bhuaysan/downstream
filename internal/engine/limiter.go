@@ -44,7 +44,10 @@ func (l *limiter) refill() {
 // reservation larger than the burst is granted once the bucket is full
 // and leaves it in debt, so a large article can never block forever. On
 // ctx cancellation it returns ctx.Err() and gives the reservation back.
-// It returns at once while unlimited.
+// It returns at once while unlimited. n is capped at nntp.MaxBodySize (an
+// NZB segment size is untrusted), and a waiter never sleeps longer than one
+// second before it checks the bucket again, so no single reservation can
+// stall the others. adjust wakes the waiters when it gives tokens back.
 //
 // Tokens are taken only when the reservation is granted, so a cancelled
 // wait has nothing to give back.

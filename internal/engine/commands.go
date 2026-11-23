@@ -161,7 +161,8 @@ func (e *Engine) Job(ctx context.Context, id string) (JobDetailView, error) {
 	return d, nil
 }
 
-// PauseJob pauses a queued or downloading job: no new segments are handed
+// PauseJob pauses a queued or downloading job. A failing checkpoint after
+// the pause is logged, not returned: the pause itself is saved. No new segments are handed
 // out for it, fetches in flight finish and are written, its failover
 // segments are dropped from the scheduler, and a checkpoint is saved.
 // Pausing a paused job is a no-op. Other states: ErrInvalidState.
@@ -241,7 +242,9 @@ func (e *Engine) SetJobCategory(ctx context.Context, id, category string) error 
 	return nil
 }
 
-// DeleteJob removes a job from the queue: it cancels the job's fetches in
+// DeleteJob removes a job from the queue. Once it has started removing
+// the job, the store write uses a context detached from ctx, so a client
+// that goes away cannot leave a half-deleted job. It cancels the job's fetches in
 // flight, waits until no worker writes to its files, closes them, deletes
 // the job directory when deleteFiles is set, deletes the job from the
 // store and publishes job.removed.

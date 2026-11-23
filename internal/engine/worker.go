@@ -32,9 +32,10 @@ const (
 	// without a tried mark.
 	outcomeRetry
 	// outcomeServerDown: the server rejected the login or refused
-	// service (nntp.ErrAuthFailed, ErrInsecureAuth, ErrServiceUnavailable,
-	// and ErrAuthRequired that survived the pool's own re-login); the
-	// segment is requeued and the server becomes serverFailed.
+	// (nntp.ErrAuthFailed, ErrInsecureAuth, and ErrAuthRequired that
+	// survived the pool's own re-login); the segment is requeued and the
+	// server becomes serverFailed. ErrServiceUnavailable (502) is
+	// transient (outcomeRetry): providers send it at the connection limit.
 	outcomeServerDown
 	// outcomeDiskFull: writing the part failed (ENOSPC or any other write
 	// error except errBadPart); the segment is requeued, the engine pauses

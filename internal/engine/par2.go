@@ -12,7 +12,8 @@ const maxRecoveryTotal = 1 << 22
 // par2Blocks returns the number of recovery blocks of a par2 recovery
 // volume from its name: "name.vol07+08.par2" has 8 blocks (the number
 // after '+'). Matching is case-insensitive. ok is false for any other
-// name.
+// name and for counts above 32768, the most recovery blocks a par2 set can
+// have.
 func par2Blocks(name string) (blocks int, ok bool) {
 	stem, found := strings.CutSuffix(strings.ToLower(name), ".par2")
 	if !found {
