@@ -1,18 +1,43 @@
-//nolint:unused // Contract stub: the tests written next use it; the implementation removes this line.
 package engine
 
-import "context"
+import (
+	"context"
+	"sync"
+	"time"
+)
 
 // limiter is a token bucket for the global speed limit, in bytes per
 // second, with a burst of one second's worth. Workers reserve the NZB
 // segment size before a fetch with wait and correct it with the real body
 // length afterwards with adjust, so the limit throttles the requests
 // themselves. It is safe for concurrent use.
-type limiter struct{}
+type limiter struct {
+	mu      sync.Mutex
+	rate    int64     // bytes per second; 0 = unlimited
+	tokens  float64   // may be negative (debt)
+	last    time.Time // time of the last refill
+	changed chan struct{}
+}
 
 // newLimiter returns a limiter; 0 means unlimited.
 func newLimiter(bytesPerSecond int64) *limiter {
-	return &limiter{}
+	return &limiter{
+		rate:    max(bytesPerSecond, 0),
+		tokens:  float64(max(bytesPerSecond, 0)),
+		last:    time.Now(),
+		changed: make(chan struct{}),
+	}
+}
+
+// refill adds the tokens earned since the last call, capped at the burst.
+// The caller holds l.mu.
+func (l *limiter) refill() {
+	now := time.Now()
+	if l.rate > 0 {
+		burst := float64(l.rate)
+		l.tokens = min(l.tokens+now.Sub(l.last).Seconds()*burst, burst)
+	}
+	l.last = now
 }
 
 // wait reserves n bytes and blocks until the bucket allows them. A
@@ -20,15 +45,67 @@ func newLimiter(bytesPerSecond int64) *limiter {
 // and leaves it in debt, so a large article can never block forever. On
 // ctx cancellation it returns ctx.Err() and gives the reservation back.
 // It returns at once while unlimited.
+//
+// Tokens are taken only when the reservation is granted, so a cancelled
+// wait has nothing to give back.
 func (l *limiter) wait(ctx context.Context, n int64) error {
-	return errNotImplemented
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		l.mu.Lock()
+		if l.rate == 0 {
+			l.mu.Unlock()
+			return nil
+		}
+		l.refill()
+		need := min(float64(n), float64(l.rate))
+		if l.tokens >= need {
+			l.tokens -= float64(n)
+			l.mu.Unlock()
+			return nil
+		}
+		delay := time.Duration((need - l.tokens) / float64(l.rate) * float64(time.Second))
+		changed := l.changed
+		l.mu.Unlock()
+
+		timer := time.NewTimer(delay + time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-changed:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
 }
 
 // adjust corrects the last reservation by n bytes: positive n takes more
 // tokens (the body was larger than reserved), negative n gives some back.
 // It never blocks.
-func (l *limiter) adjust(n int64) {}
+func (l *limiter) adjust(n int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.rate == 0 {
+		return
+	}
+	l.refill()
+	l.tokens = min(l.tokens-float64(n), float64(l.rate))
+}
 
 // setRate changes the limit at once and wakes every waiter so it is
 // re-evaluated with the new rate; 0 removes the limit.
-func (l *limiter) setRate(bytesPerSecond int64) {}
+func (l *limiter) setRate(bytesPerSecond int64) {
+	bytesPerSecond = max(bytesPerSecond, 0)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.refill()
+	if l.rate == 0 {
+		l.tokens = float64(bytesPerSecond)
+	}
+	l.rate = bytesPerSecond
+	l.tokens = min(l.tokens, float64(bytesPerSecond))
+	close(l.changed)
+	l.changed = make(chan struct{})
+}
