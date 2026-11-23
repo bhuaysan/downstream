@@ -2,27 +2,27 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0 has not started. Dev setup is done: CLAUDE.md, protocol notes in `docs/specs/`, Claude Code settings and format hook, golangci-lint config, and git hooks.
+**Status:** M0 is done on `feat/m0-scaffold`: the daemon starts, serves the UI shell from the binary and answers `/api/health`. M1 is next.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
 
 ---
 
 ## M0: Scaffold (`feat/m0-scaffold`)
-- [ ] Directory layout as described in CLAUDE.md
-- [ ] `cmd/downstream/main.go`:
-  - [ ] Flags: `--config` and `--data-dir`
-  - [ ] slog setup
-  - [ ] Graceful shutdown on SIGINT/SIGTERM
-- [ ] `internal/config`: load `config.yaml`, apply defaults, environment overrides (`DOWNSTREAM_*`)
-- [ ] `config.example.yaml`
-- [ ] `internal/api`: chi router, `GET /api/health`, API-key middleware
-- [ ] `web/`:
-  - [ ] Vite + React + TS (strict), Tailwind, TanStack Query
-  - [ ] App shell with navigation: Queue, History, Search, Settings
-- [ ] `internal/webui`: `go:embed` of `web/dist`, with an SPA fallback to `index.html`
-- [ ] Makefile targets: `build`, `test`, `lint`, `dev`, `web`
-- [ ] `.gitignore`, `.editorconfig`, `.golangci.yml`, `README.md`
+- [x] Directory layout as described in CLAUDE.md
+- [x] `cmd/downstream/main.go`:
+  - [x] Flags: `--config` and `--data-dir`
+  - [x] slog setup
+  - [x] Graceful shutdown on SIGINT/SIGTERM
+- [x] `internal/config`: load `config.yaml`, apply defaults, environment overrides (`DOWNSTREAM_*`)
+- [x] `config.example.yaml`
+- [x] `internal/api`: chi router, `GET /api/health`, API-key middleware
+- [x] `web/`:
+  - [x] Vite + React + TS (strict), Tailwind, TanStack Query
+  - [x] App shell with navigation: Queue, History, Search, Settings
+- [x] `internal/webui`: `go:embed` of `web/dist`, with an SPA fallback to `index.html`
+- [x] Makefile targets: `build`, `test`, `lint`, `dev`, `web`
+- [x] `.gitignore`, `.editorconfig`, `.golangci.yml`, `README.md`
 
 **Done when:** `make build` produces `bin/downstream`. Running it serves the UI shell, and `/api/health` returns 200. `make lint` passes.
 
@@ -130,6 +130,7 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
 
 ## M5: Web UI (`feat/m5-ui`)
 - [ ] API client in `web/src/api/`, typed to match the Go DTOs. SSE updates the query cache.
+- [ ] Browser auth: decide how the UI gets the API key (it is generated into `<data-dir>/api_key`; every `/api` route except `/api/health` needs it). EventSource cannot set headers, so SSE needs a cookie or another scheme that never puts the key in a logged URL.
 - [ ] Queue page: progress, speed, ETA, drag to reorder, pause/resume, delete, NZB upload (drag & drop) and add by URL
 - [ ] History page: status, size, duration, stage log drawer, retry
 - [ ] Search page: query bar with syntax hints and autocomplete, facet sidebar, sortable results table, grab button with a category picker, saved searches

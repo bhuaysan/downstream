@@ -14,7 +14,7 @@ Progress and the task list are in [ROADMAP.md](ROADMAP.md). Read it before you s
   - Config: `gopkg.in/yaml.v3`
   - Logging: `log/slog`
 - **Frontend:** React, TypeScript, Vite, TanStack Query and Tailwind, in `web/`. Use **pnpm**, not npm.
-  - The production build (`web/dist`) is embedded into the binary by `internal/webui` with `go:embed`.
+  - The production build (`web/dist`) is embedded into the binary by `web/embed.go` with `go:embed` and served by `internal/webui`.
 - **External tools:** `par2`, `unrar` and `7z` are called with `os/exec`. Their paths are configurable.
   - Do not write par2 or rar code ourselves.
   - Tests that need one of these tools must call `t.Skip` when it is not on `PATH`.
@@ -58,8 +58,8 @@ internal/postproc par2 verify/repair, unrar/7z extract, cleanup, move
 internal/indexer  Newznab client (caps, search, tvsearch, movie, NZB fetch)
 internal/search   query parser, release-name parser, fan-out, dedupe, ranking, facets
 internal/api      REST handlers, SSE (/api/events), auth middleware
-internal/webui    go:embed of web/dist
-web/              React app
+internal/webui    serves the embedded UI with SPA fallback
+web/              React app; web/embed.go embeds web/dist (keep web/dist/.gitkeep)
 docs/             search-syntax.md, architecture notes
 docs/specs/       protocol references (NNTP, yEnc, NZB, Newznab, external tools)
 ```
