@@ -191,8 +191,11 @@ func (s *sched) miss(t task, server string) result {
 // of the failover queue of the tier it was handed out in: for cancelled
 // fetches and transient server errors. If that tier has no usable
 // candidate left (its server went unreachable meanwhile), the segment
-// moves on like after a miss, still without a tried mark. Segments of
-// removed or paused jobs are dropped instead.
+// moves on to the next tier with a usable candidate, still without a
+// tried mark. requeue never marks a segment missing: with no usable
+// candidate anywhere it waits, and the next setServers or setServerState
+// call re-checks it and returns it in missed if it has no candidate left.
+// Segments of removed or paused jobs are dropped instead.
 func (s *sched) requeue(t task) {}
 
 // snapshot returns copies of the bitmaps of every file that changed since

@@ -67,6 +67,9 @@ type Job struct {
 
 // NewJob is what CreateJob stores.
 type NewJob struct {
+	// ID is the job id. "" lets CreateJob generate one. The engine sets it
+	// itself because the job directory name contains it.
+	ID   string
 	Name string
 	Dir  string
 	// Category is a category name; "" means the Default category. An

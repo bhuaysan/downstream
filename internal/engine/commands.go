@@ -9,8 +9,9 @@ import (
 // AddRequest is one NZB to queue.
 type AddRequest struct {
 	// Name is the job name. "" uses the NZB title meta value, then the
-	// upload file name without .nzb / .nzb.gz, then the first file name.
-	// The result is passed through nzb.SanitizeFileName for the job dir.
+	// first file name. Callers that know a file name (upload, watch
+	// folder) pass it without .nzb / .nzb.gz. The result is passed through
+	// nzb.SanitizeFileName for the job dir.
 	Name string
 	// Data is the raw NZB, gzip or plain, at most nzb.MaxSize after
 	// decompression.
@@ -25,7 +26,8 @@ type AddRequest struct {
 // job.updated. Parse errors (nzb.ErrInvalid, nzb.ErrTooLarge,
 // nzb.ErrNoFiles) are returned wrapped; an unknown category returns
 // ErrNotFound. par2 recovery volumes are held back when the job has a par2
-// index file. The job directory is <incomplete>/<sanitized name>.<first 8
+// index file. The engine generates the job id (store.NewJob.ID) so that
+// the directory name can contain it. The job directory is <incomplete>/<sanitized name>.<first 8
 // characters of the job id>; it is created when the first file is.
 //
 // AddNZB works before Run: the job is then picked up when Run starts.

@@ -31,8 +31,10 @@ const (
 	// and ErrAuthRequired that survived the pool's own re-login); the
 	// segment is requeued and the server becomes serverFailed.
 	outcomeServerDown
-	// outcomeDiskFull: writing hit ENOSPC; the segment is requeued and
-	// the engine pauses all downloads.
+	// outcomeDiskFull: writing the part failed (ENOSPC or any other write
+	// error except errBadPart); the segment is requeued, the engine pauses
+	// all downloads and shows WarnDiskFull with the error. It does not
+	// count as a server error.
 	outcomeDiskFull
 )
 
@@ -63,3 +65,7 @@ const (
 func classifyPart(err error) (o outcome, damaged bool) {
 	return outcomeMiss, false
 }
+
+// diskLowBytes is the free space below which the status carries
+// WarnDiskLow.
+const diskLowBytes = 1 << 30

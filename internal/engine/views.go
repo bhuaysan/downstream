@@ -106,7 +106,9 @@ type StatusView struct {
 	// when the queue is empty.
 	CurrentStage store.JobState
 	DownloadPath string
-	// FreeBytes is the free space of DownloadPath, -1 when unknown.
+	// FreeBytes is the free space of DownloadPath, -1 when unknown (on
+	// systems without syscall.Statfs). Below diskLowBytes the status
+	// carries WarnDiskLow.
 	FreeBytes int64
 	Warnings  []Warning
 	// SpeedHistory holds the last 60 one-second samples, oldest first.

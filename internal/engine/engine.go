@@ -72,6 +72,8 @@ func New(d Deps) *Engine {
 // and the watcher, and blocks until ctx is cancelled. A file whose done
 // bits are set but which is missing on disk, or has a different size than
 // the stored FileSize, gets its done bits cleared and is downloaded again.
+// A job whose download is already finished when it is loaded (a crash
+// between the last checkpoint and FinishJob) is finished at once.
 //
 // On cancellation it stops handing out segments, cancels the fetches in
 // flight (their segments stay unfinished), waits for every goroutine,
