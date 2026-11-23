@@ -1,7 +1,20 @@
 package nntptest
 
 import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"fmt"
+	"math/big"
+	"net"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -33,7 +46,22 @@ type Config struct {
 // Supported commands: AUTHINFO USER/PASS, BODY, STAT, GROUP, DATE, QUIT.
 // Others get 500. Commands are read ahead of the responses, so a client may
 // pipeline them.
-type Server struct{}
+type Server struct {
+	cfg      Config
+	ln       net.Listener
+	tlsCfg   *tls.Config // server side
+	clientTL *tls.Config
+	done     chan struct{}
+	wg       sync.WaitGroup
+
+	mu       sync.Mutex
+	closed   bool
+	articles map[string][]byte
+	conns    map[net.Conn]struct{}
+	open     int
+	dropNext int
+	stats    Stats
+}
 
 // Stats are counters for assertions in tests.
 type Stats struct {
@@ -54,34 +82,383 @@ type Stats struct {
 // t.Cleanup.
 func Start(t testing.TB, cfg Config) *Server {
 	t.Helper()
-	t.Fatal("nntptest: not implemented")
-	return nil
+	s := &Server{
+		cfg:      cfg,
+		done:     make(chan struct{}),
+		articles: map[string][]byte{},
+		conns:    map[net.Conn]struct{}{},
+		stats:    Stats{Commands: map[string]int{}},
+	}
+	if cfg.TLS {
+		cert, pool, err := selfSignedCert()
+		if err != nil {
+			t.Fatalf("nntptest: create certificate: %v", err)
+		}
+		s.tlsCfg = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+		s.clientTL = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	}
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("nntptest: listen: %v", err)
+	}
+	s.ln = ln
+	s.wg.Add(1)
+	go s.acceptLoop()
+	t.Cleanup(s.close)
+	return s
+}
+
+func selfSignedCert() (tls.Certificate, *x509.CertPool, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return tls.Certificate{}, nil, fmt.Errorf("generate key: %w", err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "nntptest"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1)},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		return tls.Certificate{}, nil, fmt.Errorf("create certificate: %w", err)
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return tls.Certificate{}, nil, fmt.Errorf("parse certificate: %w", err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, pool, nil
+}
+
+// close stops the listener, closes every connection and waits for all
+// goroutines the server started.
+func (s *Server) close() {
+	s.mu.Lock()
+	s.closed = true
+	close(s.done)
+	for c := range s.conns {
+		_ = c.Close()
+	}
+	s.mu.Unlock()
+	_ = s.ln.Close()
+	s.wg.Wait()
+}
+
+func (s *Server) acceptLoop() {
+	defer s.wg.Done()
+	for {
+		c, err := s.ln.Accept()
+		if err != nil {
+			return
+		}
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			_ = c.Close()
+			return
+		}
+		s.stats.Accepted++
+		refused := s.cfg.MaxConns > 0 && s.open >= s.cfg.MaxConns
+		if !refused {
+			s.open++
+			s.stats.MaxConcurrent = max(s.stats.MaxConcurrent, s.open)
+		}
+		s.conns[c] = struct{}{}
+		s.wg.Add(1)
+		s.mu.Unlock()
+		go s.serve(c, refused)
+	}
 }
 
 // Host returns the address the server listens on.
-func (s *Server) Host() string { return "" }
+func (s *Server) Host() string { return "127.0.0.1" }
 
 // Port returns the port the server listens on.
-func (s *Server) Port() int { return 0 }
+func (s *Server) Port() int {
+	addr, ok := s.ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return 0
+	}
+	return addr.Port
+}
 
 // ClientTLSConfig returns a client TLS config that trusts the server's
 // certificate. It is nil when Config.TLS is false.
-func (s *Server) ClientTLSConfig() *tls.Config { return nil }
+func (s *Server) ClientTLSConfig() *tls.Config {
+	if s.clientTL == nil {
+		return nil
+	}
+	return s.clientTL.Clone()
+}
 
 // AddArticle stores an article body under messageID (without angle
 // brackets). The body is given unstuffed; the server dot-stuffs it and
 // sends it with CRLF line endings. BODY and STAT for unknown ids get 430.
-func (s *Server) AddArticle(messageID string, body []byte) {}
+func (s *Server) AddArticle(messageID string, body []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.articles[messageID] = bytes.Clone(body)
+}
 
 // AddPost stores every article of a post.
-func (s *Server) AddPost(p Post) {}
+func (s *Server) AddPost(p Post) {
+	for _, a := range p.Articles {
+		s.AddArticle(a.MessageID, a.Body)
+	}
+}
 
 // DropNext makes the next n BODY responses stop part-way through the body,
 // after which the server closes that connection.
-func (s *Server) DropNext(n int) {}
+func (s *Server) DropNext(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropNext = n
+}
 
 // CloseConnections closes every open connection at once.
-func (s *Server) CloseConnections() {}
+func (s *Server) CloseConnections() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for c := range s.conns {
+		_ = c.Close()
+	}
+}
 
 // Stats returns a snapshot of the counters.
-func (s *Server) Stats() Stats { return Stats{} }
+func (s *Server) Stats() Stats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.stats
+	st.Commands = make(map[string]int, len(s.stats.Commands))
+	for k, v := range s.stats.Commands {
+		st.Commands[k] = v
+	}
+	return st
+}
+
+const handshakeTimeout = 5 * time.Second
+
+// serve runs one connection: a reader goroutine queues commands, this
+// goroutine answers them in order.
+func (s *Server) serve(raw net.Conn, refused bool) {
+	defer s.wg.Done()
+	defer func() {
+		s.mu.Lock()
+		delete(s.conns, raw)
+		if !refused {
+			s.open--
+		}
+		s.mu.Unlock()
+		_ = raw.Close()
+	}()
+
+	c := raw
+	if s.tlsCfg != nil {
+		tc := tls.Server(raw, s.tlsCfg)
+		_ = tc.SetDeadline(time.Now().Add(handshakeTimeout))
+		if err := tc.HandshakeContext(context.Background()); err != nil {
+			return
+		}
+		_ = tc.SetDeadline(time.Time{})
+		c = tc
+	}
+
+	if refused {
+		_, _ = c.Write([]byte("400 too many connections\r\n"))
+		return
+	}
+	greeting := s.cfg.Greeting
+	if greeting == 0 {
+		greeting = 200
+	}
+	if _, err := fmt.Fprintf(c, "%d nntptest ready\r\n", greeting); err != nil || greeting/100 != 2 {
+		return
+	}
+
+	st := &connState{authed: s.cfg.Username == "" && s.cfg.Password == ""}
+	queue := make(chan string, 4096)
+	readerDone := make(chan struct{})
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		defer close(readerDone)
+		defer close(queue)
+		br := bufio.NewReader(c)
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				return
+			}
+			line = strings.TrimRight(line, "\r\n")
+			s.noteCommand(st, line)
+			select {
+			case queue <- line:
+			case <-s.done:
+				return
+			}
+		}
+	}()
+	// Closing the conn unblocks the reader if the responder ends first.
+	defer func() {
+		_ = c.Close()
+		<-readerDone
+	}()
+
+	for line := range queue {
+		if s.cfg.Delay > 0 {
+			select {
+			case <-time.After(s.cfg.Delay):
+			case <-s.done:
+				return
+			}
+		}
+		keep := s.respond(c, st, line)
+		s.mu.Lock()
+		st.pending--
+		s.mu.Unlock()
+		if !keep {
+			return
+		}
+	}
+}
+
+type connState struct {
+	// pending counts commands read but not yet answered; guarded by Server.mu.
+	pending int
+	authed  bool
+	user    string
+}
+
+// noteCommand records a received command for the stats.
+func (s *Server) noteCommand(st *connState, line string) {
+	verb := strings.ToUpper(firstField(line))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st.pending++
+	s.stats.MaxPipelined = max(s.stats.MaxPipelined, st.pending)
+	if verb != "" {
+		s.stats.Commands[verb]++
+	}
+}
+
+func firstField(line string) string {
+	f := strings.Fields(line)
+	if len(f) == 0 {
+		return ""
+	}
+	return f[0]
+}
+
+// respond answers one command and reports whether the connection stays open.
+func (s *Server) respond(c net.Conn, st *connState, line string) bool {
+	fields := strings.Fields(line)
+	verb := ""
+	if len(fields) > 0 {
+		verb = strings.ToUpper(fields[0])
+	}
+	reply := func(format string, args ...any) bool {
+		_, err := fmt.Fprintf(c, format+"\r\n", args...)
+		return err == nil
+	}
+
+	if !st.authed && verb != "AUTHINFO" && verb != "QUIT" {
+		return reply("480 authentication required")
+	}
+	switch verb {
+	case "AUTHINFO":
+		return s.authinfo(reply, st, fields)
+	case "QUIT":
+		reply("205 bye")
+		return false
+	case "DATE":
+		return reply("111 %s", time.Now().UTC().Format("20060102150405"))
+	case "GROUP":
+		group := "alt.test"
+		if len(fields) > 1 {
+			group = fields[1]
+		}
+		return reply("211 0 0 0 %s", group)
+	case "STAT", "BODY":
+		if len(fields) < 2 {
+			return reply("501 message-id required")
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(fields[1], "<"), ">")
+		s.mu.Lock()
+		body, ok := s.articles[id]
+		drop := false
+		if ok && verb == "BODY" && s.dropNext > 0 {
+			s.dropNext--
+			drop = true
+		}
+		s.mu.Unlock()
+		if !ok {
+			return reply("430 no such article")
+		}
+		if verb == "STAT" {
+			return reply("223 0 <%s>", id)
+		}
+		return s.sendBody(c, id, body, drop)
+	default:
+		return reply("500 unknown command")
+	}
+}
+
+func (s *Server) authinfo(reply func(string, ...any) bool, st *connState, fields []string) bool {
+	if len(fields) < 3 {
+		return reply("501 syntax error")
+	}
+	switch strings.ToUpper(fields[1]) {
+	case "USER":
+		st.user = fields[2]
+		return reply("381 password required")
+	case "PASS":
+		if st.user == "" {
+			return reply("482 send AUTHINFO USER first")
+		}
+		ok := st.user == s.cfg.Username && fields[2] == s.cfg.Password
+		st.user = ""
+		if !ok {
+			return reply("481 authentication failed")
+		}
+		st.authed = true
+		return reply("281 authentication accepted")
+	default:
+		return reply("501 syntax error")
+	}
+}
+
+// sendBody writes a 222 response with the dot-stuffed body. When drop is
+// set it stops after half of the data and reports the connection as done.
+func (s *Server) sendBody(c net.Conn, id string, body []byte, drop bool) bool {
+	var buf bytes.Buffer
+	buf.WriteString("222 0 <" + id + ">\r\n")
+	for rest := body; len(rest) > 0; {
+		line := rest
+		if i := bytes.IndexByte(rest, '\n'); i >= 0 {
+			line, rest = rest[:i], rest[i+1:]
+		} else {
+			rest = nil
+		}
+		line = bytes.TrimSuffix(line, []byte("\r"))
+		if len(line) > 0 && line[0] == '.' {
+			buf.WriteByte('.')
+		}
+		buf.Write(line)
+		buf.WriteString("\r\n")
+	}
+	if drop {
+		out := buf.Bytes()
+		_, _ = c.Write(out[:len(out)/2])
+		return false
+	}
+	buf.WriteString(".\r\n")
+	_, err := c.Write(buf.Bytes())
+	return err == nil
+}
