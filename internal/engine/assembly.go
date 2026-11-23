@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -172,6 +173,19 @@ func preallocate(f *os.File, size int64) error {
 		return fmt.Errorf("truncate: %w", err)
 	}
 	return nil
+}
+
+// stat returns the FileInfo of the open file; ok is false before the
+// first write and after close.
+func (w *fileWriter) stat() (fi fs.FileInfo, ok bool) {
+	w.mu.Lock()
+	f := w.f
+	w.mu.Unlock()
+	if f == nil {
+		return nil, false
+	}
+	fi, err := f.Stat()
+	return fi, err == nil
 }
 
 // size returns the decoded file size once known, else 0.

@@ -87,11 +87,21 @@ func classifyWrite(ctx context.Context, err error) outcome {
 		return outcomeRetry
 	case errors.Is(err, errBadPart):
 		return outcomeMiss
+	case dirVanished(err), errors.Is(err, errWriterClosed):
+		// The job directory was removed, or the file was closed for a
+		// recheck (recheckFiles): the next attempt opens it again.
+		return outcomeRetry
 	case errors.Is(err, errCreate) && nameError(err):
 		return outcomeFileFailed
 	default:
 		return outcomeDiskFull
 	}
+}
+
+// dirVanished reports a file that cannot be created because its job
+// directory is gone (doc.go "End of a download").
+func dirVanished(err error) bool {
+	return errors.Is(err, errCreate) && errors.Is(err, syscall.ENOENT)
 }
 
 // nameError reports an error caused by the file's name or type rather
@@ -162,6 +172,8 @@ type fetchResult struct {
 	damaged bool
 	// transient: a server error that counts toward maxTransient.
 	transient bool
+	// dirGone: the job directory vanished; the job's files are rechecked.
+	dirGone bool
 }
 
 // downReport says why a server must stop working.
@@ -225,7 +237,11 @@ func (r *runner) handle(ctx context.Context, pool fetcher, t task, b *buffers, d
 	switch res.outcome {
 	case outcomeDone:
 		r.transient.Store(0)
-		rr := e.sched.complete(t)
+		rr, ok := e.completeCurrent(t, l)
+		if !ok {
+			e.sched.requeue(t)
+			return
+		}
 		e.settle(ctx, t, rr, &delivery{server: r.srv.ID, bytes: res.bytes, damaged: res.damaged})
 	case outcomeMiss:
 		r.transient.Store(0)
@@ -233,6 +249,9 @@ func (r *runner) handle(ctx context.Context, pool fetcher, t task, b *buffers, d
 		e.settle(ctx, t, e.sched.miss(t, r.srv.ID), nil)
 	case outcomeRetry:
 		e.sched.requeue(t)
+		if res.dirGone {
+			e.dirGone(l)
+		}
 		if res.transient && r.transient.Add(1) >= maxTransient {
 			down.down(serverUnreachable, res.err)
 		}
@@ -276,7 +295,7 @@ func (r *runner) fetch(ctx context.Context, pool fetcher, l *lease, t task, b *b
 		return fetchResult{outcome: o, err: err}
 	}
 	if err := l.writer.write(part, t.Seg); err != nil {
-		return fetchResult{outcome: classifyWrite(fctx, err), err: err}
+		return fetchResult{outcome: classifyWrite(fctx, err), err: err, dirGone: dirVanished(err)}
 	}
 	return fetchResult{outcome: outcomeDone, bytes: len(body), damaged: damaged}
 }

@@ -61,12 +61,16 @@ func (e *Engine) collect(snap []fileProgress) (store.Progress, []*fileWriter) {
 	var p store.Progress
 	var writers []*fileWriter
 	changed := map[*job]bool{}
+	stale := e.recheckLost(snap)
 	for _, fp := range snap {
 		j, ok := e.jobs[fp.Job]
 		if !ok {
 			continue
 		}
 		f := j.files[fp.File]
+		if stale[f] {
+			continue // its cleared bits are saved by the next checkpoint
+		}
 		size := f.knownSize
 		if f.writer != nil {
 			size = f.writer.size()

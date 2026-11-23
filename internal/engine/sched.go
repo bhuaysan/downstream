@@ -338,6 +338,34 @@ func (s *sched) release(id string, file int) {
 	s.broadcast()
 }
 
+// resetFile clears the done bits of a file whose data was lost on disk,
+// so its segments are handed out again, and returns how many it cleared.
+// Missing bits stay; segments in flight stay busy and report normally.
+func (s *sched) resetFile(id string, file int) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, ok := s.byID[id]
+	if !ok || file < 0 || file >= len(j.files) {
+		return 0
+	}
+	f := j.files[file]
+	cleared := 0
+	for seg := range f.segments {
+		if f.done.Has(seg) {
+			f.done.Clear(seg)
+			f.left++
+			cleared++
+		}
+	}
+	if cleared > 0 {
+		f.cursor = 0
+		j.fileCursor = min(j.fileCursor, file)
+		f.dirty = true
+		s.broadcast()
+	}
+	return cleared
+}
+
 // setPaused pauses or resumes all hand-outs. Tasks in flight still report
 // normally.
 func (s *sched) setPaused(paused bool) {
