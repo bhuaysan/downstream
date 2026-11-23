@@ -120,7 +120,9 @@ func (e *Engine) Status() StatusView {
 // subscription and closes the channel. A subscriber that falls more than
 // 256 events behind is dropped: its channel is closed, so the SSE handler
 // ends the stream and the browser reconnects and refetches. The engine
-// never blocks on a subscriber. Subscriptions end when Run returns.
+// never blocks on a subscriber. Subscribe works before Run starts;
+// subscriptions end when Run returns. The returned function is safe to
+// call more than once and after the channel was closed.
 func (e *Engine) Subscribe() (<-chan Event, func()) {
 	return nil, func() {}
 }

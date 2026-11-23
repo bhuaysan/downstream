@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,7 +19,9 @@ var (
 	// current state, for example pausing a completed job.
 	ErrInvalidState = errors.New("engine: not possible in the job's current state")
 	// ErrNotRunning means a command that needs the running engine was
-	// called before Run or after Run returned.
+	// called before Run or after Run returned. AddNZB, Queue, Job, Status
+	// and Subscribe work without a running engine; every other command
+	// returns ErrNotRunning then.
 	ErrNotRunning = errors.New("engine: not running")
 )
 
@@ -44,6 +47,11 @@ type Deps struct {
 	// WatchInterval is the time between two scans of the watch folder. A
 	// file is added once its size and mtime were unchanged over two scans.
 	WatchInterval time.Duration
+	// TLSConfig is the base TLS client configuration for servers with TLS
+	// enabled. It is cloned per server with ServerName set to the host.
+	// Nil uses the system defaults. Tests use it to trust nntptest's
+	// self-signed certificate.
+	TLSConfig *tls.Config
 }
 
 // Engine is the download engine. Create it with New and start it with Run.
