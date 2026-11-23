@@ -209,37 +209,43 @@ func (e *Engine) releaseAllRecovery(ctx context.Context, j *job) bool {
 	return released
 }
 
-// historyOf returns the history entry of a job that ends at now. The
-// caller holds e.mu.
+// historyOf returns the history entry of a job that ends at now: failed
+// when the job is failing or segments are missing that no par2 index can
+// repair, completed otherwise. The caller holds e.mu.
 func (e *Engine) historyOf(j *job, now time.Time) store.HistoryEntry {
-	start := j.rec.StartedAt
+	failure := j.failure
+	if failure == "" && j.rec.MissingArticles > 0 && !j.hasIndex {
+		failure = fmt.Sprintf("%d of %d articles are missing on every server, and there is no par2 file to repair them.",
+			j.rec.MissingArticles, j.rec.TotalArticles)
+	}
+	return historyEntry(j.rec, e.paths.Incomplete, now, failure)
+}
+
+// historyEntry returns the history entry of a stored job that ends at
+// now, failed with the reason when failure is set.
+func historyEntry(rec store.Job, incomplete string, now time.Time, failure string) store.HistoryEntry {
+	start := rec.StartedAt
 	if start.IsZero() {
-		start = j.rec.AddedAt
+		start = rec.AddedAt
 	}
 	h := store.HistoryEntry{
-		JobID:      j.rec.ID,
-		Name:       j.rec.Name,
-		Category:   j.rec.Category,
+		JobID:      rec.ID,
+		Name:       rec.Name,
+		Category:   rec.Category,
 		Status:     store.StateCompleted,
-		SizeBytes:  j.rec.SizeBytes,
+		SizeBytes:  rec.SizeBytes,
 		FinishedAt: now,
 		Duration:   now.Sub(start),
 	}
 	// The files stay in the job directory until M3 moves them.
-	if path, err := jobPath(e.paths.Incomplete, j.rec.Dir); err == nil {
+	if path, err := jobPath(incomplete, rec.Dir); err == nil {
 		h.OutputPath = path
 	}
-	switch {
-	case j.failure != "":
-		h.FailureReason = j.failure
-	case j.rec.MissingArticles > 0 && !j.hasIndex:
-		h.FailureReason = fmt.Sprintf("%d of %d articles are missing on every server, and there is no par2 file to repair them.",
-			j.rec.MissingArticles, j.rec.TotalArticles)
-	default:
-		return h
+	if failure != "" {
+		h.Status = store.StateFailed
+		h.FailedStage = store.StateDownloading
+		h.FailureReason = failure
 	}
-	h.Status = store.StateFailed
-	h.FailedStage = store.StateDownloading
 	return h
 }
 

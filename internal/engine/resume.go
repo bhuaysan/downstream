@@ -132,7 +132,8 @@ type loadedJob struct {
 	cleared []fileProgress
 }
 
-// loadQueue reads every job in the queue with its NZB and bitmaps.
+// loadQueue reads every job in the queue with its NZB and bitmaps. A job
+// that cannot be loaded is saved as failed (doc.go "End of a download").
 func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob, error) {
 	recs, err := e.deps.Store.Queue(ctx)
 	if err != nil {
@@ -142,14 +143,27 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 	for _, rec := range recs {
 		l, err := e.loadJob(ctx, rec, incomplete)
 		if err != nil {
-			for _, x := range out {
-				x.job.cancel()
-			}
-			return nil, fmt.Errorf("load job %s: %w", rec.ID, err)
+			e.failUnloadable(ctx, rec, incomplete, err)
+			continue
 		}
 		out = append(out, l)
 	}
 	return out, nil
+}
+
+// failUnloadable saves a job that cannot be loaded as failed and
+// publishes it. When that fails too, the job stays in the store and the
+// next start tries again.
+func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete string, cause error) {
+	e.log.ErrorContext(ctx, "job cannot be loaded, failing it", "job", rec.ID, "err", cause)
+	reason := fmt.Sprintf("Downstream could not load this job after a restart: %v.", cause)
+	h := historyEntry(rec, incomplete, time.Now(), reason)
+	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
+		e.log.ErrorContext(ctx, "fail unloadable job", "job", rec.ID, "err", err)
+		return
+	}
+	e.events.publish(EventJobRemoved, JobRemoved{ID: rec.ID})
+	e.events.publish(EventHistoryAdded, h)
 }
 
 // loadJob reads one job. A file whose done bits are set but which is
