@@ -53,6 +53,9 @@ type job struct {
 	failure string
 	// finishPending: FinishJob failed; the flusher retries it.
 	finishPending bool
+	// doneReported: the scheduler reported JobDone before every file was
+	// recorded as complete; the last account finishes the job.
+	doneReported bool
 }
 
 // progressMark is the progress a job.updated event showed.

@@ -22,14 +22,14 @@ type delivery struct {
 // the file and of the job when the result finished them. d is set for a
 // delivered segment.
 func (e *Engine) settle(ctx context.Context, t task, r result, d *delivery) {
-	j, f := e.account(t, r, d)
+	j, f, finish := e.account(t, r, d)
 	if j == nil {
 		return
 	}
 	if r.FileDone {
 		e.fileDone(ctx, j, f)
 	}
-	if r.JobDone {
+	if r.JobDone || finish {
 		e.finishDownload(ctx, j)
 	}
 }
@@ -42,15 +42,17 @@ func (e *Engine) settleMissed(ctx context.Context, m []missed) {
 }
 
 // account updates the counters of a result. It returns nil when the job
-// left the queue.
-func (e *Engine) account(t task, r result, d *delivery) (*job, *jobFile) {
+// left the queue, and finish when the scheduler already reported JobDone
+// and this result recorded the last complete file (doc.go "End of a
+// download": JobDone is authoritative).
+func (e *Engine) account(t task, r result, d *delivery) (j *job, f *jobFile, finish bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	j, ok := e.jobs[t.Job]
 	if !ok {
-		return nil, nil
+		return nil, nil, false
 	}
-	f := j.files[t.File]
+	f = j.files[t.File]
 	if d != nil {
 		f.doneBytes += f.segments[t.Seg].Bytes
 		j.rec.DoneBytes += f.segments[t.Seg].Bytes
@@ -72,7 +74,10 @@ func (e *Engine) account(t task, r result, d *delivery) (*job, *jobFile) {
 		// that carried the last bit was taken before it was set.
 		e.sched.markDirty([]fileProgress{{Job: t.Job, File: t.File}})
 	}
-	return j, f
+	if j.doneReported && j.downloaded() {
+		j.doneReported, finish = false, true
+	}
+	return j, f, finish
 }
 
 // fileDone saves a checkpoint for a finished file and closes it (doc.go
@@ -111,8 +116,14 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.jobs[j.rec.ID] != j || j.failure != "" || !j.downloaded() {
-		return // deleted or failing meanwhile, or volumes were released
+	if e.jobs[j.rec.ID] != j || !j.scheduled() {
+		return // deleted, failing or already finishing meanwhile
+	}
+	if !j.downloaded() {
+		// A worker has not recorded its complete file yet, or volumes
+		// were released; account finishes the job once it is.
+		j.doneReported = true
+		return
 	}
 	if e.releaseAllRecovery(ctx, j) {
 		return
