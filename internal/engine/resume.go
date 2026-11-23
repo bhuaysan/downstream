@@ -117,6 +117,7 @@ func (e *Engine) flusher(ctx context.Context) {
 			if err := e.checkpoint(ctx); err != nil && ctx.Err() == nil {
 				e.log.ErrorContext(ctx, "checkpoint", "err", err)
 			}
+			e.retryFinishes(ctx)
 		}
 	}
 }

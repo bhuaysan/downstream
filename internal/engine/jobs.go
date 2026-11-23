@@ -48,6 +48,11 @@ type job struct {
 	meter    *meter
 	// reported is what the last job.updated carried.
 	reported progressMark
+	// failure is set once the job is failing (see failJob): it gets no
+	// more leases.
+	failure string
+	// finishPending: FinishJob failed; the flusher retries it.
+	finishPending bool
 }
 
 // progressMark is the progress a job.updated event showed.
@@ -94,24 +99,36 @@ func jobName(requested string, doc *nzb.NZB) string {
 	return doc.Files[0].Name
 }
 
-// maxDirName is the longest directory name most file systems allow.
-const maxDirName = 255
+// Name limits, as in nzb.SanitizeFileName: most file systems allow 255
+// bytes per name, and an extension of up to 32 bytes is kept when a name
+// is shortened.
+const (
+	maxNameBytes = 255
+	maxExtBytes  = 32
+)
 
-// jobDirName returns the job directory name: the sanitized name, cut at
-// a UTF-8 boundary so the result fits maxDirName, and the first 8
-// characters of the job id.
+// jobDirName returns the job directory name: the sanitized name, cut so
+// the result fits maxNameBytes, and the first 8 characters of the job id.
 func jobDirName(name, id string) string {
 	base, suffix := nzb.SanitizeFileName(name), "."+id[:8]
-	n := min(len(base), maxDirName-len(suffix))
-	for n < len(base) && n > 0 && !utf8.RuneStart(base[n]) {
+	return cutUTF8(base, maxNameBytes-len(suffix)) + suffix
+}
+
+// cutUTF8 returns s shortened to at most n bytes at a UTF-8 boundary.
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
-	return base[:n] + suffix
+	return s[:n]
 }
 
 // newJobFiles returns the files to store for a parsed NZB. par2 recovery
 // volumes are held back when the job has a par2 index. Duplicate file
-// names get a counter, so two files never share a path.
+// names get a counter, so two files never share a path, also on a file
+// system that ignores case.
 func newJobFiles(doc *nzb.NZB) []store.NewJobFile {
 	hasIndex := slices.ContainsFunc(doc.Files, func(f nzb.File) bool { return f.Kind == nzb.KindPar2Index })
 	used := map[string]bool{}
@@ -128,16 +145,27 @@ func newJobFiles(doc *nzb.NZB) []store.NewJobFile {
 	return out
 }
 
-// uniqueName returns name, or name with a counter before its extension
-// when it is taken, and marks the result as used.
+// uniqueName returns name, or name with a counter when it is taken
+// regardless of case, and marks the result as used.
 func uniqueName(used map[string]bool, name string) string {
 	candidate := name
-	ext := filepath.Ext(name)
-	for n := 2; used[candidate]; n++ {
-		candidate = fmt.Sprintf("%s.%d%s", strings.TrimSuffix(name, ext), n, ext)
+	for n := 2; used[strings.ToLower(candidate)]; n++ {
+		candidate = withCounter(name, n)
 	}
-	used[candidate] = true
+	used[strings.ToLower(candidate)] = true
 	return candidate
+}
+
+// withCounter puts ".n" before the extension of name (an extension of up
+// to maxExtBytes; otherwise at the end) and shortens the rest so the
+// result stays within maxNameBytes.
+func withCounter(name string, n int) string {
+	stem, ext := name, ""
+	if i := strings.LastIndexByte(name, '.'); i > 0 && len(name)-i <= maxExtBytes {
+		stem, ext = name[:i], name[i:]
+	}
+	suffix := fmt.Sprintf(".%d%s", n, ext)
+	return cutUTF8(stem, maxNameBytes-len(suffix)) + suffix
 }
 
 // buildJob builds the in-memory job and its scheduler view from the stored
@@ -207,6 +235,17 @@ func (j *job) downloaded() bool {
 		}
 	}
 	return true
+}
+
+// damaged reports whether a delivered segment of the job was damaged.
+// The caller holds Engine.mu.
+func (j *job) damaged() bool {
+	for _, f := range j.files {
+		if f.damaged > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // leftBytes returns the NZB bytes still to download, held-back files
@@ -305,7 +344,7 @@ func (e *Engine) acquire(ctx context.Context, t task) (*lease, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	j, ok := e.jobs[t.Job]
-	if !ok {
+	if !ok || j.failure != "" {
 		return nil, errJobGone
 	}
 	if t.FirstOfJob {
@@ -396,154 +435,4 @@ func (e *Engine) openJobDir(dir string) (*os.Root, error) {
 		return nil, fmt.Errorf("open job directory %s: %w", dir, err)
 	}
 	return root, nil
-}
-
-// delivery is a segment a server delivered and the worker wrote.
-type delivery struct {
-	server  string
-	bytes   int
-	damaged bool
-}
-
-// settle records a result of the scheduler: the counters, then the end of
-// the file and of the job when the result finished them. d is set for a
-// delivered segment.
-func (e *Engine) settle(ctx context.Context, t task, r result, d *delivery) {
-	j, f := e.account(t, r, d)
-	if j == nil {
-		return
-	}
-	if r.FileDone {
-		e.fileDone(ctx, j, f)
-	}
-	if r.JobDone {
-		e.finishDownload(ctx, j)
-	}
-}
-
-// settleMissed records the segments a server change marked missing.
-func (e *Engine) settleMissed(ctx context.Context, m []missed) {
-	for _, x := range m {
-		e.settle(ctx, x.Task, x.Result, nil)
-	}
-}
-
-// account updates the counters of a result. It returns nil when the job
-// left the queue.
-func (e *Engine) account(t task, r result, d *delivery) (*job, *jobFile) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	j, ok := e.jobs[t.Job]
-	if !ok {
-		return nil, nil
-	}
-	f := j.files[t.File]
-	if d != nil {
-		f.doneBytes += f.segments[t.Seg].Bytes
-		j.rec.DoneBytes += f.segments[t.Seg].Bytes
-		if d.damaged {
-			f.damaged++
-		}
-		u := j.usageOf(d.server)
-		u.Articles++
-		u.Bytes += int64(d.bytes)
-		j.received += int64(d.bytes)
-		e.received += int64(d.bytes)
-	}
-	if r.Missing {
-		j.rec.MissingArticles++
-	}
-	if r.FileDone {
-		f.complete = true
-		// The next checkpoint saves the flag even when the snapshot
-		// that carried the last bit was taken before it was set.
-		e.sched.markDirty([]fileProgress{{Job: t.Job, File: t.File}})
-	}
-	return j, f
-}
-
-// fileDone saves a checkpoint for a finished file and closes it (doc.go
-// "Resume"; ROADMAP M2: fsync and close).
-func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile) {
-	ctx, cancel := detached(ctx)
-	defer cancel()
-	if err := e.checkpoint(ctx); err != nil {
-		e.log.WarnContext(ctx, "checkpoint", "err", err)
-	}
-	e.mu.Lock()
-	w := f.writer
-	e.mu.Unlock()
-	if w == nil {
-		return // every segment was missing: nothing on disk
-	}
-	if match, checked := w.checkCRC(); checked && !match {
-		e.log.WarnContext(ctx, "file crc32 does not match, par2 must repair it", "job", j.rec.ID, "file", f.name)
-	}
-	if err := w.close(); err != nil {
-		e.log.ErrorContext(ctx, "close file", "job", j.rec.ID, "file", f.name, "err", err)
-	}
-}
-
-// finishDownload ends a job whose download is finished (doc.go "End of a
-// download"): completed when no segment is missing or a par2 index can
-// repair, failed otherwise. It saves a checkpoint and the end of the job
-// before it publishes job.removed and history.added.
-func (e *Engine) finishDownload(ctx context.Context, j *job) {
-	ctx, cancel := detached(ctx)
-	defer cancel()
-	if err := e.checkpoint(ctx); err != nil {
-		e.log.WarnContext(ctx, "checkpoint", "err", err)
-	}
-
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.jobs[j.rec.ID] != j || !j.downloaded() {
-		return // deleted meanwhile, or recovery volumes were released
-	}
-	h := e.historyOf(j, time.Now())
-	if err := e.deps.Store.StartStage(ctx, j.rec.ID, h.Status, h.FinishedAt); err != nil {
-		e.log.ErrorContext(ctx, "save job stage", "job", j.rec.ID, "err", err)
-	}
-	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
-		// The job stays in the queue with every bit saved; the next
-		// start finishes it.
-		e.log.ErrorContext(ctx, "finish job", "job", j.rec.ID, "err", err)
-		return
-	}
-	e.unlink(j)
-	e.closeFiles(j)
-	e.events.publish(EventJobRemoved, JobRemoved{ID: j.rec.ID})
-	e.events.publish(EventHistoryAdded, h)
-	e.publishStatus()
-	e.log.InfoContext(ctx, "download finished", "job", j.rec.ID, "name", j.rec.Name, "status", h.Status,
-		"missing", j.rec.MissingArticles, "articles", j.rec.TotalArticles)
-}
-
-// historyOf returns the history entry of a job whose download finished at
-// now. The caller holds e.mu.
-func (e *Engine) historyOf(j *job, now time.Time) store.HistoryEntry {
-	start := j.rec.StartedAt
-	if start.IsZero() {
-		start = j.rec.AddedAt
-	}
-	h := store.HistoryEntry{
-		JobID:      j.rec.ID,
-		Name:       j.rec.Name,
-		Category:   j.rec.Category,
-		Status:     store.StateCompleted,
-		SizeBytes:  j.rec.SizeBytes,
-		FinishedAt: now,
-		Duration:   now.Sub(start),
-	}
-	// The files stay in the job directory until M3 moves them.
-	if path, err := jobPath(e.paths.Incomplete, j.rec.Dir); err == nil {
-		h.OutputPath = path
-	}
-	if j.rec.MissingArticles > 0 && !j.hasIndex {
-		h.Status = store.StateFailed
-		h.FailedStage = store.StateDownloading
-		h.FailureReason = fmt.Sprintf("%d of %d articles are missing on every server, and there is no par2 file to repair them.",
-			j.rec.MissingArticles, j.rec.TotalArticles)
-	}
-	return h
 }

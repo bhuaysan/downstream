@@ -18,6 +18,10 @@ import (
 // its range ends beyond FileSize. The worker treats it as a miss.
 var errBadPart = errors.New("engine: part does not fit the file")
 
+// errCreate marks the errors of creating, opening or pre-allocating a
+// file; the OS error is wrapped next to it.
+var errCreate = errors.New("engine: cannot create the file")
+
 // errWriterClosed is returned by write after close.
 var errWriterClosed = errors.New("engine: file writer closed")
 
@@ -82,8 +86,9 @@ func newFileWriter(root *os.Root, name string, segments int, maxSize, knownSize 
 // size. It writes p.Data clamped to p.End-p.Begin at offset p.Begin, so a
 // damaged part never overwrites its neighbour, and remembers the part's
 // CRC and length for checkCRC. It returns errBadPart for a part that does
-// not fit, and the wrapped OS error otherwise (ENOSPC must stay matchable
-// with errors.Is(err, syscall.ENOSPC)).
+// not fit, errCreate next to the OS error when the file cannot be created
+// or opened, and the wrapped OS error otherwise (ENOSPC must stay
+// matchable with errors.Is(err, syscall.ENOSPC)).
 func (w *fileWriter) write(p yenc.Part, seg int) error {
 	f, err := w.open(p)
 	if err != nil {
@@ -124,11 +129,11 @@ func (w *fileWriter) open(p yenc.Part) (*os.File, error) {
 	}
 	f, err := w.root.OpenFile(w.name, os.O_WRONLY|os.O_CREATE, 0o640)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", w.name, err)
+		return nil, fmt.Errorf("%w %s: %w", errCreate, w.name, err)
 	}
 	if err := preallocate(f, p.FileSize); err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf("pre-allocate %s: %w", w.name, err)
+		return nil, fmt.Errorf("%w %s: pre-allocate: %w", errCreate, w.name, err)
 	}
 	w.f, w.fileSize = f, p.FileSize
 	return f, nil
