@@ -1,0 +1,389 @@
+// Wire types shared by the real and the mock API client. These mirror
+// docs/api.md; change both together. Sizes are bytes, speeds bytes per
+// second, durations seconds, timestamps RFC 3339 strings.
+
+export type JobState =
+  | 'queued'
+  | 'downloading'
+  | 'verifying'
+  | 'repairing'
+  | 'extracting'
+  | 'cleaning'
+  | 'completed'
+  | 'failed'
+  | 'paused'
+
+/** Where a job came from. */
+export type JobSource = 'search' | 'upload' | 'url' | 'watch'
+
+export interface Job {
+  id: string
+  name: string
+  category: string
+  state: JobState
+  /** Position in the queue, 0 = next. */
+  position: number
+  sizeBytes: number
+  doneBytes: number
+  /** Bytes per second; 0 when not downloading. */
+  speed: number
+  /** Seconds left for this job, null when unknown. */
+  etaSeconds: number | null
+  /** Progress of the current post-processing stage, 0 to 1, null when downloading. */
+  stageProgress: number | null
+  /** Articles that no server had. */
+  missingArticles: number
+  totalArticles: number
+  source: JobSource
+  addedAt: string
+}
+
+export interface QueueSnapshot {
+  jobs: Job[]
+  paused: boolean
+}
+
+export interface JobFile {
+  name: string
+  sizeBytes: number
+  doneBytes: number
+  /** par2 recovery volumes are held back until a repair needs them. */
+  kind: 'data' | 'par2' | 'par2-recovery'
+  heldBack: boolean
+}
+
+export interface ServerUsage {
+  serverId: string
+  serverName: string
+  articles: number
+  bytes: number
+}
+
+export interface StageLogEntry {
+  at: string
+  stage: JobState
+  level: 'info' | 'warn' | 'error'
+  message: string
+}
+
+export interface StageTiming {
+  stage: JobState
+  startedAt: string
+  durationSeconds: number | null
+}
+
+export interface JobDetail {
+  job: Job
+  files: JobFile[]
+  servers: ServerUsage[]
+  stages: StageTiming[]
+  log: StageLogEntry[]
+  /** Set once the job has finished. */
+  outputPath: string | null
+  /** Plain-language reason, set when the job failed. */
+  failureReason: string | null
+  /** Raw tool output for a failed stage, shown collapsed. */
+  failureOutput: string | null
+}
+
+export interface HistoryItem {
+  id: string
+  name: string
+  category: string
+  status: 'completed' | 'failed'
+  sizeBytes: number
+  finishedAt: string
+  durationSeconds: number
+  outputPath: string | null
+  failureReason: string | null
+  failedStage: JobState | null
+}
+
+export interface HistoryQuery {
+  status?: 'completed' | 'failed'
+  category?: string
+  text?: string
+  cursor?: string
+  limit?: number
+}
+
+export interface HistoryPage {
+  items: HistoryItem[]
+  nextCursor: string | null
+  failedCount: number
+}
+
+// --- Search ---------------------------------------------------------------
+
+export type IndexerSearchState = 'searching' | 'done' | 'failed' | 'timeout'
+
+export interface IndexerSearchStatus {
+  indexerId: string
+  indexerName: string
+  state: IndexerSearchState
+  resultCount: number
+  /** Plain-language error for failed or timed-out indexers. */
+  error: string | null
+  durationMs: number | null
+}
+
+export interface ReleaseSource {
+  indexerId: string
+  indexerName: string
+  grabs: number | null
+  publishedAt: string
+  detailsUrl: string | null
+  category: string
+}
+
+/** Attributes parsed from the release name. */
+export interface ReleaseInfo {
+  resolution: string | null
+  source: string | null
+  codec: string | null
+  hdr: string | null
+  audio: string | null
+  group: string | null
+  season: number | null
+  episode: number | null
+  year: number | null
+}
+
+export interface SearchResult {
+  /** Stable id for grabbing; covers all deduplicated sources. */
+  id: string
+  title: string
+  sizeBytes: number
+  publishedAt: string
+  sources: ReleaseSource[]
+  info: ReleaseInfo
+  /** Category Downstream would grab into by default. */
+  suggestedCategory: string
+  alreadyDownloaded: boolean
+  inQueue: boolean
+}
+
+export interface FacetValue {
+  value: string
+  count: number
+  /** Query operator text that selecting this value adds, e.g. "res:1080p". */
+  operator: string
+}
+
+export interface Facet {
+  key:
+    | 'category'
+    | 'resolution'
+    | 'source'
+    | 'codec'
+    | 'hdr'
+    | 'audio'
+    | 'group'
+    | 'indexer'
+    | 'size'
+    | 'age'
+  label: string
+  values: FacetValue[]
+}
+
+export interface QueryProblem {
+  /** Character offsets in the query text. */
+  start: number
+  end: number
+  message: string
+}
+
+export type SearchSort = 'relevance' | 'age' | 'size' | 'grabs'
+
+export interface SearchSnapshot {
+  id: string
+  query: string
+  sort: SearchSort
+  /** True while at least one indexer is still searching. */
+  running: boolean
+  indexers: IndexerSearchStatus[]
+  results: SearchResult[]
+  facets: Facet[]
+  problems: QueryProblem[]
+}
+
+export interface GrabRequest {
+  resultId: string
+  category?: string
+  paused?: boolean
+}
+
+export interface RecentSearch {
+  query: string
+  at: string
+}
+
+export interface SavedSearch {
+  id: string
+  name: string
+  query: string
+}
+
+// --- Manual add -------------------------------------------------------------
+
+export interface AddNzbRequest {
+  /** Either files or a URL. */
+  files?: File[]
+  url?: string
+  category?: string
+  paused?: boolean
+}
+
+export interface AddNzbResult {
+  /** One entry per file (or one for the URL). */
+  items: { name: string; jobId: string | null; error: string | null }[]
+}
+
+// --- Settings ---------------------------------------------------------------
+
+export interface Server {
+  id: string
+  name: string
+  host: string
+  port: number
+  tls: boolean
+  username: string
+  /** Never returned by the API; write-only. */
+  hasPassword: boolean
+  connections: number
+  priority: number
+  enabled: boolean
+  status: 'ok' | 'login-failed' | 'unreachable' | 'untested' | 'disabled'
+  lastTestedAt: string | null
+}
+
+export interface ServerInput {
+  name: string
+  host: string
+  port: number
+  tls: boolean
+  username: string
+  /** Omit to keep the stored password. */
+  password?: string
+  connections: number
+  priority: number
+  enabled: boolean
+}
+
+export interface ServerTestResult {
+  ok: boolean
+  /** Connections that could be opened. */
+  connections: number | null
+  error: 'unreachable' | 'tls' | 'login-rejected' | 'too-many-connections' | null
+  message: string
+}
+
+export interface Indexer {
+  id: string
+  name: string
+  url: string
+  /** Never returned; write-only. */
+  hasApiKey: boolean
+  enabled: boolean
+  status: 'ok' | 'key-rejected' | 'unreachable' | 'untested' | 'disabled'
+  lastSearchAt: string | null
+}
+
+export interface IndexerInput {
+  name: string
+  url: string
+  /** Omit to keep the stored key. */
+  apiKey?: string
+  enabled: boolean
+}
+
+export interface IndexerCaps {
+  searchTypes: ('search' | 'tv-search' | 'movie-search')[]
+  categories: { id: number; name: string; subcategories: { id: number; name: string }[] }[]
+}
+
+export interface IndexerTestResult {
+  ok: boolean
+  error: 'unreachable' | 'key-rejected' | 'not-newznab' | null
+  message: string
+  caps: IndexerCaps | null
+}
+
+export interface Category {
+  id: string
+  name: string
+  /** Folder under the completed path. */
+  folder: string
+  /** Newznab category ids that map to this category. */
+  indexerCategories: number[]
+  postProcess: boolean
+  /** The Default category always exists and cannot be deleted. */
+  isDefault: boolean
+}
+
+export type CategoryInput = Omit<Category, 'id' | 'isDefault'>
+
+export interface PathInfo {
+  path: string
+  freeBytes: number | null
+  writable: boolean
+}
+
+export interface Paths {
+  incomplete: PathInfo
+  completed: PathInfo
+  watch: PathInfo | null
+}
+
+export interface PathsInput {
+  incomplete: string
+  completed: string
+  watch: string | null
+}
+
+export interface DownloadSettings {
+  /** Bytes per second; null = no limit. */
+  speedLimit: number | null
+  /** Delete par2 files and archives after a successful unpack. */
+  cleanupAfterSuccess: boolean
+}
+
+// --- Status and events -------------------------------------------------------
+
+export type WarningKind =
+  'no-server' | 'server-login-failed' | 'server-unreachable' | 'disk-low' | 'disk-full'
+
+export interface StatusWarning {
+  kind: WarningKind
+  /** Plain-language text for the status bar. */
+  message: string
+  /** Server id for server warnings. */
+  subjectId: string | null
+}
+
+export interface Status {
+  speed: number
+  paused: boolean
+  speedLimit: number | null
+  jobsActive: number
+  queueLeftBytes: number
+  etaSeconds: number | null
+  /** Current stage of the job at the top of the queue, null when idle. */
+  currentStage: JobState | null
+  downloadPath: string
+  freeBytes: number | null
+  warnings: StatusWarning[]
+  /** Speed samples for the last 60 seconds, oldest first, one per second. */
+  speedHistory: number[]
+}
+
+/** Events on GET /api/events (SSE). The `type` is the SSE event name. */
+export type ServerEvent =
+  | { type: 'status'; data: Status }
+  | { type: 'job.updated'; data: Job }
+  | { type: 'job.removed'; data: { id: string } }
+  | { type: 'queue.paused'; data: { paused: boolean } }
+  | { type: 'history.added'; data: HistoryItem }
+  | { type: 'search.snapshot'; data: SearchSnapshot }
+
+export type ConnectionState = 'connected' | 'reconnecting' | 'offline'

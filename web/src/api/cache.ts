@@ -1,0 +1,66 @@
+import type { QueryClient } from '@tanstack/react-query'
+
+import { queryKeys } from './queryKeys'
+import type { Job, JobDetail, QueueSnapshot, ServerEvent, Status } from './types'
+
+function byPosition(a: Job, b: Job): number {
+  return a.position - b.position
+}
+
+export function upsertJob(qc: QueryClient, job: Job): void {
+  qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
+    if (!queue) {
+      return queue
+    }
+    const jobs = queue.jobs.some((j) => j.id === job.id)
+      ? queue.jobs.map((j) => (j.id === job.id ? job : j))
+      : [...queue.jobs, job]
+    return { ...queue, jobs: jobs.sort(byPosition) }
+  })
+  qc.setQueryData<JobDetail>(queryKeys.job(job.id), (detail) =>
+    detail ? { ...detail, job } : detail,
+  )
+}
+
+/** Positions are renumbered so they stay 0..n-1 after a removal. */
+export function removeJob(qc: QueryClient, id: string): void {
+  qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
+    if (!queue) {
+      return queue
+    }
+    const jobs = queue.jobs
+      .filter((j) => j.id !== id)
+      .sort(byPosition)
+      .map((j, position) => (j.position === position ? j : { ...j, position }))
+    return { ...queue, jobs }
+  })
+}
+
+export function setPaused(qc: QueryClient, paused: boolean): void {
+  qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => (queue ? { ...queue, paused } : queue))
+  qc.setQueryData<Status>(queryKeys.status, (status) => (status ? { ...status, paused } : status))
+}
+
+/** Writes one server event into the cache. */
+export function applyEvent(qc: QueryClient, event: ServerEvent): void {
+  switch (event.type) {
+    case 'status':
+      qc.setQueryData(queryKeys.status, event.data)
+      break
+    case 'job.updated':
+      upsertJob(qc, event.data)
+      break
+    case 'job.removed':
+      removeJob(qc, event.data.id)
+      break
+    case 'queue.paused':
+      setPaused(qc, event.data.paused)
+      break
+    case 'history.added':
+      void qc.invalidateQueries({ queryKey: queryKeys.historyAll })
+      break
+    case 'search.snapshot':
+      qc.setQueryData(queryKeys.search(event.data.id), event.data)
+      break
+  }
+}

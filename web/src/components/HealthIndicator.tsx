@@ -1,17 +1,13 @@
-import { useHealth } from '../api/health'
+import { useConnection } from '../api/useConnection'
+
+const states = {
+  connected: { label: 'Connected', dot: 'bg-accent' },
+  reconnecting: { label: 'Reconnecting…', dot: 'bg-subtle' },
+  offline: { label: 'Daemon unreachable', dot: 'bg-danger' },
+} as const
 
 export function HealthIndicator() {
-  const { data, isPending, isError } = useHealth()
-
-  let label = 'Connecting…'
-  let dot = 'bg-subtle'
-  if (isError) {
-    label = 'Daemon unreachable'
-    dot = 'bg-danger'
-  } else if (!isPending && data.status === 'ok') {
-    label = 'Connected'
-    dot = 'bg-accent'
-  }
+  const { label, dot } = states[useConnection()]
 
   return (
     <span className="flex items-center gap-2 text-xs text-muted">

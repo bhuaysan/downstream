@@ -1,5 +1,6 @@
 import { Link, Outlet } from '@tanstack/react-router'
 
+import { useServerEvents } from '../api/useServerEvents'
 import { HealthIndicator } from './HealthIndicator'
 
 const nav = [
@@ -10,6 +11,8 @@ const nav = [
 ] as const
 
 export function AppShell() {
+  useServerEvents()
+
   return (
     <div className="flex min-h-screen bg-bg text-fg">
       <aside className="flex w-52 shrink-0 flex-col border-r border-line px-3 py-4">
@@ -22,8 +25,7 @@ export function AppShell() {
               activeOptions={{ exact: true }}
               className="rounded-md px-3 py-2 text-sm text-muted hover:bg-raised hover:text-fg"
               activeProps={{
-                className:
-                  'bg-raised font-medium text-fg',
+                className: 'bg-raised font-medium text-fg',
               }}
             >
               {item.label}

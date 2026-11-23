@@ -1,0 +1,21 @@
+import type { HistoryQuery } from './types'
+
+/** Query keys are shared by hooks, SSE cache updates and invalidation. */
+export const queryKeys = {
+  health: ['health'] as const,
+  connection: ['connection'] as const,
+  status: ['status'] as const,
+  queue: ['queue'] as const,
+  job: (id: string) => ['job', id] as const,
+  /** Prefix for every history query, whatever its filters. */
+  historyAll: ['history'] as const,
+  history: (query: Omit<HistoryQuery, 'cursor'>) => ['history', query] as const,
+  search: (id: string) => ['search', id] as const,
+  recentSearches: ['searches', 'recent'] as const,
+  savedSearches: ['searches', 'saved'] as const,
+  servers: ['servers'] as const,
+  indexers: ['indexers'] as const,
+  categories: ['categories'] as const,
+  paths: ['paths'] as const,
+  downloadSettings: ['downloadSettings'] as const,
+}
