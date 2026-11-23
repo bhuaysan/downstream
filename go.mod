@@ -16,3 +16,5 @@ require (
 	golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb // indirect
 	golang.org/x/tools v0.53.0 // indirect
 )
+
+ignore ./web/node_modules
