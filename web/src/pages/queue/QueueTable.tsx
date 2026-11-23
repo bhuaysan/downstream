@@ -51,20 +51,26 @@ export function QueueTable(props: Props) {
     if (e.key === 'j' || e.key === 'ArrowDown') {
       e.preventDefault()
       if (e.shiftKey && arrow) {
-        handlers.onMove(current, 'down')
+        if (!disabled) {
+          handlers.onMove(current, 'down')
+        }
       } else {
         step(1)
       }
     } else if (e.key === 'k' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (e.shiftKey && arrow) {
-        handlers.onMove(current, 'up')
+        if (!disabled) {
+          handlers.onMove(current, 'up')
+        }
       } else {
         step(-1)
       }
     } else if (e.key === ' ') {
       e.preventDefault()
-      handlers.onTogglePause(current)
+      if (!disabled) {
+        handlers.onTogglePause(current)
+      }
     } else if (e.key === 'Enter' || e.key === 'o' || e.key === 'ArrowRight') {
       e.preventDefault()
       handlers.onOpen(current)

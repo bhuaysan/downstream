@@ -43,18 +43,22 @@ export function OutputSection({ detail }: { detail: JobDetail }) {
   const total = detail.stages.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0)
   const download = detail.stages.find((s) => s.stage === 'downloading')?.durationSeconds ?? 0
   const copy = (path: string) => {
-    navigator.clipboard.writeText(path).then(
-      () => {
-        toast.show({ tone: 'success', title: 'Path copied' })
-      },
-      () => {
-        toast.show({
-          tone: 'error',
-          title: 'Could not copy the path',
-          detail: 'Select it and copy it by hand.',
-        })
-      },
-    )
+    const failed = () => {
+      toast.show({
+        tone: 'error',
+        title: 'Could not copy the path',
+        detail: 'Select it and copy it by hand.',
+      })
+    }
+    // The clipboard API only exists on HTTPS or localhost; a daemon reached
+    // over plain HTTP on the home network has none.
+    if (!window.isSecureContext) {
+      failed()
+      return
+    }
+    navigator.clipboard.writeText(path).then(() => {
+      toast.show({ tone: 'success', title: 'Path copied' })
+    }, failed)
   }
   return (
     <Section title="Output">

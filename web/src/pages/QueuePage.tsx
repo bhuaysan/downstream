@@ -1,7 +1,6 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useRef, useState, type JSX } from 'react'
 
-import { useSetQueuePaused } from '../api/mutations'
 import { useCategories, useQueue, useStatus } from '../api/queries'
 import type { Job } from '../api/types'
 import { useConnection } from '../api/useConnection'
@@ -9,6 +8,7 @@ import { useAddNzbDialog } from '../components/addNzbContext'
 import { DeleteJobsDialog } from '../components/DeleteJobsDialog'
 import { JobDetailDrawer } from '../components/JobDetailDrawer'
 import { useJobActions } from '../components/useJobActions'
+import { useQueuePause } from '../components/useQueuePause'
 import { BulkBar, QueueHeader } from './queue/QueueHeader'
 import { SpeedPanel } from './queue/SpeedPanel'
 import { QueueTable } from './queue/QueueTable'
@@ -35,7 +35,7 @@ export function QueuePage(): JSX.Element {
   const queue = useQueue()
   const status = useStatus()
   const categories = useCategories()
-  const setQueuePaused = useSetQueuePaused()
+  const pause = useQueuePause()
   const actions = useJobActions()
   const addNzb = useAddNzbDialog()
   const offline = useConnection() === 'offline'
@@ -54,7 +54,7 @@ export function QueuePage(): JSX.Element {
   const warnings = status.data?.warnings ?? []
   const diskFull = warnings.some((w) => w.kind === 'disk-full')
   const resume = () => {
-    setQueuePaused.mutate(false)
+    pause.setPaused(false)
   }
 
   const handlers: RowHandlers = {
@@ -88,7 +88,7 @@ export function QueuePage(): JSX.Element {
         paused={paused}
         disabled={offline || !status.data}
         onTogglePaused={() => {
-          setQueuePaused.mutate(!paused)
+          pause.setPaused(!paused)
         }}
         onAdd={() => {
           addNzb.open()

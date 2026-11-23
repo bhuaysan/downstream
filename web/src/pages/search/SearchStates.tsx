@@ -176,11 +176,13 @@ export function FailedIndexers({
   indexers,
   answered,
   onRetry,
+  disabled,
 }: {
   indexers: IndexerSearchStatus[]
   /** Indexers that did answer, whose results are shown below. */
   answered: number
   onRetry: (id: string) => void
+  disabled: boolean
 }) {
   return (
     <div
@@ -193,10 +195,11 @@ export function FailedIndexers({
           <span>{ix.error ?? `${ix.indexerName} did not answer.`}</span>
           <button
             type="button"
+            disabled={disabled}
             onClick={() => {
               onRetry(ix.indexerId)
             }}
-            className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
+            className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg disabled:opacity-45"
           >
             Try {ix.indexerName} again
           </button>

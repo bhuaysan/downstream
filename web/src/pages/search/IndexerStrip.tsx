@@ -6,10 +6,11 @@ interface Props {
   shown: number
   total: number
   onRetry: (indexerId: string) => void
+  disabled: boolean
 }
 
 // One line under the prompt: each indexer's state, then the result count.
-export function IndexerStrip({ indexers, shown, total, onRetry }: Props) {
+export function IndexerStrip({ indexers, shown, total, onRetry, disabled }: Props) {
   return (
     <div
       className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted"
@@ -34,10 +35,11 @@ export function IndexerStrip({ indexers, shown, total, onRetry }: Props) {
               </span>
               <button
                 type="button"
+                disabled={disabled}
                 onClick={() => {
                   onRetry(ix.indexerId)
                 }}
-                className="text-xs text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
+                className="text-xs text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg disabled:opacity-45"
               >
                 retry
               </button>

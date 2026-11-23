@@ -1,12 +1,12 @@
 import { Link } from '@tanstack/react-router'
 
-import { useSetQueuePaused } from '../api/mutations'
 import { useStatus } from '../api/queries'
 import type { JobState } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import { cn } from '../lib/cn'
 import { formatBytes, formatDuration, formatSpeed } from '../lib/format'
 import { SpeedSparkline } from './SpeedSparkline'
+import { useQueuePause } from './useQueuePause'
 import { Icon } from './ui/Icon'
 import { Kbd } from './ui/Kbd'
 
@@ -23,7 +23,7 @@ const stageLabel: Partial<Record<JobState, string>> = {
 export function StatusLine() {
   const { data: status } = useStatus()
   const connection = useConnection()
-  const pause = useSetQueuePaused()
+  const pause = useQueuePause()
 
   const warning = status?.warnings[0]
   const stage = status?.currentStage ? stageLabel[status.currentStage] : undefined
@@ -51,14 +51,22 @@ export function StatusLine() {
             {status.etaSeconds !== null && ` · ${formatDuration(status.etaSeconds)}`}
           </span>
           {status.speedLimit !== null && (
-            <span className="hidden md:inline">limit {formatSpeed(status.speedLimit)}</span>
+            <Link
+              to="/settings/$section"
+              params={{ section: 'downloads' }}
+              title="Change the speed limit"
+              className="hidden underline decoration-line-strong underline-offset-2 hover:text-fg md:inline"
+            >
+              limit {formatSpeed(status.speedLimit)}
+            </Link>
           )}
           <button
             type="button"
+            disabled={pause.disabled}
             onClick={() => {
-              pause.mutate(!status.paused)
+              pause.setPaused(!status.paused)
             }}
-            className="inline-flex items-center gap-1.5 rounded-sm px-1 hover:text-fg"
+            className="inline-flex items-center gap-1.5 rounded-sm px-1 hover:text-fg disabled:opacity-45 disabled:hover:text-muted"
           >
             <Icon name={status.paused ? 'play' : 'pause'} size={12} />
             {status.paused ? 'resume' : 'pause'}

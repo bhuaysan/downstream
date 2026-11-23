@@ -1,7 +1,6 @@
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type JSX } from 'react'
 
-import { useSetQueuePaused } from '../api/mutations'
 import { useServers, useStatus } from '../api/queries'
 import { useConnection } from '../api/useConnection'
 import { useServerEvents } from '../api/useServerEvents'
@@ -15,6 +14,7 @@ import { StatusLine } from './StatusLine'
 import { ThemeToggle } from './ThemeToggle'
 import { Icon, type IconName } from './ui/Icon'
 import { Kbd } from './ui/Kbd'
+import { useQueuePause } from './useQueuePause'
 
 const nav: {
   to: '/' | '/queue' | '/history' | '/settings'
@@ -32,7 +32,7 @@ export function AppShell(): JSX.Element {
   useServerEvents()
   const navigate = useNavigate()
   const { data: status } = useStatus()
-  const pause = useSetQueuePaused()
+  const pause = useQueuePause()
   const connection = useConnection()
   const [helpOpen, setHelpOpen] = useState(false)
 
@@ -66,7 +66,7 @@ export function AppShell(): JSX.Element {
           'g ,': () => void navigate({ to: '/settings' }),
           p: () => {
             if (status) {
-              pause.mutate(!status.paused)
+              pause.setPaused(!status.paused)
             }
           },
           '?': () => {

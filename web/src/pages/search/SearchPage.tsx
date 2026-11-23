@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import { useGrab, useRetryIndexer, useStartSearch } from '../../api/mutations'
 import { useCategories, useIndexers, useSearch } from '../../api/queries'
 import type { IndexerSearchStatus, SearchResult, SearchSort } from '../../api/types'
+import { useConnection } from '../../api/useConnection'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Select } from '../../components/ui/Field'
@@ -133,10 +134,19 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
     )
   }
 
+  const offline = useConnection() === 'offline'
   const retry = (indexerId: string) => {
-    if (snapshot) {
-      retryIndexer.mutate({ searchId: snapshot.id, indexerId })
+    if (!snapshot || offline) {
+      return
     }
+    retryIndexer.mutate(
+      { searchId: snapshot.id, indexerId },
+      {
+        onError: (err) => {
+          toast.show({ tone: 'error', title: 'Could not retry the indexer', detail: err.message })
+        },
+      },
+    )
   }
 
   const enabledIndexers = (indexers.data ?? []).filter((i) => i.enabled)
@@ -196,6 +206,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
               shown={shown.length}
               total={snapshot?.results.length ?? 0}
               onRetry={retry}
+              disabled={offline}
             />
           )}
           {!snapshot || (snapshot.running && shown.length === 0) ? (
@@ -226,6 +237,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
                     indexers={failed}
                     answered={snapshot.indexers.filter((ix) => ix.state === 'done').length}
                     onRetry={retry}
+                    disabled={offline}
                   />
                 )}
                 <div className="flex items-center justify-between gap-3">
