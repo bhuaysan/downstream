@@ -90,7 +90,8 @@ type jobFile struct {
 	doneBytes int64 // NZB bytes of the done segments
 	doneSegs  int   // done segments
 	// unsynced: closing the file failed, so its data may not be on disk;
-	// it stays out of checkpoints until the queue is resumed.
+	// it stays out of checkpoints, and the next recheck downloads it
+	// again (resetLost).
 	unsynced bool
 	// writer is created on the first write.
 	writer *fileWriter
@@ -330,25 +331,40 @@ func (e *Engine) renumber() {
 func (e *Engine) closeFiles(j *job) error {
 	var errs []error
 	for _, f := range j.files {
-		if f.writer == nil {
-			continue
-		}
-		if size := f.writer.size(); size > 0 {
-			f.knownSize = size
-		}
-		if err := f.writer.close(); err != nil {
-			f.unsynced = true
-			errs = append(errs, err)
-		}
-		f.writer = nil
+		errs = append(errs, closeFile(f))
 	}
-	if j.root != nil {
-		if err := j.root.Close(); err != nil {
-			errs = append(errs, fmt.Errorf("close job directory: %w", err))
-		}
-		j.root = nil
-	}
+	errs = append(errs, closeRoot(j))
 	return errors.Join(errs...)
+}
+
+// closeFile closes the writer of one file of closeFiles and marks the
+// file unsynced when that fails. The caller holds e.mu.
+func closeFile(f *jobFile) error {
+	if f.writer == nil {
+		return nil
+	}
+	if size := f.writer.size(); size > 0 {
+		f.knownSize = size
+	}
+	err := f.writer.close()
+	if err != nil {
+		f.unsynced = true
+	}
+	f.writer = nil
+	return err
+}
+
+// closeRoot closes the job directory of closeFiles. The caller holds e.mu.
+func closeRoot(j *job) error {
+	if j.root == nil {
+		return nil
+	}
+	err := j.root.Close()
+	j.root = nil
+	if err != nil {
+		return fmt.Errorf("close job directory: %w", err)
+	}
+	return nil
 }
 
 // logClose logs the errors of closing the files of a job that leaves the

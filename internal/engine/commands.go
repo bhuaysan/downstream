@@ -318,13 +318,16 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 // forget closes the files of a job that DeleteJob holds, deletes it from
 // the store, removes it from the queue and publishes job.removed. When the
 // store delete fails, the job goes back to work at its position; a file
-// that could not be closed then pauses the queue, since its data may not
-// be on disk.
+// that could not be closed then pauses the queue and is downloaded again
+// by a recheck, since its data may not be on disk.
 func (e *Engine) forget(ctx context.Context, j *job) error {
 	e.mu.Lock()
 	closeErr := e.closeFiles(j)
 	if err := e.deps.Store.DeleteJob(ctx, j.rec.ID); err != nil {
 		finish := e.unhold(ctx, j)
+		if closeErr != nil {
+			e.markRecheck(j)
+		}
 		e.mu.Unlock()
 		if closeErr != nil {
 			e.diskProblem(ctx, closeErr)
@@ -565,14 +568,7 @@ func (e *Engine) setJobPaused(ctx context.Context, id string, paused bool) error
 // disk warning. The caller holds e.mu.
 func (e *Engine) setPausedLocked(paused bool) {
 	if !paused {
-		// The user resumed after a disk warning: files whose close
-		// failed may be saved again.
 		e.diskWarning = nil
-		for _, j := range e.queue {
-			for _, f := range j.files {
-				f.unsynced = false
-			}
-		}
 	}
 	if e.paused != paused {
 		e.paused = paused

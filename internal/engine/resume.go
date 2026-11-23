@@ -64,7 +64,8 @@ func (e *Engine) save(ctx context.Context, p store.Progress, writers []*fileWrit
 // deltas and returns the writers to fsync first. It first flags the jobs
 // whose open files vanished (flagUnlinked). Held jobs other than include
 // (their data may be gone; a recheck saves them) and unsynced files (their
-// data may not be on disk) stay out; their files are marked dirty again.
+// data may not be on disk; a recheck resets them) stay out; their files
+// are marked dirty again.
 // The caller holds e.mu.
 func (e *Engine) collect(snap []fileProgress, include *job) (store.Progress, []*fileWriter) {
 	e.flagUnlinked(snap)

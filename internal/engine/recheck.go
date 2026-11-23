@@ -151,20 +151,30 @@ func (e *Engine) resetAndSave(ctx context.Context, j *job) (finish bool) {
 
 // resetLost closes the files of a quiesced job, so the next write opens
 // them again (and creates the directory), and clears the done bits and
-// counters of every file that lost its data (lost). It returns the
-// errors of closing. The caller holds e.ckMu and e.mu.
+// counters of every file whose data cannot be trusted: it lost its data
+// (lost), its open file was replaced on disk, or closing it failed now or
+// earlier (unsynced). It returns the errors of closing. The caller holds
+// e.ckMu and e.mu.
 func (e *Engine) resetLost(j *job) error {
-	closeErr := e.closeFiles(j)
+	var errs []error
 	for i, f := range j.files {
-		if !e.lost(j, f) {
+		// Judged before the close: lost and linked look at the open file.
+		reset := f.unsynced || e.lost(j, f) || (f.writer != nil && !e.linked(j, f))
+		if err := closeFile(f); err != nil {
+			errs = append(errs, err)
+			reset = true
+		}
+		f.unsynced = false // a reset file has no saved bit that needs its data
+		if !reset || f.doneSegs == 0 {
 			continue
 		}
 		e.sched.resetFile(j.rec.ID, i)
 		j.rec.DoneBytes -= f.doneBytes
 		f.doneBytes, f.doneSegs, f.damaged, f.knownSize, f.complete = 0, 0, 0, 0, false
-		e.log.Warn("file removed during the download, downloading it again", "job", j.rec.ID, "file", f.name)
+		e.log.Warn("file lost or not saved on disk, downloading it again", "job", j.rec.ID, "file", f.name)
 	}
-	return closeErr
+	errs = append(errs, closeRoot(j))
+	return errors.Join(errs...)
 }
 
 // lostOnDisk reports whether a file of the job lost its data (lost):

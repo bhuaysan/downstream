@@ -124,14 +124,16 @@
 // that is gone or has the wrong size when the job is about to finish. Each
 // of them flags and holds the job at once; the flusher then waits for its
 // leases and, with the checkpoint mutex held, closes its files, clears the
-// done bits and the size of every file with done segments that is gone or
-// has the wrong size, and saves that before it resumes the job, so those
+// done bits and the size of every file with done segments that is gone,
+// has the wrong size or was replaced, and saves that before it resumes
+// the job, so those
 // segments are downloaded again and a crash cannot bring the old bits
 // back. If saving fails, the job stays held and the next flusher run tries
 // again. A recheck that clears nothing for a job that was about to finish
 // finishes it. A file that cannot be closed may not have its data on disk:
-// the queue pauses, and the file stays out of checkpoints until the user
-// resumes. The same holds for a completed file whose close fails.
+// the queue pauses, the file stays out of checkpoints, and a recheck
+// clears its done bits like those of a lost file, so it is downloaded
+// again. The same holds for a completed file whose close fails.
 //
 // The scheduler's JobDone is authoritative: when it arrives while another
 // worker has not yet recorded its file as complete, the job is finished as

@@ -137,8 +137,10 @@ func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile, w *fileWriter
 		e.log.WarnContext(ctx, "file crc32 does not match, par2 must repair it", "job", j.rec.ID, "file", f.name)
 	}
 	if err := w.close(); err != nil {
+		// Its data may not be on disk: a recheck downloads it again.
 		e.mu.Lock()
 		f.unsynced = true
+		e.markRecheck(j)
 		e.mu.Unlock()
 		e.diskProblem(ctx, err)
 	}
