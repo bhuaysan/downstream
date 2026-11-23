@@ -1,7 +1,7 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { queryKeys } from './queryKeys'
-import type { HistoryQuery } from './types'
+import type { HistoryQuery, SearchSnapshot } from './types'
 import { useApi } from './useApi'
 
 // SSE-fed data (status, queue, search snapshots) uses staleTime Infinity:
@@ -48,9 +48,15 @@ export function useHistory(query: Omit<HistoryQuery, 'cursor'> = {}) {
 /** Search snapshot; pass null while there is no active search. */
 export function useSearch(id: string | null) {
   const api = useApi()
+  const qc = useQueryClient()
   return useQuery({
     queryKey: queryKeys.search(id ?? ''),
-    queryFn: ({ signal }) => api.search(id ?? '', signal),
+    queryFn: async ({ signal }) => {
+      const fetched = await api.search(id ?? '', signal)
+      // An event may have stored a newer snapshot while this GET was in flight.
+      const cached = qc.getQueryData<SearchSnapshot>(queryKeys.search(fetched.id))
+      return cached && cached.revision > fetched.revision ? cached : fetched
+    },
     enabled: id !== null,
     staleTime: Infinity,
   })

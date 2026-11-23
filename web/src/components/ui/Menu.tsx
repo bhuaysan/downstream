@@ -23,14 +23,19 @@ interface Props {
 
 // A small dropdown menu: arrow keys move, Enter picks, Esc or a click
 // outside closes. Focus moves to the first item when it opens and back to
-// the trigger when it closes from the keyboard or a pick.
+// where it was (the trigger or the list that opened it) when it closes from
+// the keyboard or a pick.
 export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
   const ref = useRef<HTMLDivElement>(null)
+  // Where focus was when the menu opened: the trigger, or a list that opened
+  // it from the keyboard (Shift+Enter in search results).
+  const returnTo = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     if (!open) {
       return
     }
+    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
     const onPointer = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) {
@@ -45,7 +50,10 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
 
   const close = () => {
     onOpenChange(false)
-    ref.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus()
+    const target = returnTo.current?.isConnected
+      ? returnTo.current
+      : ref.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')
+    target?.focus()
   }
 
   const move = (delta: number) => {

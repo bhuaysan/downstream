@@ -25,7 +25,7 @@ export function useNewFailures(): number {
   const [seen, setSeen] = useState(readSeen)
 
   // Looking at History marks every failure as seen.
-  if (onHistory && failed !== seen) {
+  if (onHistory && data && failed !== seen) {
     setSeen(failed)
   }
   useEffect(() => {

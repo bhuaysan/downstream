@@ -69,6 +69,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
   - [ ] Drag to reorder the queue and the server list on desktop (keyboard and menu reorder already work)
   - [ ] Change the category of several selected jobs at once
   - [ ] Virtualised queue list for 500+ jobs (see M5, large queues)
+  - [ ] Screen readers: make the keyboard lists real grids (`role="grid"`, rows and cells) so the highlighted row is announced reliably; today they use `aria-activedescendant` on a group
   - [ ] Save a search from the UI (`POST`/`DELETE /api/search/saved` were removed from the contract until then)
 
 **API contract**

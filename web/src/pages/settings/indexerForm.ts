@@ -43,7 +43,18 @@ function decodeKey(raw: string): string {
   }
 }
 
-export function validateIndexer(d: IndexerDraft, hasKey: boolean) {
+/**
+ * A key typed into the URL is moved to the key field before validating or
+ * saving, so it is never stored as part of the address. Enter submits the
+ * form without a blur, so this cannot rely on the field's own split.
+ */
+function withKeyFromUrl(d: IndexerDraft): IndexerDraft {
+  const parts = splitApiKey(d.url)
+  return parts ? { ...d, url: parts.url, apiKey: d.apiKey.trim() || parts.apiKey } : d
+}
+
+export function validateIndexer(draft: IndexerDraft, hasKey: boolean) {
+  const d = withKeyFromUrl(draft)
   const errors: Partial<Record<IndexerField, string>> = {}
   if (d.name.trim() === '') {
     errors.name = 'Give the indexer a name.'
@@ -60,7 +71,8 @@ export function validateIndexer(d: IndexerDraft, hasKey: boolean) {
   return errors
 }
 
-export function indexerInput(d: IndexerDraft): IndexerInput {
+export function indexerInput(draft: IndexerDraft): IndexerInput {
+  const d = withKeyFromUrl(draft)
   return {
     name: d.name.trim(),
     url: d.url.trim(),

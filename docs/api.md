@@ -73,7 +73,7 @@ A history item's `id` is also its job id: `GET /api/jobs/{id}` returns the `JobD
 How a search runs:
 1. `POST /api/search` starts the fan-out and returns at once with every indexer in state `searching` (or with results already cached). The UI posts again each time the Search page opens with a query (also after navigating back), so the daemon should answer repeats from its result cache instead of asking every indexer again.
 2. Each time an indexer answers, fails or times out, the daemon sends a `search.snapshot` event with the full snapshot. `running` turns false when every indexer is done. Every snapshot carries a `revision` that grows with each change; the POST response and the events can arrive in either order, and the UI keeps the higher revision.
-3. `GET /api/search/{id}` returns the latest snapshot (for reloads and reconnects). An expired or unknown id is 404 with "This search has expired. Run it again."; the UI then runs the query again.
+3. `GET /api/search/{id}` returns the latest snapshot (for reloads and reconnects). An expired or unknown id is 404 with "This search has expired. Run it again."; the UI keeps the last snapshot it has, and pressing Enter in the query runs it again.
 
 - `indexers[]`: one `IndexerSearchStatus` per enabled indexer: `searching`, `done` (with `resultCount`), `failed` or `timeout` (with a plain `error`). A failing indexer never fails the search.
 - `results[]`: deduplicated releases. Each has every `sources[]` entry (indexer, grabs, published date, details URL; the UI only links `http`/`https` URLs), the parsed `info` (resolution, source, codec, HDR, audio, group, season, episode, year), the `suggestedCategory`, and the `alreadyDownloaded` / `inQueue` flags.

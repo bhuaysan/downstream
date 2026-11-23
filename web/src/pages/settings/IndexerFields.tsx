@@ -34,6 +34,9 @@ export function IndexerFields({
       setMoved(true)
       onChange({ ...draft, url: parts.url, apiKey: parts.apiKey })
     } else {
+      if (text.trim() === '') {
+        setMoved(false)
+      }
       onChange({ ...draft, url: text })
     }
   }
