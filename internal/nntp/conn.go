@@ -140,10 +140,10 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	return dialConn(ctx, cfg, nil)
 }
 
-// dialConn is Dial with a hook. onFree, if not nil, is called from the
-// reader goroutine, without any Conn lock held, after the Conn freed a
-// pipeline slot whose caller had given up. The Pool uses it to wake
-// callers waiting for a slot.
+// dialConn is Dial with a hook. onFree, if not nil, is called without any
+// Conn lock held after the Conn freed a pipeline slot whose caller had
+// given up, and after the Conn failed or was closed. The Pool uses it to
+// wake callers waiting for a slot.
 func dialConn(ctx context.Context, cfg Config, onFree func()) (*Conn, error) {
 	if strings.ContainsAny(cfg.Username, "\r\n\x00") || strings.ContainsAny(cfg.Password, "\r\n\x00") {
 		// Neither value is part of the error.
@@ -517,6 +517,12 @@ func (c *Conn) fail(cause error) {
 	c.pending = nil
 	c.mu.Unlock()
 	_ = c.nc.Close()
+
+	// Callers that gave up are gone, so nobody else tells the pool that
+	// this connection and its slots no longer exist.
+	if c.onFree != nil {
+		c.onFree()
+	}
 }
 
 // head returns the oldest request in flight, or nil.

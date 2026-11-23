@@ -267,7 +267,7 @@ func (p *Pool) acquire(ctx context.Context) (*poolConn, error) {
 		// Below the limit the pool may dial once the backoff has passed. At
 		// the limit it may probe with one more connection, in case the
 		// server allows more again; while the limit is lowered by a 400
-		// that happens at most every probeInterval.
+		// that happens no sooner than nextProbe.
 		canDial := false
 		switch {
 		case open < p.limit:
