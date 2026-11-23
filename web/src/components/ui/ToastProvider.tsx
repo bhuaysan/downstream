@@ -33,7 +33,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed right-4 bottom-12 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2">
+      {/* Always mounted so screen readers announce toasts as they are added.
+          On phones it sits above the status line and the tab bar. */}
+      <div
+        role="region"
+        aria-label="Notifications"
+        aria-live="polite"
+        className="pointer-events-none fixed right-4 bottom-24 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 md:bottom-12"
+      >
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={dismiss} />
         ))}
@@ -59,7 +66,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
   const icon = tone === 'error' ? 'alert' : tone === 'success' ? 'check' : 'info'
   return (
     <div
-      role={tone === 'error' ? 'alert' : 'status'}
+      role={tone === 'error' ? 'alert' : undefined}
       className="pointer-events-auto flex items-start gap-3 rounded-lg border border-line-strong bg-surface p-3 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.35)]"
     >
       <Icon
