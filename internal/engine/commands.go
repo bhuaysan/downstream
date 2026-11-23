@@ -287,26 +287,34 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 	// No new worker can take the job now; wait for the ones that fetch
 	// or write for it (their fetches are cancelled).
 	j.writers.Wait()
-	e.mu.Lock()
-	e.closeFiles(j)
-	e.mu.Unlock()
-	if deleteFiles {
-		if dirErr != nil {
-			return fmt.Errorf("delete job %s: %w", id, dirErr)
-		}
-		if err := os.RemoveAll(dir); err != nil {
-			return fmt.Errorf("delete files of job %s: %w", id, err)
-		}
+	if err := e.forget(ctx, j); err != nil {
+		return err
 	}
+	if !deleteFiles {
+		return nil
+	}
+	if dirErr == nil {
+		dirErr = os.RemoveAll(dir)
+	}
+	if dirErr != nil {
+		e.log.ErrorContext(ctx, "delete files of a deleted job", "job", id, "err", dirErr)
+		return fmt.Errorf("delete files of job %s: %w", id, dirErr)
+	}
+	return nil
+}
 
+// forget closes the files of an unlinked job, deletes it from the store
+// and publishes job.removed.
+func (e *Engine) forget(ctx context.Context, j *job) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if err := e.deps.Store.DeleteJob(ctx, id); err != nil {
-		return jobErr(id, err)
+	e.closeFiles(j)
+	if err := e.deps.Store.DeleteJob(ctx, j.rec.ID); err != nil {
+		return jobErr(j.rec.ID, err)
 	}
-	e.events.publish(EventJobRemoved, JobRemoved{ID: id})
+	e.events.publish(EventJobRemoved, JobRemoved{ID: j.rec.ID})
 	e.publishStatus()
-	e.log.InfoContext(ctx, "job deleted", "job", id, "files_deleted", deleteFiles)
+	e.log.InfoContext(ctx, "job deleted", "job", j.rec.ID)
 	return nil
 }
 
