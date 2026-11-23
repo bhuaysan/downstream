@@ -2,7 +2,6 @@ package nzb
 
 import (
 	"errors"
-	"io"
 	"time"
 )
 
@@ -21,10 +20,6 @@ var (
 	ErrNoFiles = errors.New("nzb: no files with segments")
 )
 
-// errNotImplemented is returned by the API stubs until the package is
-// implemented.
-var errNotImplemented = errors.New("nzb: not implemented")
-
 // NZB is a parsed NZB document.
 type NZB struct {
 	// Meta holds every <meta type="..."> value from <head>, keyed by the
@@ -40,10 +35,17 @@ type NZB struct {
 }
 
 // Title returns the first "title" meta value, or "".
-func (n *NZB) Title() string { return "" }
+func (n *NZB) Title() string { return n.first("title") }
 
 // Password returns the first "password" meta value, or "".
-func (n *NZB) Password() string { return "" }
+func (n *NZB) Password() string { return n.first("password") }
+
+func (n *NZB) first(key string) string {
+	if v := n.Meta[key]; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
 
 // File is one posted file, made of one or more segments.
 type File struct {
@@ -65,7 +67,13 @@ type File struct {
 
 // Bytes returns the sum of the segment sizes. Segment sizes describe the
 // encoded articles, so use this for progress estimates only.
-func (f File) Bytes() int64 { return 0 }
+func (f File) Bytes() int64 {
+	var sum int64
+	for _, s := range f.Segments {
+		sum += s.Bytes
+	}
+	return sum
+}
 
 // Segment is one article of a file.
 type Segment struct {
@@ -75,12 +83,4 @@ type Segment struct {
 	Bytes int64
 	// MessageID is trimmed and has no angle brackets.
 	MessageID string
-}
-
-// Parse reads an NZB document from r. Gzip-compressed input is detected by
-// its magic bytes and decompressed transparently. Documents with and without
-// the newzbin namespace are accepted. The DTD and external entities are never
-// resolved.
-func Parse(r io.Reader) (*NZB, error) {
-	return nil, errNotImplemented
 }
