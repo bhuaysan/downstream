@@ -115,8 +115,9 @@
 // vanished: the directory is opened (and created) again and the segment
 // is retried.
 //
-// Data can vanish while the job runs: ENOENT on create, or a checkpoint
-// that finds an open file no longer at its path. Each of them only flags
+// Data can vanish while the job runs: ENOENT on create, a checkpoint that
+// finds an open file no longer at its path, or a file that is gone or has
+// the wrong size when the job is about to finish. Each of them only flags
 // the job; the flusher then holds it, waits for its leases, closes its
 // files with the checkpoint mutex held, clears the done bits of every file
 // that is gone or has the wrong size, and resumes it, so those segments
@@ -129,7 +130,8 @@
 // flusher tick; such a job gets no more segments and cannot be paused,
 // resumed or released, but stays in the scheduler until it finishes so its
 // unsaved bits still reach the next checkpoint. Only its first failure is
-// logged at error level.
+// logged at error level. A completed file that was closed and later
+// vanishes is found by the check before the job finishes.
 //
 // # Resume
 //

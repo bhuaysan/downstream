@@ -207,6 +207,13 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 // retry succeeds: it has no segments left to hand out, and its unsaved
 // bits still reach the next checkpoint. The caller holds e.mu.
 func (e *Engine) finishLocked(ctx context.Context, j *job) {
+	if j.failure == "" && e.lostOnDisk(j) {
+		// Downloaded data vanished: recheck the job and download it
+		// again before it can finish.
+		j.finishPending = false
+		e.markRecheck(j)
+		return
+	}
 	h := e.historyOf(j, time.Now())
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
 		if j.finishPending {

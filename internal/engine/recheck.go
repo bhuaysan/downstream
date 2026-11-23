@@ -12,10 +12,11 @@ import (
 
 // A job directory or file can be removed while the engine writes to it.
 // Writes to a file that is still open then go to an unlinked inode and
-// succeed. Two places notice it: a write that cannot create its file
-// (ENOENT) and a checkpoint that finds an open file no longer at its path.
-// Neither touches the files: they only flag the job (markRecheck), and the
-// flusher rechecks it quiesced (doc.go "End of a download").
+// succeed. Three places notice it: a write that cannot create its file
+// (ENOENT), a checkpoint that finds an open file no longer at its path,
+// and the check before a job finishes (lostOnDisk). None touches the
+// files: they only flag the job (markRecheck), and the flusher rechecks it
+// quiesced (doc.go "End of a download").
 
 // hold stops a job from working: no new leases, its scheduler entry
 // paused, its fetches cancelled. Holds nest (DeleteJob and a recheck can
@@ -137,6 +138,26 @@ func (e *Engine) resetLost(j *job) error {
 		e.log.Warn("file removed during the download, downloading it again", "job", j.rec.ID, "file", f.name)
 	}
 	return closeErr
+}
+
+// lostOnDisk reports whether a file of the job that is not held back and
+// has data is gone from disk or has the wrong size: checked before a job
+// finishes. The caller holds e.mu.
+func (e *Engine) lostOnDisk(j *job) bool {
+	dir, err := jobPath(e.paths.Incomplete, j.rec.Dir)
+	if err != nil {
+		return false
+	}
+	for _, f := range j.files {
+		size := f.knownSize
+		if f.writer != nil {
+			size = max(size, f.writer.size())
+		}
+		if !f.heldBack && size > 0 && fileGone(filepath.Join(dir, f.name), size) {
+			return true
+		}
+	}
+	return false
 }
 
 // flagUnlinked flags the jobs of a snapshot whose open files are no longer
