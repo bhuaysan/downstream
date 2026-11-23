@@ -116,7 +116,7 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.jobs[j.rec.ID] != j || !j.scheduled() {
+	if e.jobs[j.rec.ID] != j || j.ending() {
 		return // deleted, failing or already finishing meanwhile
 	}
 	if !j.downloaded() {
@@ -159,10 +159,10 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 
 // finishLocked saves the end of a job with store.FinishJob, removes it
 // from the queue and publishes job.removed and history.added. No worker
-// may write to the job's files. When FinishJob fails the job leaves the
-// scheduler, so nothing touches its files any more, and stays in the
-// queue with finishPending set until the flusher's retry succeeds. The
-// caller holds e.mu.
+// may write to the job's files. When FinishJob fails the job stays in the
+// queue and the scheduler with finishPending set until the flusher's
+// retry succeeds: it has no segments left to hand out, and its unsaved
+// bits still reach the next checkpoint. The caller holds e.mu.
 func (e *Engine) finishLocked(ctx context.Context, j *job) {
 	h := e.historyOf(j, time.Now())
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
@@ -171,7 +171,6 @@ func (e *Engine) finishLocked(ctx context.Context, j *job) {
 			return
 		}
 		j.finishPending = true
-		e.sched.removeJob(j.rec.ID)
 		e.log.ErrorContext(ctx, "finish job, retrying", "job", j.rec.ID, "err", err)
 		return
 	}

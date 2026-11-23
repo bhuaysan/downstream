@@ -235,10 +235,10 @@ func (e *Engine) MoveJob(ctx context.Context, id string, pos int) error {
 	pos = min(max(pos, 0), len(e.queue))
 	e.queue = slices.Insert(e.queue, pos, j)
 	e.renumber()
-	// Jobs that left the scheduler do not count for its position.
+	// Failing jobs left the scheduler and do not count for its position.
 	schedPos := 0
 	for _, x := range e.queue[:pos] {
-		if x.scheduled() {
+		if x.failure == "" {
 			schedPos++
 		}
 	}
@@ -448,7 +448,7 @@ func (e *Engine) ReleaseRecovery(ctx context.Context, jobID string, blocks int) 
 	if err != nil {
 		return 0, err
 	}
-	if !j.scheduled() {
+	if j.ending() {
 		return 0, fmt.Errorf("job %s is ending: %w", jobID, ErrInvalidState)
 	}
 	var held, counts []int
@@ -525,6 +525,9 @@ func (e *Engine) setJobPaused(ctx context.Context, id string, paused bool) error
 	j, err := e.queuedJob(ctx, id)
 	if err != nil {
 		return err
+	}
+	if j.ending() {
+		return fmt.Errorf("job %s is ending: %w", id, ErrInvalidState)
 	}
 	if (j.rec.State == store.StatePaused) == paused {
 		return nil

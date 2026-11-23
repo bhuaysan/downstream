@@ -240,10 +240,11 @@ func (j *job) downloaded() bool {
 	return true
 }
 
-// scheduled reports whether the job is in the scheduler: not failing and
-// not waiting for a FinishJob retry. The caller holds Engine.mu.
-func (j *job) scheduled() bool {
-	return j.failure == "" && !j.finishPending
+// ending reports whether the job is failing or waiting for a FinishJob
+// retry: it gets no more segments, and pause, resume and release do not
+// apply. The caller holds Engine.mu.
+func (j *job) ending() bool {
+	return j.failure != "" || j.finishPending
 }
 
 // damaged reports whether a delivered segment of the job was damaged.
