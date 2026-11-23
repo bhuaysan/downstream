@@ -98,23 +98,32 @@ func (e *Engine) recheckJobs(ctx context.Context) {
 }
 
 // recheck rechecks a flagged job. Once no lease is left, every result of
-// the job is booked. Then, with the checkpoint mutex held so no other
-// checkpoint interleaves, it closes the job's files, clears the done bits
-// of every file that lost its data, and saves the result before it
-// resumes the job, so a crash cannot bring the cleared bits back. When
-// saving fails the job stays held and flagged, and the next flusher run
-// tries again. A file that cannot be closed pauses the queue.
+// the job is booked; then resetAndSave clears and saves what the job lost
+// and resumes it. The job is finished afterwards, without the checkpoint
+// mutex, if its download ended meanwhile.
 func (e *Engine) recheck(ctx context.Context, j *job) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	j.writers.Wait()
+	if finish := e.resetAndSave(ctx, j); finish {
+		e.finishHeld(ctx, j)
+	}
+}
 
+// resetAndSave runs with the checkpoint mutex held, so no other
+// checkpoint interleaves: it closes the job's files, clears the done bits
+// of every file that lost its data, and saves the result before it
+// resumes the job, so a crash cannot bring the cleared bits back. When
+// saving fails the job stays held and flagged, and the next flusher run
+// tries again. A file that cannot be closed pauses the queue. It reports
+// whether the resumed job must be finished (see unhold).
+func (e *Engine) resetAndSave(ctx context.Context, j *job) (finish bool) {
 	e.ckMu.Lock()
 	defer e.ckMu.Unlock()
 	e.mu.Lock()
 	if e.jobs[j.rec.ID] != j || !j.rechecking {
 		e.mu.Unlock()
-		return // deleted meanwhile
+		return false // deleted meanwhile
 	}
 	closeErr := e.resetLost(j)
 	e.mu.Unlock()
@@ -123,16 +132,13 @@ func (e *Engine) recheck(ctx context.Context, j *job) {
 	}
 	if err := e.checkpointLocked(ctx, j); err != nil {
 		e.log.WarnContext(ctx, "save a rechecked job, retrying", "job", j.rec.ID, "err", err)
-		return
+		return false
 	}
 
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	j.rechecking = false
-	finish := e.unhold(ctx, j)
-	e.mu.Unlock()
-	if finish {
-		e.finishHeld(ctx, j)
-	}
+	return e.unhold(ctx, j)
 }
 
 // resetLost closes the files of a quiesced job, so the next write opens
