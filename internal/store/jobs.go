@@ -120,9 +120,12 @@ type JobFile struct {
 // at the end of the queue. SizeBytes and TotalArticles are the sums over
 // all files, held-back files included. It returns the stored job.
 func (s *Store) CreateJob(ctx context.Context, j NewJob) (Job, error) {
-	id, err := newID()
-	if err != nil {
-		return Job{}, fmt.Errorf("create job: %w", err)
+	id := j.ID
+	if id == "" {
+		var err error
+		if id, err = newID(); err != nil {
+			return Job{}, fmt.Errorf("create job: %w", err)
+		}
 	}
 	var zipped bytes.Buffer
 	zw := gzip.NewWriter(&zipped)
@@ -144,7 +147,7 @@ func (s *Store) CreateJob(ctx context.Context, j NewJob) (Job, error) {
 	}
 
 	var created Job
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var categoryID string
 		var err error
 		if j.Category == "" {
