@@ -42,10 +42,9 @@ const (
 	// all downloads and shows WarnDiskFull with the error. It does not
 	// count as a server error.
 	outcomeDiskFull
-	// outcomeFileFailed: the file cannot be created or opened for a
-	// reason other than a full or read-only disk (doc.go "End of a
-	// download"); the segment is requeued and the job fails with the
-	// reason.
+	// outcomeFileFailed: the file cannot be created because of its name
+	// (doc.go "End of a download"); the segment is requeued and the job
+	// fails with the reason.
 	outcomeFileFailed
 )
 
@@ -79,8 +78,8 @@ func isRequestError(err error) bool {
 }
 
 // classifyWrite maps an error of fileWriter.write: errBadPart is a miss, a
-// cancelled fetch is retried, a file that cannot be created fails its job
-// unless the disk is full or read-only, and every other write error is a
+// cancelled fetch is retried, a file that cannot be created because of its
+// name fails its job, and every other create, open or write error is a
 // disk problem (outcomeDiskFull), never a server error.
 func classifyWrite(ctx context.Context, err error) outcome {
 	switch {
@@ -88,17 +87,24 @@ func classifyWrite(ctx context.Context, err error) outcome {
 		return outcomeRetry
 	case errors.Is(err, errBadPart):
 		return outcomeMiss
-	case errors.Is(err, errCreate) && !diskUnusable(err):
+	case errors.Is(err, errCreate) && nameError(err):
 		return outcomeFileFailed
 	default:
 		return outcomeDiskFull
 	}
 }
 
-// diskUnusable reports a full disk, an exceeded quota or a read-only file
-// system: problems of the disk, not of one file.
-func diskUnusable(err error) bool {
-	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) || errors.Is(err, syscall.EROFS)
+// nameError reports an error caused by the file's name or type rather
+// than by the disk (doc.go "End of a download").
+func nameError(err error) bool {
+	for _, errno := range []syscall.Errno{
+		syscall.ENAMETOOLONG, syscall.EINVAL, syscall.EILSEQ, syscall.EISDIR, syscall.ENOTDIR, syscall.EFBIG,
+	} {
+		if errors.Is(err, errno) {
+			return true
+		}
+	}
+	return false
 }
 
 // maxTransient is the number of transient errors in a row, without a
