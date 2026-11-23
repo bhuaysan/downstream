@@ -126,9 +126,8 @@
 // leases and, with the checkpoint mutex held, closes its files, clears the
 // done bits and the size of every file with done segments that is gone,
 // has the wrong size or was replaced, and saves that before it resumes
-// the job, so those
-// segments are downloaded again and a crash cannot bring the old bits
-// back. If saving fails, the job stays held and the next flusher run tries
+// the job, so those segments are downloaded again and a crash cannot
+// bring the old bits back. If saving fails, the job stays held and the next flusher run tries
 // again. A recheck that clears nothing for a job that was about to finish
 // finishes it. A file that cannot be closed may not have its data on disk:
 // the queue pauses, the file stays out of checkpoints, and a recheck
