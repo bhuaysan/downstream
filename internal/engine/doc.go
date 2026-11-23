@@ -40,6 +40,15 @@
 // caller's context, never by the error chain: an nntp dial timeout matches
 // context.DeadlineExceeded while the caller's context is still live.
 //
+// # End of a download
+//
+// A job's download is finished when every file that is not held back is
+// complete (each segment done or missing) and nothing is in flight. Until
+// M3 adds post-processing, the job then ends as "completed" when no
+// segment is missing or the job has a par2 index file (par2 can repair),
+// and as "failed" otherwise. Damaged segments count as done. The files
+// stay in the job directory.
+//
 // # Resume
 //
 // Finished and missing segments are tracked as one bitmap each per file
