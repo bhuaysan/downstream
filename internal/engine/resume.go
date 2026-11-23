@@ -142,6 +142,12 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 	out := make([]loadedJob, 0, len(recs))
 	for _, rec := range recs {
 		l, err := e.loadJob(ctx, rec, incomplete)
+		if err != nil && ctx.Err() != nil {
+			for _, x := range out {
+				x.job.cancel()
+			}
+			return nil, ctx.Err()
+		}
 		if err != nil {
 			e.failUnloadable(ctx, rec, incomplete, err)
 			continue

@@ -147,13 +147,17 @@ func New(d Deps) *Engine {
 // On cancellation it stops handing out segments, cancels the fetches in
 // flight (their segments stay unfinished), waits for every goroutine,
 // saves a final checkpoint with a fresh 10 s timeout, closes all files and
-// pools, and returns nil. It returns an error only when startup fails or
-// the final checkpoint cannot be saved. Run must be called once.
+// pools, and returns nil, also when ctx ends during startup. It returns
+// an error only when startup fails or the final checkpoint cannot be
+// saved. Run must be called once.
 func (e *Engine) Run(ctx context.Context) error {
 	defer e.events.close()
 	rs, finished, err := e.start(ctx)
 	if err != nil {
 		e.closeJobs()
+		if ctx.Err() != nil {
+			return nil // cancelled while starting
+		}
 		return fmt.Errorf("start engine: %w", err)
 	}
 	for _, j := range finished {

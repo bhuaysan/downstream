@@ -173,7 +173,7 @@ func (e *Engine) PauseJob(ctx context.Context, id string) error {
 		return err
 	}
 	if err := e.checkpoint(ctx); err != nil {
-		return fmt.Errorf("pause job %s: %w", id, err)
+		e.log.WarnContext(ctx, "checkpoint after pausing a job", "job", id, "err", err)
 	}
 	return nil
 }
@@ -260,6 +260,9 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 	dir, dirErr := jobPath(e.paths.Incomplete, j.rec.Dir)
 	e.unlink(j)
 	e.mu.Unlock()
+	// The job is gone from memory: the rest must not stop half-way.
+	ctx, cancel := detached(ctx)
+	defer cancel()
 
 	// No new worker can take the job now; wait for the ones that fetch
 	// or write for it (their fetches are cancelled).
