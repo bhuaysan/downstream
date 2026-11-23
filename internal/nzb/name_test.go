@@ -22,8 +22,8 @@ func TestNameFromSubject(t *testing.T) {
 		{"first of two quoted strings", `foo "first.rar" bar "second.rar" yEnc`, "first.rar"},
 		{"no quotes, nothing to sanitize", "plain subject without quotes", "plain subject without quotes"},
 		{"empty subject", "", "unnamed"},
-		{"quoted traversal is sanitized", `x - "../../etc/passwd" yEnc (1/1)`, "etcpasswd"},
-		{"quoted backslash traversal is sanitized", `x - "..\..\.hidden\evil.rar" yEnc (1/1)`, "hiddenevil.rar"},
+		{"quoted traversal is sanitized", `x - "../../etc/passwd" yEnc (1/1)`, "etc_passwd"},
+		{"quoted backslash traversal is sanitized", `x - "..\..\.hidden\evil.rar" yEnc (1/1)`, "hidden_evil.rar"},
 		// nzb.go: "the text in the first pair of double quotes". An empty pair is
 		// still the first pair, so the name is empty before sanitizing.
 		{"empty quotes", `foo "" bar`, "unnamed"},
@@ -68,6 +68,13 @@ func TestNameFromSubject_Fallback(t *testing.T) {
 			t.Errorf("got %q, want the subject text kept", got)
 		}
 	})
+	// Separators are replaced by "_", so the "1/1" counter becomes "1_1".
+	t.Run("slash in counter is replaced", func(t *testing.T) {
+		got := nzb.NameFromSubject("Example.Release unquoted name.nfo yEnc (1/1)")
+		if !strings.Contains(got, "(1_1)") {
+			t.Errorf("got %q, want the counter slash replaced by an underscore", got)
+		}
+	})
 	t.Run("unterminated quote keeps the text", func(t *testing.T) {
 		got := nzb.NameFromSubject(`Example.Release "unterminated.rar yEnc`)
 		if !strings.Contains(got, "unterminated.rar") {
@@ -77,7 +84,15 @@ func TestNameFromSubject_Fallback(t *testing.T) {
 }
 
 // nzb.md "Deriving the file name": "strip path separators, .., control
-// characters and leading dots". Separators are removed, not replaced.
+// characters and leading dots". Decision: path separators ('/' and '\') are
+// replaced by '_', not removed. The rule tested here:
+//  1. split on '/' and '\';
+//  2. drop elements that are empty, "." or "..";
+//  3. join the remaining elements with '_';
+//  4. strip leading dots (only from the final result, so ".hidden" inside the
+//     name survives step 3 and loses its dot in step 4), remove control
+//     characters, trim whitespace;
+//  5. an empty result becomes "unnamed".
 func TestSanitizeFileName(t *testing.T) {
 	tests := []struct {
 		name string
@@ -89,12 +104,24 @@ func TestSanitizeFileName(t *testing.T) {
 		{"plus kept", "x.vol00+01.par2", "x.vol00+01.par2"},
 		{"non-ascii kept", "Ünïcødé 映画.mkv", "Ünïcødé 映画.mkv"},
 		{"inner dots kept", "a.b.c.d", "a.b.c.d"},
-		{"slash", "a/b", "ab"},
+		{"slash", "a/b", "a_b"},
+		{"backslash", `a\b`, "a_b"},
+		{"mixed separators", `a\b/c`, "a_b_c"},
+		{"consecutive slashes collapse", "a//b", "a_b"},
+		{"dot element dropped", "a/./b", "a_b"},
+		{"dotdot element dropped", "a/../b", "a_b"},
+		{"trailing slash dropped", "trailing/", "trailing"},
+		{"leading dot-slash dropped", "./x", "x"},
+		{"unc path", `\\server\share`, "server_share"},
 		{"dotdot", "..", "unnamed"},
-		{"dotdot traversal", "../../etc/passwd", "etcpasswd"},
+		{"dotdot slash", "../", "unnamed"},
+		{"dotdot traversal", "../../etc/passwd", "etc_passwd"},
 		{"backslash traversal", `..\x`, "x"},
+		{"backslash traversal with hidden element", `..\..\.hidden\evil.rar`, "hidden_evil.rar"},
 		{"leading dot", ".hidden", "hidden"},
 		{"many leading dots", "...hidden", "hidden"},
+		// Leading dots are stripped only from the final result.
+		{"dot-prefixed element not at the start keeps its dot", "dir/.hidden", "dir_.hidden"},
 		{"control characters", "\x00evil\x07.rar", "evil.rar"},
 		{"delete character", "a\x7fb", "ab"},
 		{"surrounding whitespace", "  spaced  ", "spaced"},
@@ -104,7 +131,8 @@ func TestSanitizeFileName(t *testing.T) {
 		{"only whitespace", " \t ", "unnamed"},
 		{"only separators", "///", "unnamed"},
 		{"only control characters", "\x00\x01\x02", "unnamed"},
-		{"absolute path", "/etc/passwd", "etcpasswd"},
+		{"absolute path", "/etc/passwd", "etc_passwd"},
+		{"only backslashes", `\\\`, "unnamed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

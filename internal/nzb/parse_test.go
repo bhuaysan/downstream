@@ -376,12 +376,12 @@ func TestParse_NoQuotesSubject(t *testing.T) {
 	if !strings.Contains(n.Files[0].Name, "unquoted name.nfo") {
 		t.Errorf("file 0 Name = %q, want the unquoted subject text kept", n.Files[0].Name)
 	}
-	// SanitizeFileName removes separators and dot elements, see name_test.go.
-	if n.Files[1].Name != "etcpasswd" {
-		t.Errorf("file 1 Name = %q, want %q", n.Files[1].Name, "etcpasswd")
+	// SanitizeFileName replaces separators with "_" and drops dot elements, see name_test.go.
+	if n.Files[1].Name != "etc_passwd" {
+		t.Errorf("file 1 Name = %q, want %q", n.Files[1].Name, "etc_passwd")
 	}
-	if n.Files[2].Name != "hiddenevil.rar" {
-		t.Errorf("file 2 Name = %q, want %q", n.Files[2].Name, "hiddenevil.rar")
+	if n.Files[2].Name != "hidden_evil.rar" {
+		t.Errorf("file 2 Name = %q, want %q", n.Files[2].Name, "hidden_evil.rar")
 	}
 	if n.Files[2].Kind != nzb.KindRar {
 		t.Errorf("file 2 Kind = %v, want KindRar", n.Files[2].Kind)
