@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<nzb>
+  <head>
+    <meta type="title">Example.Release.2024.1080p</meta>
+    <meta type="password">secret</meta>
+    <meta type="category">Movies</meta>
+  </head>
+  <file poster="poster1@example.com" date="1700000000"
+        subject="Example.Release [01/04] - &quot;example.release.part01.rar&quot; yEnc (1/3)">
+    <groups>
+      <group>alt.binaries.example</group>
+    </groups>
+    <segments>
+      <segment bytes="768000" number="1">part01seg1@news.example.invalid</segment>
+      <segment bytes="768000" number="2">part01seg2@news.example.invalid</segment>
+      <segment bytes="512000" number="3">part01seg3@news.example.invalid</segment>
+    </segments>
+  </file>
+  <file poster="poster1@example.com" date="1700000010"
+        subject="Example.Release [02/04] - &quot;example.release.part02.rar&quot; yEnc (1/2)">
+    <groups>
+      <group>alt.binaries.example</group>
+    </groups>
+    <segments>
+      <segment bytes="768000" number="1">part02seg1@news.example.invalid</segment>
+      <segment bytes="300000" number="2">part02seg2@news.example.invalid</segment>
+    </segments>
+  </file>
+  <file poster="poster1@example.com" date="1700000020"
+        subject="Example.Release [03/04] - &quot;example.release.vol00+01.par2&quot; yEnc (1/2)">
+    <groups>
+      <group>alt.binaries.example</group>
+    </groups>
+    <segments>
+      <segment bytes="768000" number="1">par2vol1seg1@news.example.invalid</segment>
+      <segment bytes="768000" number="2">par2vol1seg2@news.example.invalid</segment>
+    </segments>
+  </file>
+  <file poster="poster1@example.com" date="1700000030"
+        subject="Example.Release [04/04] - &quot;example.release.par2&quot; yEnc (1/2)">
+    <groups>
+      <group>alt.binaries.example</group>
+    </groups>
+    <segments>
+      <segment bytes="20000" number="1">par2idx1seg1@news.example.invalid</segment>
+      <segment bytes="12000" number="2">par2idx1seg2@news.example.invalid</segment>
+    </segments>
+  </file>
+</nzb>

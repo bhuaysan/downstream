@@ -27,7 +27,7 @@ sudo dnf install golangci-lint par2cmdline
 ```
 Guardrails that are already enforced, so you do not need to repeat them:
 - `.claude/settings.json`: a PostToolUse hook runs `goimports` (and prettier for `web/`, once installed) on every file Claude writes. It also holds the command allow/ask/deny lists.
-- `.githooks/pre-commit`: blocks secrets and local config/db files, then runs goimports check, `go vet`, golangci-lint (`.golangci.yml`) and `go test -short` when Go files are staged, and web typecheck/lint when `web/` files are staged.
+- `.githooks/pre-commit`: blocks secrets and local config/db files, then runs goimports check, `go vet`, golangci-lint (`.golangci.yml`) and, when Go files are staged, compiles every test and runs `go test -short` for the packages with staged production code (test-only commits do not run tests, so failing tests can be committed first), and web typecheck/lint when `web/` files are staged.
 - `.githooks/commit-msg`: enforces Conventional Commits.
 
 Never bypass them with `--no-verify`. If a hook is wrong, fix the hook.

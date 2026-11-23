@@ -27,7 +27,8 @@ S: 281 Authentication accepted
 - `481` credentials rejected. Do **not** retry in a loop; mark the server as failed and surface the error.
 - `482` authentication commands issued out of sequence
 - `502` command unavailable (for example, already authenticated)
-- `480` authentication required. This can come back for *any* command if we forgot to authenticate.
+- `480` authentication required. This can come back for *any* command if we forgot to authenticate. A server MUST NOT send 480 in reply to AUTHINFO itself (RFC 4643 §2.2, §2.3.1).
+- Meanings confirmed against RFC 4643 (https://www.rfc-editor.org/rfc/rfc4643): 281 accepted (§2.3.2), 381 password required, legacy code, only after AUTHINFO USER (§2.3.1), 481 rejected (§2.3.2), 482 out of sequence (§2.3.1; also SASL protocol errors, §2.4.2), 502 command unavailable when already authenticated (§2.3.1), 480 (§2.2).
 - Send AUTHINFO only over TLS unless the user explicitly allows plain text.
 
 ## Commands we use
@@ -61,7 +62,7 @@ Message-ids are sent **with angle brackets**: `BODY <part1of10.abc@example>`. NZ
 - Do not assume line length. yEnc lines are usually 128 or 256 characters, but this is not guaranteed.
 
 ## Pipelining (RFC 3977 §3.5)
-- A client may send several commands without waiting for each response. Responses come back in the same order.
+- A client may send several commands without waiting for each response. Responses come back in the same order. (RFC 3977 §3.5: servers MUST allow pipelining and MUST process commands in the order sent; the client must not send before the greeting is complete; avoid send/receive deadlocks by keeping data in flight within about 4k octets or reading concurrently.)
 - We pipeline `BODY` commands on one connection, with a configurable depth (start with ~4–8 in flight).
 - If the connection drops, every command still in flight must be re-queued, not lost.
 

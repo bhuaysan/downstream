@@ -1,6 +1,6 @@
 # NZB
 
-Primary source: NZB 1.1 DTD and documentation, originally from newzbin. A copy is maintained by the SABnzbd project: https://sabnzbd.org/wiki/extra/nzb-spec **(verify link)**
+Primary source: NZB 1.1 DTD and documentation, originally from newzbin. A copy is maintained by the SABnzbd project: https://sabnzbd.org/wiki/extra/nzb-spec (verified 2026-11-23: page exists and documents NZB 1.1; it shows the DOCTYPE only and does not host a standalone DTD file)
 
 An NZB is an XML file that lists the files of a post and the message-ids of every article (segment) that makes up each file.
 
@@ -28,6 +28,7 @@ An NZB is an XML file that lists the files of a post and the message-ids of ever
 ```
 
 ## Elements and attributes
+Verified against https://sabnzbd.org/wiki/extra/nzb-spec: namespace URI, `poster`/`date`/`subject`, `segment` `bytes`/`number` and `meta type` all match. Spec detail: `poster` is a copy of the From header; `date` is the time the server saw the article and may be unreliable; `subject` has the segment counter replaced by `(1/yy)`; `number` comes from the subject's `(yy/zz)` counter; the spec defines meta types `title`, `tag`, `category`, `password`, and private types should be prefixed `X-` (`name` below is not in the spec, only seen in the wild).
 - `<nzb>` uses the namespace `http://www.newzbin.com/DTD/2003/nzb`. Parse with the namespace, but also accept files without it.
 - `<head>` is optional. `<meta type="...">` keys seen in the wild: `title`, `password`, `category`, `tag`, `name`. Keep unknown types in a map.
 - `<file>`:
@@ -45,7 +46,7 @@ An NZB is an XML file that lists the files of a post and the message-ids of ever
 2. Before downloading, take the text inside the first pair of double quotes in `subject`.
 3. Otherwise fall back to a sanitized form of the subject.
 
-Always sanitize the result: strip path separators, `..`, control characters and leading dots.
+Always sanitize the result: split on `/` and `\`, drop empty, `.` and `..` elements, join the rest with `_`, then strip leading dots and control characters (`../../etc/passwd` becomes `etc_passwd`).
 
 ## Classifying files
 Used for the "smart par2" logic and post-processing order. Match on the derived file name, case-insensitively:

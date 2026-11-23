@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">
+  <file poster="poster3@example.com" date="1700000200"
+        subject="Example.Release [01/01] - &quot;example.release.nfo&quot; yEnc (1/3)">
+    <groups>
+      <group>alt.binaries.example</group>
+    </groups>
+    <segments>
+      <segment bytes="768000" number="1">dup1@news.example.invalid</segment>
+      <segment bytes="768000" number="2">dup2-first@news.example.invalid</segment>
+      <segment bytes="768000" number="2">dup2-second@news.example.invalid</segment>
+      <segment bytes="768000" number="3">dup3@news.example.invalid</segment>
+    </segments>
+  </file>
+</nzb>

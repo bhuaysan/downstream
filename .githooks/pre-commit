@@ -11,7 +11,9 @@ red() { printf '\033[31m%s\033[0m\n' "$*" >&2; }
 step() { printf '\033[36m» %s\033[0m\n' "$*"; }
 
 staged="$(git diff --cached --name-only --diff-filter=ACMR)"
-[ -n "$staged" ] || exit 0
+# All touched paths, including deletions and both sides of a rename.
+touched="$(git diff --cached --name-only --no-renames)"
+[ -n "$touched" ] || exit 0
 
 # 1. Secrets and local data must never be committed.
 step "checking for secrets"
@@ -20,18 +22,19 @@ if grep -E '(^|/)(config\.yaml|\.env(\..*)?|.*\.db(-wal|-shm|-journal)?)$' <<<"$
   red "Refusing to commit local config, .env or database files (listed above)."
   exit 1
 fi
-if git diff --cached -U0 -- . ':(exclude)docs/**' \
-   | grep -E '^\+' \
-   | grep -iE '(apikey|api_key|password|passwd|secret)["'"'"']?\s*[:=]\s*["'"'"']?[A-Za-z0-9_\-]{16,}'; then
+if git diff --cached --text -U0 -- . ':(exclude)docs/**' \
+   | grep -aE '^\+' \
+   | grep -aiE '(apikey|api_key|password|passwd|secret)["'"'"']?\s*[:=]\s*["'"'"']?[A-Za-z0-9_\-]{16,}'; then
   red "Staged changes look like they contain a credential (lines above)."
   red "Move it to config.yaml / the UI, or use an obvious placeholder in tests."
   exit 1
 fi
 
 # 2. Go checks, only when Go files are staged.
-if grep -qE '\.go$|(^|/)go\.(mod|sum)$' <<<"$staged"; then
+if grep -qE '\.go$|(^|/)go\.(mod|sum)$' <<<"$touched"; then
   step "goimports"
-  unformatted="$(go tool goimports -local downstream -l $(git ls-files '*.go') 2>/dev/null || true)"
+  # A goimports failure (tool missing, unreadable file) fails the hook.
+  unformatted="$(git ls-files -z '*.go' | xargs -0 -r go tool goimports -local downstream -l)"
   if [ -n "$unformatted" ]; then
     red "Not formatted (run: go tool goimports -local downstream -w <file>):"
     red "$unformatted"
@@ -51,8 +54,32 @@ if grep -qE '\.go$|(^|/)go\.(mod|sum)$' <<<"$staged"; then
       red "golangci-lint not installed — skipping lint. Install: sudo dnf install golangci-lint"
     fi
 
-    step "go test -short"
-    go test -short ./...
+    # Test-first workflow: a branch may hold committed tests that fail until
+    # their package is implemented. So every test must compile, but only the
+    # packages with staged production code (or everything, when go.mod/go.sum
+    # change) must pass. Packages that only depend on a changed package are
+    # not run here; `make test` before the merge to main runs them all.
+    step "go test (compile all)"
+    go test -short -run '^$' ./... >/dev/null
+    if grep -qE '(^|/)go\.(mod|sum)$' <<<"$touched"; then
+      step "go test -short ./..."
+      go test -short ./...
+    else
+      code_pkgs=()
+      while IFS= read -r dir; do
+        # Skip directories whose last Go file was deleted.
+        if [ -d "$dir" ] && compgen -G "$dir/*.go" >/dev/null; then
+          code_pkgs+=("./$dir")
+        fi
+      done < <(grep -E '\.go$' <<<"$touched" | grep -vE '_test\.go$|(^|/)testdata/' \
+        | while IFS= read -r f; do dirname -- "$f"; done | sort -u)
+      if [ "${#code_pkgs[@]}" -gt 0 ]; then
+        step "go test -short ${code_pkgs[*]}"
+        go test -short "${code_pkgs[@]}"
+      else
+        step "only tests staged — not running them"
+      fi
+    fi
   fi
 fi
 

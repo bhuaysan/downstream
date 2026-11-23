@@ -22,3 +22,6 @@
 .vscode/
 *.swp
 .DS_Store
+
+# Git worktrees for parallel sessions and agents
+.claude/worktrees/
