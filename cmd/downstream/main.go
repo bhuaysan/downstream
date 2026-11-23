@@ -148,7 +148,7 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		return nil
 	})
 	if err := g.Wait(); err != nil {
-		return err //nolint:wrapcheck // both goroutines already wrap their errors
+		return err //nolint:wrapcheck // every goroutine already wraps its errors
 	}
 	logger.InfoContext(ctx, "stopped")
 	return nil

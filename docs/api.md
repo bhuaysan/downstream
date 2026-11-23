@@ -124,6 +124,10 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - On connect the UI refetches its queries, so the stream sends no initial dump.
 - The UI never polls. It shows `reconnecting` while the browser retries and `offline` after about 10 seconds without a connection.
 
+## Decisions
+
+- **NZB by URL:** `POST /api/nzb` with a URL fetches from any host the daemon can reach, internal ones included. That is deliberate: the route needs the API key, and the daemon belongs to the person who has it. The daemon never forwards its own `X-Api-Key` upstream and never logs the query string; some indexers put their key in the path, so logs keep only scheme, host and path.
+
 ## Open points
 
 - **Auth for the browser and SSE (M5):** `EventSource` cannot set headers. Options: a session cookie set from the API key, or a short-lived token. The key must never appear in a URL.
