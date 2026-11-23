@@ -46,7 +46,7 @@ Verified against https://sabnzbd.org/wiki/extra/nzb-spec: namespace URI, `poster
 2. Before downloading, take the text inside the first pair of double quotes in `subject`.
 3. Otherwise fall back to a sanitized form of the subject.
 
-Always sanitize the result: strip path separators, `..`, control characters and leading dots.
+Always sanitize the result: split on `/` and `\`, drop empty, `.` and `..` elements, join the rest with `_`, then strip leading dots and control characters (`../../etc/passwd` becomes `etc_passwd`).
 
 ## Classifying files
 Used for the "smart par2" logic and post-processing order. Match on the derived file name, case-insensitively:
