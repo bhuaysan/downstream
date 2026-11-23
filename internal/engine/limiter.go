@@ -4,7 +4,13 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"downstream/internal/nntp"
 )
+
+// maxWaitRound is the longest a waiter sleeps before it checks the bucket
+// again.
+const maxWaitRound = time.Second
 
 // limiter is a token bucket for the global speed limit, in bytes per
 // second, with a burst of one second's worth. Workers reserve the NZB
@@ -52,6 +58,7 @@ func (l *limiter) refill() {
 // Tokens are taken only when the reservation is granted, so a cancelled
 // wait has nothing to give back.
 func (l *limiter) wait(ctx context.Context, n int64) error {
+	n = reservation(n)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -68,7 +75,12 @@ func (l *limiter) wait(ctx context.Context, n int64) error {
 			l.mu.Unlock()
 			return nil
 		}
-		delay := time.Duration((need - l.tokens) / float64(l.rate) * float64(time.Second))
+		// Compared in seconds before the conversion, so a deep debt
+		// cannot overflow time.Duration.
+		delay := maxWaitRound
+		if secs := (need - l.tokens) / float64(l.rate); secs < maxWaitRound.Seconds() {
+			delay = time.Duration(secs * float64(time.Second))
+		}
 		changed := l.changed
 		l.mu.Unlock()
 
@@ -86,7 +98,7 @@ func (l *limiter) wait(ctx context.Context, n int64) error {
 
 // adjust corrects the last reservation by n bytes: positive n takes more
 // tokens (the body was larger than reserved), negative n gives some back.
-// It never blocks.
+// It never blocks. A refund (negative n) wakes the waiters.
 func (l *limiter) adjust(n int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -95,6 +107,21 @@ func (l *limiter) adjust(n int64) {
 	}
 	l.refill()
 	l.tokens = min(l.tokens-float64(n), float64(l.rate))
+	if n < 0 {
+		l.wake()
+	}
+}
+
+// reservation returns what wait reserves for n bytes: n capped at
+// nntp.MaxBodySize, since NZB segment sizes are untrusted.
+func reservation(n int64) int64 {
+	return min(max(n, 0), nntp.MaxBodySize)
+}
+
+// wake wakes every waiter. The caller holds l.mu.
+func (l *limiter) wake() {
+	close(l.changed)
+	l.changed = make(chan struct{})
 }
 
 // setRate changes the limit at once and wakes every waiter so it is
@@ -109,6 +136,5 @@ func (l *limiter) setRate(bytesPerSecond int64) {
 	}
 	l.rate = bytesPerSecond
 	l.tokens = min(l.tokens, float64(bytesPerSecond))
-	close(l.changed)
-	l.changed = make(chan struct{})
+	l.wake()
 }

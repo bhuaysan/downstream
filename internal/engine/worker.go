@@ -240,7 +240,7 @@ func (r *runner) fetch(ctx context.Context, pool fetcher, l *lease, t task, b *b
 		return fetchResult{outcome: outcomeRetry, err: err}
 	}
 	body, err := pool.Body(fctx, seg.MessageID, b.body)
-	r.e.limiter.adjust(int64(len(body)) - seg.Bytes)
+	r.e.limiter.adjust(int64(len(body)) - reservation(seg.Bytes))
 	if err != nil {
 		o := classifyFetch(fctx, err)
 		return fetchResult{outcome: o, err: err, transient: o == outcomeRetry && fctx.Err() == nil}
