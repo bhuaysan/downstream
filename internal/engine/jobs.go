@@ -400,22 +400,30 @@ func (e *Engine) writerFor(j *job, f *jobFile) (*fileWriter, error) {
 		}
 		j.root = root
 	}
-	maxSize := fileSizeCap(f.sizeBytes, len(f.segments))
+	maxSize := fileSizeCap(f.segments)
 	f.writer = newFileWriter(j.root, f.name, len(f.segments), maxSize, f.knownSize)
 	return f.writer, nil
 }
 
-// fileSizeCap returns the largest decoded size a file may claim. Decoded
-// data is never larger than its yEnc encoding, so it is the NZB byte total
-// with 10 % and 1 MiB of slack; without NZB sizes it is segments ×
-// nntp.MaxBodySize, which also bounds the NZB total, so the sum cannot
-// overflow.
-func fileSizeCap(nzbBytes int64, segments int) int64 {
-	limit := int64(segments) * nntp.MaxBodySize
-	if nzbBytes <= 0 {
-		return limit
+// fileSizeCap returns the largest decoded size a file may claim, from its
+// NZB segments (sorted by number, numbers may have gaps): the highest
+// number × the largest bytes value × 1.1 + 1 MiB, since decoded data is
+// never larger than its yEnc encoding; or the highest number ×
+// nntp.MaxBodySize when a segment has no bytes value. A bytes value is
+// counted as at most nntp.MaxBodySize, so the product cannot overflow.
+func fileSizeCap(segs []nzb.Segment) int64 {
+	if len(segs) == 0 {
+		return 0
 	}
-	n := min(nzbBytes, limit)
+	highest := int64(segs[len(segs)-1].Number)
+	var largest int64
+	for _, s := range segs {
+		if s.Bytes <= 0 {
+			return highest * nntp.MaxBodySize
+		}
+		largest = max(largest, min(s.Bytes, nntp.MaxBodySize))
+	}
+	n := highest * largest
 	return n + n/10 + 1<<20
 }
 
