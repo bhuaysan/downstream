@@ -84,9 +84,20 @@ func TestSchedFirstOfJob(t *testing.T) {
 	}
 }
 
+// downStates are the two server states that take a server out of the
+// hand-out. They differ in whether the server stays a candidate.
+var downStates = []struct {
+	name  string
+	state serverState
+}{
+	{"unreachable", serverUnreachable},
+	{"failed", serverFailed},
+}
+
 // doc.go "Failover": servers with the same priority share a tier; a
 // segment starts in the best tier that has a usable server. sched.go:
-// workers of lower tiers only get failover segments.
+// workers of lower tiers only get failover segments; next: "only usable
+// servers get tasks".
 func TestSchedTiers(t *testing.T) {
 	t.Run("servers of one tier share fresh segments", func(t *testing.T) {
 		s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
@@ -113,57 +124,69 @@ func TestSchedTiers(t *testing.T) {
 		assertBlocked(t, s, "c")
 	})
 
-	t.Run("best tier down gives fresh segments to the next tier", func(t *testing.T) {
-		s := newTestSched(t, srv("a", 0), srv("c", 1))
-		s.addJob(newJob("J", 3))
-		s.setUsable("a", false)
-		wantNext(t, s, "c", segRef{"J", 0, 0})
-		// Back up: fresh segments go to the best tier again.
-		s.setUsable("a", true)
-		wantNext(t, s, "a", segRef{"J", 0, 1})
-		assertBlocked(t, s, "c")
-	})
+	for _, ds := range downStates {
+		t.Run("best tier "+ds.name+" gives fresh segments to the next tier", func(t *testing.T) {
+			s := newTestSched(t, srv("a", 0), srv("c", 1))
+			s.addJob(newJob("J", 3))
+			s.setServerState("a", ds.state)
+			wantNext(t, s, "c", segRef{"J", 0, 0})
+			// Usable again: fresh segments go to the best tier again.
+			s.setServerState("a", serverUsable)
+			wantNext(t, s, "a", segRef{"J", 0, 1})
+			assertBlocked(t, s, "c")
+		})
 
-	t.Run("fresh segments skip to the best tier with a usable server", func(t *testing.T) {
-		s := newTestSched(t, srv("a", 0), srv("b", 1), srv("c", 2))
-		s.addJob(newJob("J", 3))
-		s.setUsable("a", false)
-		assertBlocked(t, s, "c")
-		wantNext(t, s, "b", segRef{"J", 0, 0})
-	})
+		t.Run("fresh segments skip a "+ds.name+" best tier", func(t *testing.T) {
+			s := newTestSched(t, srv("a", 0), srv("b", 1), srv("c", 2))
+			s.addJob(newJob("J", 3))
+			s.setServerState("a", ds.state)
+			assertBlocked(t, s, "c")
+			wantNext(t, s, "b", segRef{"J", 0, 0})
+		})
 
-	t.Run("tier with one usable server keeps fresh segments", func(t *testing.T) {
-		s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
-		s.addJob(newJob("J", 3))
-		s.setUsable("a", false)
-		assertBlocked(t, s, "c")
-		wantNext(t, s, "b", segRef{"J", 0, 0})
-	})
+		t.Run("tier with one usable server keeps fresh segments, other "+ds.name, func(t *testing.T) {
+			s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
+			s.addJob(newJob("J", 3))
+			s.setServerState("a", ds.state)
+			assertBlocked(t, s, "c")
+			wantNext(t, s, "b", segRef{"J", 0, 0})
+		})
 
-	// Interpretation: a down server "is not usable", so its workers get
-	// nothing while it is down.
-	t.Run("down server gets nothing", func(t *testing.T) {
-		s := newTestSched(t, srv("a", 0), srv("b", 0))
-		s.addJob(newJob("J", 3))
-		s.setUsable("a", false)
-		assertBlocked(t, s, "a")
-		wantNext(t, s, "b", segRef{"J", 0, 0})
-	})
+		t.Run(ds.name+" server gets nothing", func(t *testing.T) {
+			s := newTestSched(t, srv("a", 0), srv("b", 0))
+			s.addJob(newJob("J", 3))
+			s.setServerState("a", ds.state)
+			assertBlocked(t, s, "a")
+			wantNext(t, s, "b", segRef{"J", 0, 0})
+		})
 
-	// sched.go setUsable: "When no server is usable, next blocks."
-	t.Run("no usable server blocks everyone", func(t *testing.T) {
-		s := newTestSched(t, srv("a", 0), srv("c", 1))
-		s.addJob(newJob("J", 3))
-		s.setUsable("a", false)
-		s.setUsable("c", false)
-		assertBlocked(t, s, "a")
-		assertBlocked(t, s, "c")
+		// sched.go setServerState: "While no server is usable or
+		// unreachable nothing is marked missing and next blocks for every
+		// server."
+		t.Run("all servers "+ds.name+" blocks everyone", func(t *testing.T) {
+			s := newTestSched(t, srv("a", 0), srv("c", 1))
+			s.addJob(newJob("J", 3))
+			s.setServerState("a", ds.state)
+			s.setServerState("c", ds.state)
+			assertBlocked(t, s, "a")
+			assertBlocked(t, s, "c")
+		})
+	}
+
+	// sched.go setServerState: "Unknown ids are ignored."
+	t.Run("unknown server id is ignored", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0))
+		s.addJob(newJob("J", 1))
+		if m := s.setServerState("nope", serverFailed); len(m) != 0 {
+			t.Fatalf("setServerState(unknown) = %+v, want nothing", m)
+		}
+		wantNext(t, s, "a", segRef{"J", 0, 0})
 	})
 }
 
-// doc.go "Failover": on 430 the segment moves to an untried usable server
-// of the same tier, then to the next tier; it is missing only when every
-// usable server has missed it.
+// doc.go "Failover": on 430 the segment moves to another candidate of the
+// same tier, then to the next tier with a candidate; it is missing only
+// when no candidate is left.
 func TestSchedMissFailover(t *testing.T) {
 	s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
 	s.addJob(newJob("J", 1))
@@ -242,38 +265,114 @@ func TestSchedFailoverQueueFIFO(t *testing.T) {
 	assertBlocked(t, s, "b")
 }
 
-// doc.go "Failover": "A server that is down (login rejected,
-// unreachable) is not usable and does not count." sched.go miss: with no
-// untried usable server left the segment is marked missing.
-func TestSchedMissDownServerDoesNotCount(t *testing.T) {
-	s := newTestSched(t, srv("a", 0), srv("b", 1))
-	s.addJob(newJob("J", 1))
-	s.setUsable("b", false)
-	tk := wantNext(t, s, "a", segRef{"J", 0, 0})
-	want := result{Missing: true, FileDone: true, JobDone: true}
-	if r := s.miss(tk, "a"); r != want {
-		t.Fatalf("miss by a with b down = %+v, want %+v", r, want)
-	}
+// doc.go "Failover": an unreachable server "is still a candidate for every
+// segment it has not tried, so segments wait for it"; a failed server "is
+// no longer a candidate".
+func TestSchedMissWithDownBackup(t *testing.T) {
+	t.Run("unreachable backup: the segment waits for it", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		s.setServerState("b", serverUnreachable)
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		if r := s.miss(tk, "a"); r != (result{}) {
+			t.Fatalf("miss by a with b unreachable = %+v, want zero result", r)
+		}
+		if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
+			t.Fatal("segment marked missing although unreachable b has not tried it")
+		}
+		assertBlocked(t, s, "a")
+
+		ch := goNext(t, s, "b")
+		assertWaiting(t, ch) // unreachable servers get nothing
+		if m := s.setServerState("b", serverUsable); len(m) != 0 {
+			t.Fatalf("setServerState(b, usable) = %+v, want nothing", m)
+		}
+		tk = awaitTask(t, ch, segRef{"J", 0, 0})
+		want := result{Missing: true, FileDone: true, JobDone: true}
+		if r := s.miss(tk, "b"); r != want {
+			t.Fatalf("miss by b = %+v, want %+v", r, want)
+		}
+	})
+
+	t.Run("failed backup: missing at once", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		s.setServerState("b", serverFailed)
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		want := result{Missing: true, FileDone: true, JobDone: true}
+		if r := s.miss(tk, "a"); r != want {
+			t.Fatalf("miss by a with b failed = %+v, want %+v", r, want)
+		}
+	})
+
+	// Interpretation: miss queues for the first tier, from the server's
+	// own, with a usable candidate, as setServerState does; an unreachable
+	// candidate in the same tier does not hold the segment back while a
+	// later tier has a usable one.
+	t.Run("unreachable candidate in the tier, usable one in the next", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
+		s.addJob(newJob("J", 1))
+		s.setServerState("b", serverUnreachable)
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		if r := s.miss(tk, "a"); r != (result{}) {
+			t.Fatalf("miss by a = %+v, want zero result", r)
+		}
+		tk = wantNext(t, s, "c", segRef{"J", 0, 0})
+		// b is unreachable and untried: still a candidate, so c's miss
+		// leaves the segment waiting for b.
+		if r := s.miss(tk, "c"); r != (result{}) {
+			t.Fatalf("miss by c with b unreachable = %+v, want zero result", r)
+		}
+		s.setServerState("b", serverUsable)
+		tk = wantNext(t, s, "b", segRef{"J", 0, 0})
+		want := result{Missing: true, FileDone: true, JobDone: true}
+		if r := s.miss(tk, "b"); r != want {
+			t.Fatalf("miss by b = %+v, want %+v", r, want)
+		}
+	})
+
+	// sched.go miss: missing "unless no server is usable or unreachable at
+	// all"; here a itself is unreachable, so that exception does not hold.
+	t.Run("reporting server unreachable, backup failed", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		s.setServerState("b", serverFailed)
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.setServerState("a", serverUnreachable)
+		want := result{Missing: true, FileDone: true, JobDone: true}
+		if r := s.miss(tk, "a"); r != want {
+			t.Fatalf("miss by unreachable a with b failed = %+v, want %+v", r, want)
+		}
+	})
 }
 
-// doc.go "Failover": "with no usable server the engine waits instead of
-// marking segments missing."
-func TestSchedMissWithNoUsableServerWaits(t *testing.T) {
+// sched.go miss: "unless no server is usable or unreachable at all: then
+// the segment waits and the result is zero"; doc.go "Failover": the
+// engine waits instead of marking the queue missing.
+func TestSchedMissWithAllServersFailedWaits(t *testing.T) {
 	s := newTestSched(t, srv("a", 0), srv("b", 1))
 	s.addJob(newJob("J", 1))
-	s.setUsable("b", false)
+	if m := s.setServerState("b", serverFailed); len(m) != 0 {
+		t.Fatalf("setServerState(b, failed) = %+v, want nothing (no segment waits)", m)
+	}
 	tk := wantNext(t, s, "a", segRef{"J", 0, 0})
-	s.setUsable("a", false) // a goes down while the fetch is in flight
+	// a fails while the fetch is in flight; the in-flight segment is not
+	// a waiting segment, so nothing is returned.
+	if m := s.setServerState("a", serverFailed); len(m) != 0 {
+		t.Fatalf("setServerState(a, failed) = %+v, want nothing", m)
+	}
 	if r := s.miss(tk, "a"); r != (result{}) {
-		t.Fatalf("miss with no usable server = %+v, want zero result", r)
+		t.Fatalf("miss with every server failed = %+v, want zero result", r)
 	}
 	if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
-		t.Fatal("segment marked missing although no server was usable")
+		t.Fatal("segment marked missing although no server was usable or unreachable")
 	}
 
 	ch := goNext(t, s, "b")
 	assertWaiting(t, ch)
-	s.setUsable("b", true)
+	if m := s.setServerState("b", serverUsable); len(m) != 0 {
+		t.Fatalf("setServerState(b, usable) = %+v, want nothing", m)
+	}
 	tk = awaitTask(t, ch, segRef{"J", 0, 0})
 	want := result{Missing: true, FileDone: true, JobDone: true}
 	if r := s.miss(tk, "b"); r != want {
@@ -281,66 +380,269 @@ func TestSchedMissWithNoUsableServerWaits(t *testing.T) {
 	}
 }
 
-// sched.go setUsable: "When a server goes down, every queued failover
-// segment that no longer has an untried usable server in its tier moves on
-// to the next tier that has one."
-func TestSchedSetUsableMovesFailoverToNextTier(t *testing.T) {
-	s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
-	s.addJob(newJob("J", 1))
-	tk := wantNext(t, s, "a", segRef{"J", 0, 0})
-	s.miss(tk, "a") // queued in tier 0 for b
-	assertBlocked(t, s, "c")
-
-	s.setUsable("b", false)
-	tk = wantNext(t, s, "c", segRef{"J", 0, 0})
-	// a missed, b is down, c missed: every usable server has missed it.
-	want := result{Missing: true, FileDone: true, JobDone: true}
-	if r := s.miss(tk, "c"); r != want {
-		t.Fatalf("miss by c = %+v, want %+v", r, want)
-	}
-}
-
-// sched.go setUsable: "a segment with no untried usable server anywhere
-// stays queued (it is never marked missing because a server is down)".
-func TestSchedSetUsableKeepsSegmentWithoutUntriedServer(t *testing.T) {
+// sched.go setServerState: with every server failed, nothing is marked
+// missing, so a waiting segment survives the last server failing.
+func TestSchedSetServerStateAllFailedReturnsNothing(t *testing.T) {
 	s := newTestSched(t, srv("a", 0), srv("b", 1))
 	s.addJob(newJob("J", 1))
 	tk := wantNext(t, s, "a", segRef{"J", 0, 0})
-	if r := s.miss(tk, "a"); r != (result{}) {
-		t.Fatalf("miss by a = %+v, want zero result (b is untried)", r)
+	s.miss(tk, "a") // waits for b
+	if m := s.setServerState("a", serverFailed); len(m) != 0 {
+		t.Fatalf("setServerState(a, failed) = %+v, want nothing (b is still a candidate)", m)
 	}
-	s.setUsable("b", false)
-
+	if m := s.setServerState("b", serverFailed); len(m) != 0 {
+		t.Fatalf("setServerState(b, failed) with every server failed = %+v, want nothing", m)
+	}
 	if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
-		t.Fatal("segment marked missing because its only untried server went down")
+		t.Fatal("segment marked missing although every server failed")
+	}
+	// a comes back, but it already tried the segment. Only a change to
+	// serverFailed returns missed segments, so the segment keeps waiting.
+	for _, st := range []serverState{serverUnreachable, serverUsable} {
+		if m := s.setServerState("a", st); len(m) != 0 {
+			t.Fatalf("setServerState(a, %d) = %+v, want nothing", st, m)
+		}
+	}
+	if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
+		t.Fatal("segment marked missing by a change to unreachable or usable")
 	}
 	assertBlocked(t, s, "a")
+	s.setServerState("b", serverUsable)
+	wantNext(t, s, "b", segRef{"J", 0, 0})
+}
 
-	ch := goNext(t, s, "b")
-	assertWaiting(t, ch)
-	s.setUsable("b", true)
-	tk = awaitTask(t, ch, segRef{"J", 0, 0})
-	want := result{FileDone: true, JobDone: true}
-	if r := s.complete(tk); r != want {
-		t.Fatalf("complete = %+v, want %+v", r, want)
+// sched.go setServerState: "Queued failover segments whose tier has no
+// usable candidate left move on to the next tier that has one".
+func TestSchedSetServerStateMovesFailoverToNextTier(t *testing.T) {
+	for _, ds := range downStates {
+		t.Run(ds.name, func(t *testing.T) {
+			s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
+			s.addJob(newJob("J", 1))
+			tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+			s.miss(tk, "a") // queued in tier 0 for b
+			assertBlocked(t, s, "c")
+
+			if m := s.setServerState("b", ds.state); len(m) != 0 {
+				t.Fatalf("setServerState(b, %s) = %+v, want nothing (c is a candidate)", ds.name, m)
+			}
+			tk = wantNext(t, s, "c", segRef{"J", 0, 0})
+			r := s.miss(tk, "c")
+			if ds.state == serverUnreachable {
+				// b is untried and unreachable: still a candidate.
+				if r != (result{}) {
+					t.Fatalf("miss by c with b unreachable = %+v, want zero result", r)
+				}
+				return
+			}
+			want := result{Missing: true, FileDone: true, JobDone: true}
+			if r != want {
+				t.Fatalf("miss by c with b failed = %+v, want %+v", r, want)
+			}
+		})
 	}
 }
 
-// sched.go setServers: "Tasks whose tried set names a removed server keep
-// the entry; it no longer counts."
-func TestSchedSetServersRemovedServerNoLongerCounts(t *testing.T) {
-	s := newTestSched(t, srv("a", 0), srv("b", 0))
-	s.addJob(newJob("J", 1))
-	tk := wantNext(t, s, "a", segRef{"J", 0, 0})
-	s.miss(tk, "a") // queued for b
+// sched.go setServerState: segments whose remaining candidates are all
+// unreachable wait in place; "A change to serverFailed returns the waiting
+// segments it left without a candidate, already marked missing."
+func TestSchedSetServerStateWaitingSegment(t *testing.T) {
+	t.Run("unreachable: waits and goes out when usable", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		if r := s.miss(tk, "a"); r != (result{}) {
+			t.Fatalf("miss by a = %+v, want zero result (b is untried)", r)
+		}
+		if m := s.setServerState("b", serverUnreachable); len(m) != 0 {
+			t.Fatalf("setServerState(b, unreachable) = %+v, want nothing", m)
+		}
+		if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
+			t.Fatal("segment marked missing because its only candidate became unreachable")
+		}
+		assertBlocked(t, s, "a")
 
-	s.setServers([]schedServer{srv("a", 0), srv("c", 0)})
-	assertBlocked(t, s, "a")
-	tk = wantNext(t, s, "c", segRef{"J", 0, 0})
-	want := result{Missing: true, FileDone: true, JobDone: true}
-	if r := s.miss(tk, "c"); r != want {
-		t.Fatalf("miss by c after b was removed = %+v, want %+v", r, want)
+		ch := goNext(t, s, "b")
+		assertWaiting(t, ch)
+		if m := s.setServerState("b", serverUsable); len(m) != 0 {
+			t.Fatalf("setServerState(b, usable) = %+v, want nothing", m)
+		}
+		tk = awaitTask(t, ch, segRef{"J", 0, 0})
+		want := result{FileDone: true, JobDone: true}
+		if r := s.complete(tk); r != want {
+			t.Fatalf("complete = %+v, want %+v", r, want)
+		}
+	})
+
+	t.Run("failed: returned as missed", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.miss(tk, "a") // waits for b
+		m := s.setServerState("b", serverFailed)
+		if len(m) != 1 {
+			t.Fatalf("setServerState(b, failed) returned %d missed segments, want 1: %+v", len(m), m)
+		}
+		want := result{Missing: true, FileDone: true, JobDone: true}
+		if got := refOf(m[0].Task); got != (segRef{"J", 0, 0}) || m[0].Result != want {
+			t.Fatalf("missed = %+v / %+v, want J/0/0 with %+v", got, m[0].Result, want)
+		}
+		fp, ok := findProgress(s.snapshot(), "J", 0)
+		if !ok || !fp.Missing.Has(0) {
+			t.Fatalf("snapshot = %+v (found %v), want the missing bit set", fp, ok)
+		}
+		assertBlocked(t, s, "a")
+		assertBlocked(t, s, "b")
+	})
+
+	t.Run("failed after unreachable: returned as missed", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.miss(tk, "a")
+		s.setServerState("b", serverUnreachable)
+		m := s.setServerState("b", serverFailed)
+		if len(m) != 1 || refOf(m[0].Task) != (segRef{"J", 0, 0}) || !m[0].Result.Missing {
+			t.Fatalf("setServerState(b, failed) = %+v, want J/0/0 missing", m)
+		}
+	})
+
+	t.Run("failed: several segments, the last one finishes the job", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 2))
+		t0 := wantNext(t, s, "a", segRef{"J", 0, 0})
+		t1 := wantNext(t, s, "a", segRef{"J", 0, 1})
+		s.miss(t0, "a")
+		s.miss(t1, "a")
+		m := s.setServerState("b", serverFailed)
+		if len(m) != 2 {
+			t.Fatalf("setServerState(b, failed) returned %d missed segments, want 2: %+v", len(m), m)
+		}
+		seen := map[segRef]bool{}
+		finished := 0
+		for _, x := range m {
+			seen[refOf(x.Task)] = true
+			if !x.Result.Missing {
+				t.Errorf("missed %+v has Missing unset", refOf(x.Task))
+			}
+			if x.Result.FileDone != x.Result.JobDone {
+				t.Errorf("missed %+v: FileDone %v, JobDone %v; want equal for a one-file job", refOf(x.Task), x.Result.FileDone, x.Result.JobDone)
+			}
+			if x.Result.JobDone {
+				finished++
+			}
+		}
+		if !seen[segRef{"J", 0, 0}] || !seen[segRef{"J", 0, 1}] || finished != 1 {
+			t.Fatalf("missed = %+v, want J/0/0 and J/0/1 with exactly one JobDone", m)
+		}
+	})
+
+	t.Run("failed with a task of the job in flight", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 2))
+		t0 := wantNext(t, s, "a", segRef{"J", 0, 0})
+		t1 := wantNext(t, s, "a", segRef{"J", 0, 1})
+		s.miss(t0, "a")
+		m := s.setServerState("b", serverFailed)
+		want := result{Missing: true}
+		if len(m) != 1 || refOf(m[0].Task) != (segRef{"J", 0, 0}) || m[0].Result != want {
+			t.Fatalf("setServerState(b, failed) = %+v, want J/0/0 with %+v", m, want)
+		}
+		if r := s.complete(t1); r != (result{FileDone: true, JobDone: true}) {
+			t.Fatalf("complete of the task in flight = %+v, want FileDone and JobDone", r)
+		}
+	})
+
+	// A server coming back that already tried the segment is no candidate;
+	// the unreachable one still is, so the segment keeps waiting.
+	t.Run("server that tried it comes back, candidate still unreachable", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.setServerState("b", serverUnreachable)
+		if r := s.miss(tk, "a"); r != (result{}) {
+			t.Fatalf("miss by a = %+v, want zero result (b is unreachable)", r)
+		}
+		for _, st := range []serverState{serverUnreachable, serverUsable} {
+			if m := s.setServerState("a", st); len(m) != 0 {
+				t.Fatalf("setServerState(a, %d) = %+v, want nothing", st, m)
+			}
+		}
+		assertBlocked(t, s, "a")
+		if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
+			t.Fatal("segment marked missing although unreachable b has not tried it")
+		}
+		s.setServerState("b", serverUsable)
+		wantNext(t, s, "b", segRef{"J", 0, 0})
+	})
+
+	t.Run("changes to usable or unreachable return nothing", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.miss(tk, "a")
+		for _, st := range []serverState{serverUnreachable, serverUsable, serverUnreachable} {
+			for _, id := range []string{"a", "b"} {
+				if m := s.setServerState(id, st); len(m) != 0 {
+					t.Fatalf("setServerState(%s, %d) = %+v, want nothing", id, st, m)
+				}
+			}
+		}
+	})
+}
+
+// sched.go setServers: "Removed servers are no longer candidates; tried
+// sets may keep naming them. It returns the waiting segments that the
+// change left without a candidate, already marked missing."
+func TestSchedSetServers(t *testing.T) {
+	t.Run("removed server no longer counts", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 0))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.miss(tk, "a") // queued for b
+
+		if m := s.setServers([]schedServer{srv("a", 0), srv("c", 0)}); len(m) != 0 {
+			t.Fatalf("setServers = %+v, want nothing (c is a candidate)", m)
+		}
+		assertBlocked(t, s, "a")
+		tk = wantNext(t, s, "c", segRef{"J", 0, 0})
+		want := result{Missing: true, FileDone: true, JobDone: true}
+		if r := s.miss(tk, "c"); r != want {
+			t.Fatalf("miss by c after b was removed = %+v, want %+v", r, want)
+		}
+	})
+
+	for _, ds := range []struct {
+		name  string
+		state serverState
+	}{{"usable", serverUsable}, {"unreachable", serverUnreachable}} {
+		t.Run("removing the last candidate ("+ds.name+") returns missed", func(t *testing.T) {
+			s := newTestSched(t, srv("a", 0), srv("b", 1))
+			s.addJob(newJob("J", 1))
+			tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+			s.miss(tk, "a") // waits for b
+			s.setServerState("b", ds.state)
+			m := s.setServers([]schedServer{srv("a", 0)})
+			want := result{Missing: true, FileDone: true, JobDone: true}
+			if len(m) != 1 || refOf(m[0].Task) != (segRef{"J", 0, 0}) || m[0].Result != want {
+				t.Fatalf("setServers = %+v, want J/0/0 with %+v", m, want)
+			}
+			fp, ok := findProgress(s.snapshot(), "J", 0)
+			if !ok || !fp.Missing.Has(0) {
+				t.Fatalf("snapshot = %+v (found %v), want the missing bit set", fp, ok)
+			}
+		})
 	}
+
+	t.Run("staying servers keep their state, new ones start usable", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 0))
+		s.addJob(newJob("J", 3))
+		s.setServerState("a", serverFailed)
+		s.setServerState("b", serverUnreachable)
+		s.setServers([]schedServer{srv("a", 0), srv("b", 0), srv("c", 0)})
+		assertBlocked(t, s, "a")
+		assertBlocked(t, s, "b")
+		wantNext(t, s, "c", segRef{"J", 0, 0})
+	})
 }
 
 // sched.go requeue: "returns a segment unchanged, without a tried mark, to
@@ -751,25 +1053,69 @@ func TestSchedWakesWaitingWorker(t *testing.T) {
 			trigger: func(s *sched, tk task) { s.requeue(tk) },
 		},
 		{
-			name:    "setUsable false on the best tier",
+			name:    "best tier unreachable",
 			servers: []schedServer{srv("a", 0), srv("c", 1)},
 			waiter:  "c",
 			setup: func(_ *testing.T, s *sched) task {
 				s.addJob(newJob("J", 1))
 				return task{}
 			},
-			trigger: func(s *sched, _ task) { s.setUsable("a", false) },
+			trigger: func(s *sched, _ task) { s.setServerState("a", serverUnreachable) },
 		},
 		{
-			name:    "setUsable true",
+			name:    "best tier failed",
+			servers: []schedServer{srv("a", 0), srv("c", 1)},
+			waiter:  "c",
+			setup: func(_ *testing.T, s *sched) task {
+				s.addJob(newJob("J", 1))
+				return task{}
+			},
+			trigger: func(s *sched, _ task) { s.setServerState("a", serverFailed) },
+		},
+		{
+			name:    "unreachable server usable again",
 			servers: []schedServer{srv("a", 0)},
 			waiter:  "a",
 			setup: func(_ *testing.T, s *sched) task {
 				s.addJob(newJob("J", 1))
-				s.setUsable("a", false)
+				s.setServerState("a", serverUnreachable)
 				return task{}
 			},
-			trigger: func(s *sched, _ task) { s.setUsable("a", true) },
+			trigger: func(s *sched, _ task) { s.setServerState("a", serverUsable) },
+		},
+		{
+			name:    "failed server usable again",
+			servers: []schedServer{srv("a", 0)},
+			waiter:  "a",
+			setup: func(_ *testing.T, s *sched) task {
+				s.addJob(newJob("J", 1))
+				s.setServerState("a", serverFailed)
+				return task{}
+			},
+			trigger: func(s *sched, _ task) { s.setServerState("a", serverUsable) },
+		},
+		{
+			name:    "waiting segment's unreachable candidate usable again",
+			servers: []schedServer{srv("a", 0), srv("b", 1)},
+			waiter:  "b",
+			setup: func(t *testing.T, s *sched) task {
+				s.addJob(newJob("J", 1))
+				s.setServerState("b", serverUnreachable)
+				s.miss(mustNext(t, s, "a"), "a")
+				return task{}
+			},
+			trigger: func(s *sched, _ task) { s.setServerState("b", serverUsable) },
+		},
+		{
+			name:    "same-tier candidate unreachable moves failover on",
+			servers: []schedServer{srv("a", 0), srv("b", 0), srv("c", 1)},
+			waiter:  "c",
+			setup: func(t *testing.T, s *sched) task {
+				s.addJob(newJob("J", 1))
+				s.miss(mustNext(t, s, "a"), "a")
+				return task{}
+			},
+			trigger: func(s *sched, _ task) { s.setServerState("b", serverUnreachable) },
 		},
 		{
 			name:    "setServers removes the best tier",
@@ -958,7 +1304,8 @@ func mix(x uint32) uint32 {
 
 // doc.go "Failover" and sched.go under concurrency: 3 servers in 2 tiers,
 // 4 workers each. Some segments are missing on tier 0 only, some
-// everywhere, some fail transiently. Every segment must end done exactly
+// everywhere, some fail transiently, and server b keeps flapping between
+// unreachable and usable. Every segment must end done exactly
 // once or missing exactly once, never be in flight twice, and never go to
 // a server that already missed it.
 func TestSchedStress(t *testing.T) {
@@ -1097,6 +1444,30 @@ func TestSchedStress(t *testing.T) {
 			}(sv.ID)
 		}
 	}
+	// b flaps between unreachable and usable while the workers run. It
+	// stays a candidate throughout, so the expected outcomes do not change
+	// and no change may return missed segments.
+	toggled := make(chan struct{})
+	go func() {
+		defer close(toggled)
+		for range 25 {
+			select {
+			case <-allDone:
+				return
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Millisecond):
+			}
+			m := s.setServerState("b", serverUnreachable)
+			time.Sleep(time.Millisecond)
+			m = append(m, s.setServerState("b", serverUsable)...)
+			if len(m) != 0 {
+				mu.Lock()
+				problems = append(problems, fmt.Sprintf("unreachable/usable flap returned missed segments: %+v", m))
+				mu.Unlock()
+			}
+		}
+	}()
 	exited := make(chan struct{})
 	go func() {
 		wg.Wait()
@@ -1115,6 +1486,7 @@ func TestSchedStress(t *testing.T) {
 	case <-time.After(testTimeout):
 		t.Fatal("workers did not stop after cancel")
 	}
+	<-toggled
 
 	mu.Lock()
 	defer mu.Unlock()

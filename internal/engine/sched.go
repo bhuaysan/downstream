@@ -29,6 +29,29 @@ var errSchedClosed = errors.New("engine: scheduler closed")
 // whose tried set does not contain its server.
 type sched struct{}
 
+// serverState is the state of a server in the scheduler; see the package
+// doc, "Failover".
+type serverState int
+
+const (
+	// serverUsable: the server gets segments.
+	serverUsable serverState = iota
+	// serverUnreachable: temporarily down. It gets no segments but stays
+	// a candidate for every segment it has not tried.
+	serverUnreachable
+	// serverFailed: login rejected or service refused. It is not a
+	// candidate.
+	serverFailed
+)
+
+// missed is a waiting segment that a server change left without a
+// candidate. The scheduler has already set its missing bit; the caller
+// records it like a Missing result of miss.
+type missed struct {
+	Task   task
+	Result result
+}
+
 // schedServer is a server as the scheduler sees it.
 type schedServer struct {
 	ID       string
@@ -88,17 +111,30 @@ func newSched() *sched {
 	return &sched{}
 }
 
-// setServers replaces the server list. All servers start usable. Tasks
-// whose tried set names a removed server keep the entry; it no longer
-// counts.
-func (s *sched) setServers(servers []schedServer) {}
+// setServers replaces the server list with the enabled servers. New
+// servers start usable; servers that stay keep their state. Removed
+// servers are no longer candidates; tried sets may keep naming them. It
+// returns the waiting segments that the change left without a candidate
+// (see the package doc), already marked missing.
+func (s *sched) setServers(servers []schedServer) []missed {
+	return nil
+}
 
-// setUsable marks a server usable or down. When a server goes down, every
-// queued failover segment that no longer has an untried usable server in
-// its tier moves on to the next tier that has one; a segment with no
-// untried usable server anywhere stays queued (it is never marked missing
-// because a server is down). When no server is usable, next blocks.
-func (s *sched) setUsable(id string, usable bool) {}
+// setServerState changes the state of one server and wakes the workers.
+// Queued failover segments whose tier has no usable candidate left move on
+// to the next tier that has one; segments whose remaining candidates are
+// all unreachable wait in place. Any change returns the waiting segments
+// that are left without a candidate while at least one server is usable
+// or unreachable, already marked missing: after a change to serverFailed,
+// and also when a server comes back after all servers had failed and the
+// only returning servers already tried those segments. Several returned
+// segments are recorded one after another, so only the last one of a job
+// can carry JobDone. While no server is usable or unreachable nothing is
+// marked missing and next blocks for every server. Unknown ids are
+// ignored.
+func (s *sched) setServerState(id string, state serverState) []missed {
+	return nil
+}
 
 // addJob appends a job at the end of the queue order.
 func (s *sched) addJob(j schedJob) {}
@@ -124,7 +160,8 @@ func (s *sched) release(id string, file int) {}
 // normally.
 func (s *sched) setPaused(paused bool) {}
 
-// next blocks until there is a task for server id, and returns it. It
+// next blocks until there is a task for server id (only usable servers
+// get tasks), and returns it. It
 // returns ctx.Err() when ctx is done and errSchedClosed after close. It
 // never polls: complete, miss, requeue, and every change of servers,
 // jobs or pause state wake the waiting workers.
@@ -139,18 +176,23 @@ func (s *sched) complete(t task) result {
 }
 
 // miss records that server did not have the segment (430 or unusable
-// yEnc). It adds server to the tried set and queues the segment for
-// another untried usable server of the same tier, else for the next tier
-// that has one. With none left it sets the missing bit, marks the file
-// dirty and reports Missing.
+// yEnc). It adds server to the tried set and queues the segment for a
+// usable candidate of the same tier, else for the next tier with a usable
+// candidate; only when every remaining candidate is unreachable does the
+// segment wait for them. With no
+// candidate left it sets the missing bit, marks the file dirty and
+// reports Missing, unless no server is usable or unreachable at all: then
+// the segment waits and the result is zero.
 func (s *sched) miss(t task, server string) result {
 	return result{}
 }
 
 // requeue returns a segment unchanged, without a tried mark, to the front
 // of the failover queue of the tier it was handed out in: for cancelled
-// fetches and transient server errors. Segments of removed or paused jobs
-// are dropped instead.
+// fetches and transient server errors. If that tier has no usable
+// candidate left (its server went unreachable meanwhile), the segment
+// moves on like after a miss, still without a tried mark. Segments of
+// removed or paused jobs are dropped instead.
 func (s *sched) requeue(t task) {}
 
 // snapshot returns copies of the bitmaps of every file that changed since

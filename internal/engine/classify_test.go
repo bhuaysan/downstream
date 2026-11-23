@@ -67,15 +67,22 @@ func TestClassifyFetch(t *testing.T) {
 		// cause it.
 		{"500 unknown command", live, &nntp.ResponseError{Code: 500, Msg: "what?"}, outcomeMiss},
 		{"501 syntax error", live, fmt.Errorf("fetch: %w", &nntp.ResponseError{Code: 501, Msg: "bad message-id"}), outcomeMiss},
+		// outcomeMiss: "a part that does not fit the file"; classifyFetch:
+		// "Write errors pass through it too".
+		{"part does not fit the file", live, fmt.Errorf("write seg 3: %w", errBadPart), outcomeMiss},
 
 		// outcomeServerDown: "nntp.ErrAuthFailed, ErrInsecureAuth,
-		// ErrServiceUnavailable from a failed pool".
+		// ErrServiceUnavailable".
 		{"auth failed", live, nntp.ErrAuthFailed, outcomeServerDown},
 		{"auth failed 481", live, fmt.Errorf("dial: %w", &nntp.ResponseError{Code: 481}), outcomeServerDown},
 		{"auth failed 482", live, &nntp.ResponseError{Code: 482}, outcomeServerDown},
 		{"insecure auth", live, fmt.Errorf("dial: %w", nntp.ErrInsecureAuth), outcomeServerDown},
 		{"service unavailable", live, nntp.ErrServiceUnavailable, outcomeServerDown},
 		{"service unavailable 502", live, &nntp.ResponseError{Code: 502}, outcomeServerDown},
+		// worker.go outcomeServerDown: "ErrAuthRequired that survived the
+		// pool's own re-login".
+		{"auth required", live, fmt.Errorf("fetch: %w", nntp.ErrAuthRequired), outcomeServerDown},
+		{"auth required 480", live, &nntp.ResponseError{Code: 480}, outcomeServerDown},
 
 		// outcomeRetry: "connection lost, dial error, timeout"; "Unknown
 		// errors are transient."
@@ -94,10 +101,12 @@ func TestClassifyFetch(t *testing.T) {
 		{"cancelled ctx with context error", cancelled, context.Canceled, outcomeRetry},
 		{"cancelled ctx with 430", cancelled, nntp.ErrNoSuchArticle, outcomeRetry},
 		{"cancelled ctx with auth failure", cancelled, nntp.ErrAuthFailed, outcomeRetry},
+		{"cancelled ctx with auth required", cancelled, nntp.ErrAuthRequired, outcomeRetry},
 		{"cancelled ctx with body too large", cancelled, nntp.ErrBodyTooLarge, outcomeRetry},
 		{"cancelled ctx with ENOSPC", cancelled, enospc, outcomeRetry},
 
-		// outcomeDiskFull: "writing hit ENOSPC".
+		// classifyFetch: "Write errors pass through it too, so an error
+		// matching syscall.ENOSPC gives outcomeDiskFull."
 		{"ENOSPC wrapped", live, enospc, outcomeDiskFull},
 		{"ENOSPC bare", live, syscall.ENOSPC, outcomeDiskFull},
 		{"ENOSPC in os.SyscallError", live, os.NewSyscallError("fallocate", syscall.ENOSPC), outcomeDiskFull},

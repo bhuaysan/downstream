@@ -27,14 +27,25 @@
 // # Failover
 //
 // Servers are grouped into tiers by priority (lowest number first);
-// servers with the same number share a tier and its load. A segment starts
-// in the best tier that has a usable server. On 430 (or a body that is not
-// usable yEnc) the server is added to the segment's tried set and the
-// segment moves to another untried usable server of the same tier, then to
-// the next tier. A segment is missing only when every usable server has
-// missed it. A server that is down (login rejected, unreachable) is not
-// usable and does not count; with no usable server the engine waits
-// instead of marking segments missing.
+// servers with the same number share a tier and its load. A server is in
+// one of three states:
+//
+//   - usable: it gets segments;
+//   - unreachable: it failed transiently maxTransient times in a row and is
+//     retried after a backoff. It gets no segments but is still a candidate
+//     for every segment it has not tried, so segments wait for it;
+//   - failed: it rejected the login or refused service. It is no longer a
+//     candidate until ReloadServers resets it. Disabled and removed servers
+//     are not candidates either.
+//
+// A segment starts in the best tier that has a usable server. On 430 (or a
+// body that is not usable yEnc) the server is added to the segment's tried
+// set and the segment moves to another candidate of the same tier, then to
+// the next tier with a candidate. A segment with no candidate left is
+// missing, unless no server is usable or unreachable at all: then the
+// engine waits with a warning instead of marking the queue missing. A
+// server becoming failed, disabled or removed can leave waiting segments
+// without a candidate; they become missing at that moment.
 //
 // Cancellation is told apart from server failure by ctx.Err() of the
 // caller's context, never by the error chain: an nntp dial timeout matches

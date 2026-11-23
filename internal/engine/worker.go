@@ -18,17 +18,18 @@ type outcome int
 const (
 	// outcomeDone: the body decoded (possibly damaged) and was written.
 	outcomeDone outcome = iota
-	// outcomeMiss: the server does not have a usable copy (430, no or
-	// invalid yEnc header, a size beyond the file's cap).
+	// outcomeMiss: the server does not have a usable copy (430, body too
+	// large, 500/501 for this article, no or invalid yEnc header, a part
+	// that does not fit the file).
 	outcomeMiss
 	// outcomeRetry: the fetch was cancelled or hit a transient error
 	// (connection lost, dial error, timeout); the segment is requeued
 	// without a tried mark.
 	outcomeRetry
 	// outcomeServerDown: the server rejected the login or refused
-	// service (nntp.ErrAuthFailed, ErrInsecureAuth, ErrServiceUnavailable
-	// from a failed pool); the segment is requeued and the server is
-	// marked down.
+	// service (nntp.ErrAuthFailed, ErrInsecureAuth, ErrServiceUnavailable,
+	// and ErrAuthRequired that survived the pool's own re-login); the
+	// segment is requeued and the server becomes serverFailed.
 	outcomeServerDown
 	// outcomeDiskFull: writing hit ENOSPC; the segment is requeued and
 	// the engine pauses all downloads.
@@ -37,13 +38,15 @@ const (
 
 // classifyFetch maps the error of a fetch to an outcome. ctx is the
 // context the fetch ran with: when ctx.Err() is not nil the outcome is
-// outcomeRetry whatever err says. Unknown errors are transient.
+// outcomeRetry whatever err says. Write errors pass through it too, so an
+// error matching syscall.ENOSPC gives outcomeDiskFull. Unknown errors are
+// transient.
 func classifyFetch(ctx context.Context, err error) outcome {
 	return outcomeRetry
 }
 
 // maxTransient is the number of transient errors in a row, without a
-// success in between, after which a server counts as unreachable. It is
+// success in between, after which a server becomes serverUnreachable. It is
 // tried again after a backoff from serverRetryMin doubling to
 // serverRetryMax.
 const maxTransient = 5
