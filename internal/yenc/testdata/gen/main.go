@@ -6,7 +6,7 @@
 // importing the downstream packages, so the fixtures are independent of
 // yenc.Encode and of yenc.Decode. Run from the repository root:
 //
-//	go run ./internal/yenc/testdata/gen
+//	go run ./internal/yenc/testdata/gen/main.go
 package main
 
 import (
