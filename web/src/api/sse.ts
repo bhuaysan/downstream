@@ -49,8 +49,16 @@ export function openEventStream(
     }
     for (const type of eventTypes) {
       es.addEventListener(type, (message) => {
-        // The server sends the payload that belongs to `type` as JSON.
-        const data: unknown = JSON.parse((message as MessageEvent<string>).data)
+        // The server sends the payload that belongs to `type` as JSON. A
+        // broken event is dropped: the next one, or the refetch after a
+        // reconnect, brings the cache back in line.
+        let data: unknown
+        try {
+          data = JSON.parse((message as MessageEvent<string>).data)
+        } catch (err) {
+          console.warn(`Dropped a malformed ${type} event`, err)
+          return
+        }
         onEvent({ type, data } as ServerEvent)
       })
     }

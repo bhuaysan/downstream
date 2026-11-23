@@ -107,6 +107,7 @@ export function StatusLine() {
 
 function ConnectionDot({ state }: { state: ReturnType<typeof useConnection> }) {
   const label = {
+    connecting: 'Connecting to Downstream',
     connected: 'Connected to Downstream',
     reconnecting: 'Reconnecting to Downstream',
     offline: "Can't reach Downstream",
@@ -119,6 +120,7 @@ function ConnectionDot({ state }: { state: ReturnType<typeof useConnection> }) {
       className={cn(
         'size-2 shrink-0 rounded-full',
         state === 'connected' && 'bg-ok',
+        state === 'connecting' && 'border-[1.5px] border-line-strong',
         state === 'reconnecting' && 'border-[1.5px] border-dashed border-warn',
         state === 'offline' && 'rounded-[2px] bg-danger',
       )}

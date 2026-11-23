@@ -10,9 +10,9 @@ import type { ConnectionState } from './types'
 export function useConnection(): ConnectionState {
   const { data } = useQuery<ConnectionState>({
     queryKey: queryKeys.connection,
-    queryFn: () => 'reconnecting',
+    queryFn: () => 'connecting',
     enabled: false,
-    initialData: 'reconnecting',
+    initialData: 'connecting',
     staleTime: Infinity,
   })
   return data

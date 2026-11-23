@@ -392,4 +392,5 @@ export type ServerEvent =
   | { type: 'history.added'; data: HistoryItem }
   | { type: 'search.snapshot'; data: SearchSnapshot }
 
-export type ConnectionState = 'connected' | 'reconnecting' | 'offline'
+/** `connecting` until the event stream first opens; `reconnecting` after a drop. */
+export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'offline'

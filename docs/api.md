@@ -127,9 +127,9 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 | `search.snapshot` | `SearchSnapshot` | An indexer of a running search answered, failed or timed out |
 
 - Every state change of a job is saved before it is published (CLAUDE.md, job states).
-- On connect the UI refetches its queries, so the stream sends no initial dump.
+- The stream sends no initial dump; see the refetch rule below.
 - `job.updated` carries the `Job` only. Files, stages and the log come from `GET /api/jobs/{id}`; when a `job.updated` changes a job's `state`, an open detail view fetches it again.
-- The UI never polls. It shows `reconnecting` while the browser retries and `offline` after about 10 seconds without a connection.
+- The UI never polls. It shows `connecting` until the stream first opens, `reconnecting` while the browser retries after a drop, and `offline` after about 10 seconds without a connection. Every time the stream (re)opens, the UI refetches what is on screen, because events sent before that are lost.
 
 ## Open points
 

@@ -14,22 +14,16 @@ export function useServerEvents(): void {
   const qc = useQueryClient()
 
   useEffect(() => {
-    let wasConnected = false
-    let missedEvents = false
     return client.subscribe(
       (event) => {
         applyEvent(qc, event)
       },
       (state) => {
         qc.setQueryData(queryKeys.connection, state)
-        if (state !== 'connected') {
-          missedEvents = wasConnected
-          return
-        }
-        wasConnected = true
-        // Events during the gap are lost, so refetch whatever is on screen.
-        if (missedEvents) {
-          missedEvents = false
+        // Events sent before this connection opened are lost: on the first
+        // connect those since the first fetch, on a reconnect those during
+        // the gap. Refetch whatever is on screen either way.
+        if (state === 'connected') {
           void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'connection' })
         }
       },
