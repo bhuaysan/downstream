@@ -1,9 +1,14 @@
-//nolint:unused // Contract stub: the tests written next use it; the implementation removes this line.
 package engine
 
 import (
+	"cmp"
 	"errors"
+	"fmt"
+	"hash/crc32"
+	"maps"
 	"os"
+	"slices"
+	"sync"
 
 	"downstream/internal/yenc"
 )
@@ -13,10 +18,43 @@ import (
 // its range ends beyond FileSize. The worker treats it as a miss.
 var errBadPart = errors.New("engine: part does not fit the file")
 
+// errWriterClosed is returned by write after close.
+var errWriterClosed = errors.New("engine: file writer closed")
+
 // fileWriter assembles one file of a job. Its methods are safe for
 // concurrent use; write calls for different segments run in parallel
-// (os.File.WriteAt is safe for that).
-type fileWriter struct{}
+// (os.File.WriteAt is safe for that). The engine never calls close while
+// a write is running.
+//
+// Locks: syncMu serialises sync and close, so a sync never returns while
+// another one is still flushing; mu guards the fields below it. The order
+// is syncMu → mu. WriteAt and Sync run without mu.
+type fileWriter struct {
+	root      *os.Root
+	name      string
+	segments  int
+	maxSize   int64
+	knownSize int64
+
+	syncMu sync.Mutex
+
+	mu       sync.Mutex
+	f        *os.File
+	fileSize int64 // decoded size, set when the file is opened
+	dirty    bool  // written since the last sync
+	closed   bool
+	// pieces are the parts written in this session, by segment index.
+	pieces     map[int]piece
+	fileCRC    uint32
+	hasFileCRC bool
+}
+
+// piece is one written part, for checkCRC.
+type piece struct {
+	begin  int64
+	length int64
+	crc    uint32
+}
 
 // newFileWriter prepares a writer for the file name inside root (the job
 // directory, opened with os.OpenRoot so the file cannot escape it). name
@@ -25,7 +63,14 @@ type fileWriter struct{}
 // the size saved by an earlier run, 0 when unknown. It does not touch the
 // disk.
 func newFileWriter(root *os.Root, name string, segments int, maxSize, knownSize int64) *fileWriter {
-	return &fileWriter{}
+	return &fileWriter{
+		root:      root,
+		name:      name,
+		segments:  segments,
+		maxSize:   maxSize,
+		knownSize: knownSize,
+		pieces:    map[int]piece{},
+	}
 }
 
 // write stores one decoded part (Data may come from a damaged part) as
@@ -38,18 +83,118 @@ func newFileWriter(root *os.Root, name string, segments int, maxSize, knownSize 
 // not fit, and the wrapped OS error otherwise (ENOSPC must stay matchable
 // with errors.Is(err, syscall.ENOSPC)).
 func (w *fileWriter) write(p yenc.Part, seg int) error {
-	return errNotImplemented
+	f, err := w.open(p)
+	if err != nil {
+		return err
+	}
+	data := p.Data[:min(int64(len(p.Data)), p.End-p.Begin)]
+	if _, err := f.WriteAt(data, p.Begin); err != nil {
+		return fmt.Errorf("write %s at offset %d: %w", w.name, p.Begin, err)
+	}
+	crc := p.CRC
+	if len(data) != len(p.Data) {
+		crc = crc32.ChecksumIEEE(data)
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.dirty = true
+	w.pieces[seg] = piece{begin: p.Begin, length: int64(len(data)), crc: crc}
+	if p.HasFileCRC {
+		w.fileCRC, w.hasFileCRC = p.FileCRC, true
+	}
+	return nil
+}
+
+// open checks that p fits the file and returns the open file, creating
+// and pre-allocating it on the first write.
+func (w *fileWriter) open(p yenc.Part) (*os.File, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil, errWriterClosed
+	}
+	if err := w.fits(p); err != nil {
+		return nil, err
+	}
+	if w.f != nil {
+		return w.f, nil
+	}
+	f, err := w.root.OpenFile(w.name, os.O_WRONLY|os.O_CREATE, 0o640)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", w.name, err)
+	}
+	if err := preallocate(f, p.FileSize); err != nil {
+		_ = f.Close()
+		return nil, fmt.Errorf("pre-allocate %s: %w", w.name, err)
+	}
+	w.f, w.fileSize = f, p.FileSize
+	return f, nil
+}
+
+// fits returns errBadPart when p does not fit the file. The caller holds
+// w.mu.
+func (w *fileWriter) fits(p yenc.Part) error {
+	size := w.fileSize
+	if size == 0 {
+		size = w.knownSize
+	}
+	switch {
+	case p.FileSize > w.maxSize:
+		return fmt.Errorf("%w: %s: size %d above the cap of %d", errBadPart, w.name, p.FileSize, w.maxSize)
+	case p.Begin < 0 || p.End < p.Begin || p.End > p.FileSize:
+		return fmt.Errorf("%w: %s: range [%d,%d) outside a %d byte file", errBadPart, w.name, p.Begin, p.End, p.FileSize)
+	case size > 0 && p.FileSize != size:
+		return fmt.Errorf("%w: %s: size %d, the file has %d", errBadPart, w.name, p.FileSize, size)
+	}
+	return nil
+}
+
+// preallocate sets the size of f to size unless it already has it, which
+// keeps the data of an earlier run.
+func preallocate(f *os.File, size int64) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+	if fi.Size() == size {
+		return nil
+	}
+	if err := f.Truncate(size); err != nil {
+		return fmt.Errorf("truncate: %w", err)
+	}
+	return nil
 }
 
 // size returns the decoded file size once known, else 0.
 func (w *fileWriter) size() int64 {
-	return 0
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.fileSize > 0 {
+		return w.fileSize
+	}
+	return w.knownSize
 }
 
 // sync fsyncs the file if anything was written since the last sync. It is
 // a no-op before the first write.
 func (w *fileWriter) sync() error {
-	return errNotImplemented
+	w.syncMu.Lock()
+	defer w.syncMu.Unlock()
+	w.mu.Lock()
+	f, dirty := w.f, w.dirty && !w.closed
+	w.dirty = false
+	w.mu.Unlock()
+	if f == nil || !dirty {
+		return nil
+	}
+	if err := f.Sync(); err != nil {
+		w.mu.Lock()
+		w.dirty = true
+		w.mu.Unlock()
+		return fmt.Errorf("sync %s: %w", w.name, err)
+	}
+	return nil
 }
 
 // checkCRC compares the whole-file crc32 from =yend with the part CRCs
@@ -57,11 +202,45 @@ func (w *fileWriter) sync() error {
 // possible: no part carried a file CRC, or not every segment was written
 // in this session (missing segments, resumed file).
 func (w *fileWriter) checkCRC() (match, checked bool) {
-	return false, false
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.hasFileCRC || len(w.pieces) != w.segments {
+		return false, false
+	}
+	pieces := slices.SortedFunc(maps.Values(w.pieces), func(a, b piece) int { return cmp.Compare(a.begin, b.begin) })
+
+	var crc uint32
+	var offset int64
+	for _, p := range pieces {
+		if p.begin != offset {
+			return false, true // a gap or an overlap
+		}
+		crc = yenc.CombineCRC(crc, p.crc, p.length)
+		offset += p.length
+	}
+	return offset == w.fileSize && crc == w.fileCRC, true
 }
 
 // close syncs and closes the file. It is safe to call more than once and
 // before the first write.
 func (w *fileWriter) close() error {
-	return errNotImplemented
+	w.syncMu.Lock()
+	defer w.syncMu.Unlock()
+	w.mu.Lock()
+	f, dirty := w.f, w.dirty
+	w.f, w.dirty, w.closed = nil, false, true
+	w.mu.Unlock()
+	if f == nil {
+		return nil
+	}
+	var syncErr error
+	if dirty {
+		if err := f.Sync(); err != nil {
+			syncErr = fmt.Errorf("sync %s: %w", w.name, err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		return errors.Join(syncErr, fmt.Errorf("close %s: %w", w.name, err))
+	}
+	return syncErr
 }

@@ -3,7 +3,12 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"syscall"
 	"time"
+
+	"downstream/internal/nntp"
+	"downstream/internal/yenc"
 )
 
 // fetcher fetches an article body. *nntp.Pool implements it; unit tests
@@ -44,7 +49,42 @@ const (
 // error matching syscall.ENOSPC gives outcomeDiskFull. Unknown errors are
 // transient.
 func classifyFetch(ctx context.Context, err error) outcome {
-	return outcomeRetry
+	switch {
+	case ctx.Err() != nil:
+		return outcomeRetry
+	case errors.Is(err, syscall.ENOSPC):
+		return outcomeDiskFull
+	case errors.Is(err, nntp.ErrNoSuchArticle), errors.Is(err, nntp.ErrBodyTooLarge),
+		errors.Is(err, errBadPart), isRequestError(err):
+		return outcomeMiss
+	case errors.Is(err, nntp.ErrAuthFailed), errors.Is(err, nntp.ErrInsecureAuth),
+		errors.Is(err, nntp.ErrServiceUnavailable), errors.Is(err, nntp.ErrAuthRequired):
+		return outcomeServerDown
+	default:
+		return outcomeRetry
+	}
+}
+
+// isRequestError reports a 500 or 501 reply: the request failed on this
+// server (nntp.md "Error codes that matter": "log and fail the request"),
+// for example for a malformed message-id from the NZB.
+func isRequestError(err error) bool {
+	var re *nntp.ResponseError
+	return errors.As(err, &re) && (re.Code == 500 || re.Code == 501)
+}
+
+// classifyWrite maps an error of fileWriter.write: errBadPart is a miss, a
+// cancelled fetch is retried, and every other write error is a disk
+// problem (outcomeDiskFull), never a server error.
+func classifyWrite(ctx context.Context, err error) outcome {
+	switch {
+	case ctx.Err() != nil:
+		return outcomeRetry
+	case errors.Is(err, errBadPart):
+		return outcomeMiss
+	default:
+		return outcomeDiskFull
+	}
 }
 
 // maxTransient is the number of transient errors in a row, without a
@@ -63,7 +103,14 @@ const (
 // outcomeDone with damaged set (yenc.md "Validation": write the bytes,
 // par2 repairs); every other error gives outcomeMiss.
 func classifyPart(err error) (o outcome, damaged bool) {
-	return outcomeMiss, false
+	switch {
+	case err == nil:
+		return outcomeDone, false
+	case errors.Is(err, yenc.ErrCRCMismatch), errors.Is(err, yenc.ErrSizeMismatch), errors.Is(err, yenc.ErrTruncated):
+		return outcomeDone, true
+	default:
+		return outcomeMiss, false
+	}
 }
 
 // diskLowBytes is the free space below which the status carries
