@@ -20,9 +20,23 @@
 //
 // # Locks
 //
-// The engine mutex guards command ordering and store writes; the scheduler
-// has its own mutex. The order is always engine → scheduler. Workers never
-// take the engine mutex while they hold the scheduler's.
+// The engine has three mutexes, always taken in this order:
+//
+//   - the command mutex serialises the commands and Run's startup.
+//     Commands that wait for goroutines hold it while they wait:
+//     DeleteJob for the workers that write the job's files, ReloadServers
+//     for the runners it stops. Workers never take it.
+//   - the checkpoint mutex serialises checkpoints, from the snapshot to
+//     the end of store.SaveProgress, so an older snapshot is never saved
+//     over a newer one.
+//   - the engine mutex guards the in-memory queue, the counters and the
+//     warnings. State changes are saved to the store and published while
+//     it is held, so events come out in the order of the changes.
+//
+// The scheduler and the event broker have their own mutexes, taken after
+// the engine mutex and never the other way round: workers never take the
+// engine mutex while they hold the scheduler's. A file writer's locks are
+// always the innermost.
 //
 // # Failover
 //
@@ -46,6 +60,11 @@
 // engine waits with a warning instead of marking the queue missing. A
 // server becoming failed, disabled or removed can leave waiting segments
 // without a candidate; they become missing at that moment.
+//
+// A server's state changes only in its runner, after the runner stopped
+// its workers, or in ReloadServers, after it stopped that runner. So the
+// server of a worker that requeues a segment is always usable, and
+// requeue never has to mark a segment missing.
 //
 // Cancellation is told apart from server failure by ctx.Err() of the
 // caller's context, never by the error chain: an nntp dial timeout matches
