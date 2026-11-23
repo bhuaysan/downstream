@@ -10,6 +10,14 @@ import type { HistoryItem } from '../../api/types'
 export function useNewFlash(items: HistoryItem[]): ReadonlySet<string> {
   const previous = useRef<string[]>([])
   const [flashing, setFlashing] = useState<ReadonlySet<string>>(new Set())
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     const before = previous.current
@@ -24,7 +32,8 @@ export function useNewFlash(items: HistoryItem[]): ReadonlySet<string> {
     const arrived = ids.slice(0, at).filter((id) => !known.has(id))
     if (arrived.length > 0) {
       setFlashing(new Set(arrived))
-      window.setTimeout(() => {
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => {
         setFlashing(new Set())
       }, 1000)
     }

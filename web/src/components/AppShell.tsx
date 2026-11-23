@@ -14,6 +14,7 @@ import { StatusLine } from './StatusLine'
 import { ThemeToggle } from './ThemeToggle'
 import { Icon, type IconName } from './ui/Icon'
 import { Kbd } from './ui/Kbd'
+import { useNewFailures } from './useNewFailures'
 import { useQueuePause } from './useQueuePause'
 
 const nav: {
@@ -33,6 +34,7 @@ export function AppShell(): JSX.Element {
   const navigate = useNavigate()
   const { data: status } = useStatus()
   const pause = useQueuePause()
+  const newFailures = useNewFailures()
   const connection = useConnection()
   const [helpOpen, setHelpOpen] = useState(false)
 
@@ -102,6 +104,12 @@ export function AppShell(): JSX.Element {
                     {item.label}
                     {item.to === '/queue' && status && status.jobsActive > 0 && (
                       <span className="font-mono text-xs text-muted">{status.jobsActive}</span>
+                    )}
+                    {item.to === '/history' && newFailures > 0 && (
+                      <span className="font-mono text-xs text-danger">
+                        {newFailures}
+                        <span className="sr-only"> new failed</span>
+                      </span>
                     )}
                   </span>
                   <span aria-hidden="true" className="font-mono text-2xs text-subtle">

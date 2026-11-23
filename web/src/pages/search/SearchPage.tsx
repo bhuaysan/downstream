@@ -9,6 +9,7 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Select } from '../../components/ui/Field'
 import { useToast } from '../../components/ui/toastContext'
+import { focusQueryInput } from '../../lib/focusQuery'
 import { FacetPanel } from './FacetPanel'
 import { IndexerStrip } from './IndexerStrip'
 import { QueryBar } from './QueryBar'
@@ -56,6 +57,13 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [grabbing, setGrabbing] = useState<ReadonlySet<string>>(new Set())
   const resultsRef = useRef<HTMLDivElement>(null)
+
+  // Opening the app (or clearing the query) puts the cursor in the field.
+  useEffect(() => {
+    if (!q) {
+      focusQueryInput()
+    }
+  }, [q])
 
   const { mutate: startSearch } = start
   useEffect(() => {

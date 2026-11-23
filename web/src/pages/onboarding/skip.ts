@@ -1,8 +1,8 @@
 const key = 'downstream.onboarding'
 
-// The setup is offered once per browser session, or never again once the
-// user skipped it. Storage can be blocked; then the flow is simply offered
-// again on the next load.
+// The setup is offered once per browser session: offering or skipping it is
+// remembered in sessionStorage, which a new session starts empty. Storage
+// can be blocked; then the flow is simply offered again on the next load.
 
 export function setupWasOffered(): boolean {
   try {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { Field, Input } from '../../components/ui/Field'
 import { Switch } from '../../components/ui/Switch'
@@ -25,10 +25,17 @@ export function IndexerFields({
 }: Props) {
   const [moved, setMoved] = useState(false)
 
-  const setUrl = (text: string) => {
-    const split = splitApiKey(text)
-    setMoved(split !== null)
-    onChange(split ? { ...draft, url: split.url, apiKey: split.apiKey } : { ...draft, url: text })
+  // A pasted URL with ?apikey=... is split at once; a typed one only when
+  // the field is left, so the key is not cut apart while it is being typed.
+  const pasted = useRef(false)
+  const setUrl = (text: string, split: boolean) => {
+    const parts = split ? splitApiKey(text) : null
+    if (parts) {
+      setMoved(true)
+      onChange({ ...draft, url: parts.url, apiKey: parts.apiKey })
+    } else {
+      onChange({ ...draft, url: text })
+    }
   }
 
   return (
@@ -72,10 +79,15 @@ export function IndexerFields({
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
+            onPaste={() => {
+              pasted.current = true
+            }}
             onChange={(e) => {
-              setUrl(e.target.value)
+              setUrl(e.target.value, pasted.current)
+              pasted.current = false
             }}
             onBlur={() => {
+              setUrl(draft.url, true)
               touch('url')
             }}
           />

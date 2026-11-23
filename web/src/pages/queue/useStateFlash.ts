@@ -6,6 +6,14 @@ import type { Job, JobState } from '../../api/types'
 export function useStateFlash(jobs: Job[] | undefined): ReadonlySet<string> {
   const previous = useRef(new Map<string, JobState>())
   const [flashing, setFlashing] = useState<ReadonlySet<string>>(new Set())
+  const timer = useRef<number | undefined>(undefined)
+
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current)
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!jobs) {
@@ -20,7 +28,8 @@ export function useStateFlash(jobs: Job[] | undefined): ReadonlySet<string> {
     previous.current = new Map(jobs.map((j) => [j.id, j.state]))
     if (changed.length > 0) {
       setFlashing(new Set(changed))
-      window.setTimeout(() => {
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(() => {
         setFlashing(new Set())
       }, 1000)
     }
