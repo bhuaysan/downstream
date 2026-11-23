@@ -129,7 +129,9 @@
 // segments are downloaded again and a crash cannot bring the old bits
 // back. If saving fails, the job stays held and the next flusher run tries
 // again. A recheck that clears nothing for a job that was about to finish
-// finishes it. A file that cannot be closed pauses the queue.
+// finishes it. A file that cannot be closed may not have its data on disk:
+// the queue pauses, and the file stays out of checkpoints until the user
+// resumes. The same holds for a completed file whose close fails.
 //
 // The scheduler's JobDone is authoritative: when it arrives while another
 // worker has not yet recorded its file as complete, the job is finished as

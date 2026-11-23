@@ -86,6 +86,9 @@ type jobFile struct {
 	damaged   int
 	doneBytes int64 // NZB bytes of the done segments
 	doneSegs  int   // done segments
+	// unsynced: closing the file failed, so its data may not be on disk;
+	// it stays out of checkpoints until the queue is resumed.
+	unsynced bool
 	// writer is created on the first write.
 	writer *fileWriter
 }
@@ -319,8 +322,8 @@ func (e *Engine) renumber() {
 
 // closeFiles closes the files and the directory of a job that no worker
 // writes to any more. They are opened again on the next write; each file
-// keeps its size for that. It returns the errors of closing. The caller
-// holds e.mu.
+// keeps its size for that. A file that cannot be closed is marked
+// unsynced. It returns the errors of closing. The caller holds e.mu.
 func (e *Engine) closeFiles(j *job) error {
 	var errs []error
 	for _, f := range j.files {
@@ -331,6 +334,7 @@ func (e *Engine) closeFiles(j *job) error {
 			f.knownSize = size
 		}
 		if err := f.writer.close(); err != nil {
+			f.unsynced = true
 			errs = append(errs, err)
 		}
 		f.writer = nil

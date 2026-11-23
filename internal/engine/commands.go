@@ -565,7 +565,14 @@ func (e *Engine) setJobPaused(ctx context.Context, id string, paused bool) error
 // disk warning. The caller holds e.mu.
 func (e *Engine) setPausedLocked(paused bool) {
 	if !paused {
+		// The user resumed after a disk warning: files whose close
+		// failed may be saved again.
 		e.diskWarning = nil
+		for _, j := range e.queue {
+			for _, f := range j.files {
+				f.unsynced = false
+			}
+		}
 	}
 	if e.paused != paused {
 		e.paused = paused
