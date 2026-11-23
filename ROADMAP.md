@@ -2,9 +2,9 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0 is merged: the daemon starts, serves the UI shell from the binary and answers `/api/health`. Next: M1, and D1 in parallel.
+**Status:** M0 is merged: the daemon starts, serves the UI shell from the binary and answers `/api/health`. M1 (protocol layer) is complete on `feat/m1-protocol` and waiting for the merge decision. Next: M2, and D1 in parallel.
 
-Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
+Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
 
 **Order:** M0 first. Then the backend milestones M1 → M4 run in sequence, and the design track **D1** runs in parallel to them in its own worktree (branch `feat/d1-ui-design`). M5 connects the D1 prototype to the real API and needs both D1 and M4. M6 comes last.
 
@@ -74,24 +74,24 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 ---
 
 ## M1: Protocol layer (`feat/m1-protocol`)
-- [ ] `nzb`:
-  - [ ] Parse files, segments (number, bytes, message-id), groups and meta (password, title)
-  - [ ] Classify files: par2 index, par2 volume, rar volume, other
-- [ ] `yenc`:
-  - [ ] Decode `=ybegin` / `=ypart` / `=yend`, with escaping and dot-stuffing
-  - [ ] Check CRC32 per part and for the whole file
-  - [ ] Return part begin/end offsets
-- [ ] `nntp` client:
-  - [ ] TLS and plain connections, `AUTHINFO USER/PASS`
-  - [ ] `BODY <id>`, `STAT`, `GROUP`, `DATE`
-  - [ ] Map response codes to errors: `ErrNoSuchArticle` (430), auth failure, too many connections
-- [ ] `nntp` pipelining: several `BODY` commands in flight per connection, with a configurable depth
-- [ ] `nntp` pool:
-  - [ ] One pool per server, connection limit, idle timeout, reconnect with backoff
-  - [ ] Test-connection helper for the UI
-- [ ] `nntptest`:
-  - [ ] In-process fake server with configurable articles, auth, 430s, delays and dropped connections
-  - [ ] Helper that turns a file into yEnc articles plus a matching NZB
+- [x] `nzb`:
+  - [x] Parse files, segments (number, bytes, message-id), groups and meta (password, title)
+  - [x] Classify files: par2 index, par2 volume, rar volume, other
+- [x] `yenc`:
+  - [x] Decode `=ybegin` / `=ypart` / `=yend`, with escaping and dot-stuffing
+  - [x] Check CRC32 per part and for the whole file
+  - [x] Return part begin/end offsets
+- [x] `nntp` client:
+  - [x] TLS and plain connections, `AUTHINFO USER/PASS`
+  - [x] `BODY <id>`, `STAT`, `GROUP`, `DATE`
+  - [x] Map response codes to errors: `ErrNoSuchArticle` (430), auth failure, too many connections
+- [x] `nntp` pipelining: several `BODY` commands in flight per connection, with a configurable depth
+- [x] `nntp` pool:
+  - [x] One pool per server, connection limit, idle timeout, reconnect with backoff
+  - [x] Test-connection helper for the UI
+- [x] `nntptest`:
+  - [x] In-process fake server with configurable articles, auth, 430s, delays and dropped connections
+  - [x] Helper that turns a file into yEnc articles plus a matching NZB
 
 **Done when:**
 - The decoder tests pass against reference vectors, including CRC mismatches.
