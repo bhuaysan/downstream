@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"cmp"
+	"slices"
 	"time"
 
 	"downstream/internal/store"
@@ -113,4 +115,94 @@ type StatusView struct {
 	Warnings  []Warning
 	// SpeedHistory holds the last 60 one-second samples, oldest first.
 	SpeedHistory []int64
+}
+
+// jobViewOf converts a stored job, without live values.
+func jobViewOf(rec store.Job) JobView {
+	return JobView{
+		ID:              rec.ID,
+		Name:            rec.Name,
+		Category:        rec.Category,
+		State:           rec.State,
+		Position:        rec.Position,
+		SizeBytes:       rec.SizeBytes,
+		DoneBytes:       rec.DoneBytes,
+		MissingArticles: rec.MissingArticles,
+		TotalArticles:   rec.TotalArticles,
+		Source:          rec.Source,
+		AddedAt:         rec.AddedAt,
+	}
+}
+
+// view returns the live view of a job. The caller holds Engine.mu.
+func (j *job) view() JobView {
+	v := jobViewOf(j.rec)
+	v.Speed = j.speed()
+	if j.rec.State == store.StateDownloading {
+		v.ETA = eta(j.leftBytes(), v.Speed)
+	}
+	return v
+}
+
+// fileViews returns the live files of a job. The caller holds Engine.mu.
+func (j *job) fileViews() []FileView {
+	out := make([]FileView, len(j.files))
+	for i, f := range j.files {
+		out[i] = FileView{Name: f.name, SizeBytes: f.sizeBytes, DoneBytes: f.doneBytes, Kind: f.kind.String(), HeldBack: f.heldBack}
+	}
+	return out
+}
+
+// fileViewsOf converts stored files of a job that is not in memory. The
+// segment sizes are in the NZB, so DoneBytes is estimated from the share
+// of done bits; a finished job has no bitmaps left and counts complete
+// files as done.
+func fileViewsOf(files []store.JobFile) []FileView {
+	out := make([]FileView, len(files))
+	for i, f := range files {
+		v := FileView{Name: f.Name, SizeBytes: f.SizeBytes, Kind: f.Kind, HeldBack: f.HeldBack}
+		switch {
+		case f.Done != nil && f.Segments > 0:
+			v.DoneBytes = f.SizeBytes * int64(f.Done.Count()) / int64(f.Segments)
+		case f.Complete:
+			v.DoneBytes = f.SizeBytes
+		}
+		out[i] = v
+	}
+	return out
+}
+
+// usageViews names the per-server usage, ordered by server id. Usage of a
+// deleted server carries its id as name.
+func usageViews(usage []store.ServerUsage, servers []store.Server) []ServerUsageView {
+	names := make(map[string]string, len(servers))
+	for _, s := range servers {
+		names[s.ID] = s.Name
+	}
+	out := make([]ServerUsageView, 0, len(usage))
+	for _, u := range usage {
+		name, ok := names[u.ServerID]
+		if !ok {
+			name = u.ServerID
+		}
+		out = append(out, ServerUsageView{ServerID: u.ServerID, ServerName: name, Articles: u.Articles, Bytes: u.Bytes})
+	}
+	slices.SortFunc(out, func(a, b ServerUsageView) int { return cmp.Compare(a.ServerID, b.ServerID) })
+	return out
+}
+
+// withDeltas adds the usage a running job has not saved yet to the stored
+// totals.
+func withDeltas(stored []store.ServerUsage, deltas map[string]*store.ServerUsage) []store.ServerUsage {
+	out := slices.Clone(stored)
+	for _, d := range deltas {
+		i := slices.IndexFunc(out, func(u store.ServerUsage) bool { return u.ServerID == d.ServerID })
+		if i < 0 {
+			out = append(out, *d)
+			continue
+		}
+		out[i].Articles += d.Articles
+		out[i].Bytes += d.Bytes
+	}
+	return out
 }

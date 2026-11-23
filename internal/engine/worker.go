@@ -1,9 +1,9 @@
-//nolint:unused // Contract stub: the tests written next use it; the implementation removes this line.
 package engine
 
 import (
 	"context"
 	"errors"
+	"sync"
 	"syscall"
 	"time"
 
@@ -116,3 +116,144 @@ func classifyPart(err error) (o outcome, damaged bool) {
 // diskLowBytes is the free space below which the status carries
 // WarnDiskLow.
 const diskLowBytes = 1 << 30
+
+// buffers are a worker's own body and decode buffers, reused for every
+// segment.
+type buffers struct {
+	body    []byte
+	decoded []byte
+}
+
+// decodeBuf returns a decode buffer for a body of n bytes; a decoded part
+// is never longer than its body.
+func (b *buffers) decodeBuf(n int) []byte {
+	if cap(b.decoded) < n {
+		b.decoded = make([]byte, n)
+	}
+	return b.decoded[:cap(b.decoded)]
+}
+
+// fetchResult is the outcome of one task.
+type fetchResult struct {
+	outcome outcome
+	err     error
+	// bytes is the body length of a delivered segment.
+	bytes   int
+	damaged bool
+	// transient: a server error that counts toward maxTransient.
+	transient bool
+}
+
+// downReport says why a server must stop working.
+type downReport struct {
+	state serverState // serverUnreachable or serverFailed
+	cause error
+}
+
+// downSignal collects why the workers of a runner must stop. The first
+// report cancels the workers; a failure wins over unreachable.
+type downSignal struct {
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	set    bool
+	report downReport
+}
+
+func (d *downSignal) down(state serverState, cause error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.set || (state == serverFailed && d.report.state != serverFailed) {
+		d.set, d.report = true, downReport{state: state, cause: cause}
+	}
+	d.cancel()
+}
+
+// result returns the report; ok is false when nothing was reported.
+func (d *downSignal) result() (r downReport, ok bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.report, d.set
+}
+
+// worker fetches segments for the runner's server until ctx ends or the
+// scheduler closes.
+func (r *runner) worker(ctx context.Context, pool fetcher, down *downSignal) {
+	var bufs buffers
+	for {
+		t, err := r.e.sched.next(ctx, r.srv.ID)
+		if err != nil {
+			return
+		}
+		r.handle(ctx, pool, t, &bufs, down)
+	}
+}
+
+// handle runs one task and reports it to the scheduler exactly once.
+func (r *runner) handle(ctx context.Context, pool fetcher, t task, b *buffers, down *downSignal) {
+	e := r.e
+	l, err := e.acquire(ctx, t)
+	if err != nil {
+		e.sched.requeue(t)
+		if !errors.Is(err, errJobGone) {
+			e.diskProblem(ctx, err)
+		}
+		return
+	}
+	res := r.fetch(ctx, pool, l, t, b)
+	l.release()
+
+	switch res.outcome {
+	case outcomeDone:
+		r.transient.Store(0)
+		rr := e.sched.complete(t)
+		e.settle(ctx, t, rr, &delivery{server: r.srv.ID, bytes: res.bytes, damaged: res.damaged})
+	case outcomeMiss:
+		r.transient.Store(0)
+		e.log.DebugContext(ctx, "segment not on server", "server", r.srv.Name, "job", t.Job, "file", t.File, "segment", t.Seg, "err", res.err)
+		e.settle(ctx, t, e.sched.miss(t, r.srv.ID), nil)
+	case outcomeRetry:
+		e.sched.requeue(t)
+		if res.transient && r.transient.Add(1) >= maxTransient {
+			down.down(serverUnreachable, res.err)
+		}
+	case outcomeServerDown:
+		e.sched.requeue(t)
+		down.down(serverFailed, res.err)
+	case outcomeDiskFull:
+		e.sched.requeue(t)
+		e.diskProblem(ctx, res.err)
+	}
+}
+
+// fetch fetches, decodes and writes one segment. The fetch runs under a
+// context that ends with the worker (ctx) and with the job, and
+// cancellation is told from server errors by that context's Err (doc.go
+// "Failover").
+func (r *runner) fetch(ctx context.Context, pool fetcher, l *lease, t task, b *buffers) fetchResult {
+	fctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := l.job.onLeave(cancel)
+	defer stop()
+
+	seg := l.file.segments[t.Seg]
+	if err := r.e.limiter.wait(fctx, seg.Bytes); err != nil {
+		return fetchResult{outcome: outcomeRetry, err: err}
+	}
+	body, err := pool.Body(fctx, seg.MessageID, b.body)
+	r.e.limiter.adjust(int64(len(body)) - seg.Bytes)
+	if err != nil {
+		o := classifyFetch(fctx, err)
+		return fetchResult{outcome: o, err: err, transient: o == outcomeRetry && fctx.Err() == nil}
+	}
+	b.body = body
+
+	part, err := yenc.Decode(b.decodeBuf(len(body)), body)
+	o, damaged := classifyPart(err)
+	if o != outcomeDone {
+		return fetchResult{outcome: o, err: err}
+	}
+	if err := l.writer.write(part, t.Seg); err != nil {
+		return fetchResult{outcome: classifyWrite(fctx, err), err: err}
+	}
+	return fetchResult{outcome: outcomeDone, bytes: len(body), damaged: damaged}
+}

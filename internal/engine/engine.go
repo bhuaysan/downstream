@@ -6,7 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
+	"sync"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"downstream/internal/store"
 )
@@ -25,14 +30,18 @@ var (
 	ErrNotRunning = errors.New("engine: not running")
 )
 
-// errNotImplemented is returned by the API stubs until the package is
-// implemented.
-var errNotImplemented = errors.New("engine: not implemented")
-
 // Defaults used when the matching Deps field is zero.
 const (
 	DefaultFlushInterval = 2 * time.Second
 	DefaultWatchInterval = 5 * time.Second
+)
+
+const (
+	// storeTimeout bounds store writes that must not be cancelled with
+	// the caller's context: the final checkpoint and the end of a job.
+	storeTimeout = 10 * time.Second
+	// dirMode is the mode of the directories the engine creates.
+	dirMode = 0o750
 )
 
 // Deps are the engine's dependencies and settings.
@@ -56,14 +65,74 @@ type Deps struct {
 
 // Engine is the download engine. Create it with New and start it with Run.
 // Its methods are safe for concurrent use.
+//
+// Lock order (see the package doc, "Locks"): cmdMu → ckMu → mu → the
+// scheduler's mutex → the broker's.
 type Engine struct {
-	deps Deps
+	deps    Deps
+	log     *slog.Logger
+	events  *broker
+	sched   *sched
+	limiter *limiter
+
+	// cmdMu serialises the commands, including the ones that wait for
+	// goroutines (DeleteJob, ReloadServers), and Run's startup.
+	cmdMu sync.Mutex
+	// ckMu serialises checkpoints, so an older snapshot is never saved
+	// over a newer one.
+	ckMu sync.Mutex
+
+	// mu guards the fields below.
+	mu sync.Mutex
+	// run is set while Run is running and cleared when shutdown begins.
+	run   *runState
+	paths store.Paths
+	jobs  map[string]*job
+	// queue holds the jobs in queue order; queue[i].rec.Position is i.
+	queue      []*job
+	runners    map[string]*runner
+	servers    int // enabled servers
+	paused     bool
+	speedLimit int64
+	// received counts the body bytes fetched since Run started.
+	received       int64
+	meter          *meter
+	freeBytes      int64
+	serverWarnings map[string]Warning
+	diskWarning    *Warning
+}
+
+// runState is what one Run call owns.
+type runState struct {
+	// ctx is Run's context; runners started later derive from it.
+	ctx   context.Context
+	group errgroup.Group
 }
 
 // New returns an engine. It does not touch the store or the disk; Run
 // does.
 func New(d Deps) *Engine {
-	return &Engine{deps: d}
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	if d.FlushInterval <= 0 {
+		d.FlushInterval = DefaultFlushInterval
+	}
+	if d.WatchInterval <= 0 {
+		d.WatchInterval = DefaultWatchInterval
+	}
+	return &Engine{
+		deps:           d,
+		log:            d.Logger,
+		events:         newBroker(),
+		sched:          newSched(),
+		limiter:        newLimiter(0),
+		jobs:           map[string]*job{},
+		runners:        map[string]*runner{},
+		meter:          newMeter(historyLen),
+		freeBytes:      -1,
+		serverWarnings: map[string]Warning{},
+	}
 }
 
 // Run loads the queue from the store, resumes unfinished jobs from their
@@ -81,5 +150,163 @@ func New(d Deps) *Engine {
 // pools, and returns nil. It returns an error only when startup fails or
 // the final checkpoint cannot be saved. Run must be called once.
 func (e *Engine) Run(ctx context.Context) error {
-	return errNotImplemented
+	defer e.events.close()
+	rs, finished, err := e.start(ctx)
+	if err != nil {
+		e.closeJobs()
+		return fmt.Errorf("start engine: %w", err)
+	}
+	for _, j := range finished {
+		e.finishDownload(ctx, j)
+	}
+	<-ctx.Done()
+	return e.stop(ctx, rs)
+}
+
+// start loads the settings and the queue and starts the goroutines. It
+// returns the loaded jobs whose download is already finished.
+func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
+	// AddNZB waits for cmdMu, so no job is stored between loading the
+	// queue and setting e.run.
+	e.cmdMu.Lock()
+	defer e.cmdMu.Unlock()
+
+	paths, err := e.loadPaths(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	limit, err := e.deps.Store.SpeedLimit(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load speed limit: %w", err)
+	}
+	servers, err := e.enabledServers(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	loaded, err := e.loadQueue(ctx, paths.Incomplete)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.paths, e.speedLimit, e.servers = paths, limit, len(servers)
+	e.limiter.setRate(limit)
+	e.sched.setServers(schedServers(servers))
+	var finished []*job
+	for _, l := range loaded {
+		if l.job.downloaded() {
+			finished = append(finished, l.job)
+		}
+		e.enqueue(l.job, l.sched)
+		e.sched.markDirty(l.cleared)
+	}
+
+	rs := &runState{ctx: ctx}
+	e.run = rs
+	for _, srv := range servers {
+		e.startRunner(ctx, rs, srv)
+	}
+	rs.group.Go(func() error { e.flusher(ctx); return nil })
+	rs.group.Go(func() error { e.reporter(ctx); return nil })
+	if paths.Watch != "" {
+		w := &watcher{e: e, dir: paths.Watch, interval: e.deps.WatchInterval}
+		rs.group.Go(func() error { w.run(ctx); return nil })
+	}
+	e.log.InfoContext(ctx, "engine started", "jobs", len(loaded), "servers", len(servers))
+	return rs, finished, nil
+}
+
+// stop shuts the engine down: no more hand-outs, every goroutine stopped,
+// a final checkpoint, all files closed.
+func (e *Engine) stop(ctx context.Context, rs *runState) error {
+	e.mu.Lock()
+	e.run = nil
+	e.mu.Unlock()
+	e.sched.close()
+	// The goroutines only return nil; they log their own errors.
+	_ = rs.group.Wait()
+
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
+	defer cancel()
+	err := e.checkpoint(cctx)
+	e.closeJobs()
+	if err != nil {
+		return fmt.Errorf("final checkpoint: %w", err)
+	}
+	e.log.InfoContext(cctx, "engine stopped")
+	return nil
+}
+
+// loadPaths returns the stored paths with the defaults under DataDir, and
+// creates the incomplete and watch folders.
+func (e *Engine) loadPaths(ctx context.Context) (store.Paths, error) {
+	p, err := e.deps.Store.Paths(ctx)
+	if err != nil {
+		return store.Paths{}, fmt.Errorf("load paths: %w", err)
+	}
+	if p.Incomplete == "" {
+		p.Incomplete = filepath.Join(e.deps.DataDir, "incomplete")
+	}
+	if p.Completed == "" {
+		p.Completed = filepath.Join(e.deps.DataDir, "complete")
+	}
+	for _, dir := range []string{p.Incomplete, p.Watch} {
+		if dir == "" {
+			continue
+		}
+		if err := os.MkdirAll(dir, dirMode); err != nil {
+			return store.Paths{}, fmt.Errorf("create %s: %w", dir, err)
+		}
+	}
+	return p, nil
+}
+
+// enabledServers returns the enabled servers from the store.
+func (e *Engine) enabledServers(ctx context.Context) ([]store.Server, error) {
+	all, err := e.deps.Store.ListServers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("load servers: %w", err)
+	}
+	var out []store.Server
+	for _, s := range all {
+		if s.Enabled {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// schedServers converts servers for the scheduler.
+func schedServers(servers []store.Server) []schedServer {
+	out := make([]schedServer, len(servers))
+	for i, s := range servers {
+		out[i] = schedServer{ID: s.ID, Priority: s.Priority}
+	}
+	return out
+}
+
+// closeJobs closes the files of every job in memory, at the end of Run.
+func (e *Engine) closeJobs() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, j := range e.queue {
+		j.cancel()
+		e.closeFiles(j)
+	}
+}
+
+// running returns the current run, or ErrNotRunning. The caller holds
+// e.mu.
+func (e *Engine) running() (*runState, error) {
+	if e.run == nil {
+		return nil, ErrNotRunning
+	}
+	return e.run, nil
+}
+
+// detached returns a context for store writes that must happen even when
+// ctx ends, bounded by storeTimeout.
+func detached(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 }
