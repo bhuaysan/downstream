@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 
+import { SpeedSparkline } from '../components/SpeedSparkline'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { Badge, StatusDot } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -12,9 +13,16 @@ import { Skeleton } from '../components/ui/Skeleton'
 import { Switch } from '../components/ui/Switch'
 import { Table, Td, Th, THead, Tr } from '../components/ui/Table'
 import { useToast } from '../components/ui/toastContext'
+import { SpeedPanel } from './queue/SpeedPanel'
 
 // Development-only gallery of the base components, in both themes.
 // Not linked from the navigation; open /design in `pnpm dev`.
+
+const MiB = 1024 * 1024
+// A minute of fake speed: a ramp up, a steady run, and a dip.
+const speedDemo = Array.from({ length: 60 }, (_, i) =>
+  Math.round((i < 6 ? i * 6 : i > 40 && i < 46 ? 12 : 34 + ((i * 7) % 5)) * MiB),
+)
 
 const results = [
   {
@@ -179,6 +187,27 @@ export function DesignPage() {
           <Progress label="Repairing" value={0.34} tone="warn" note="34%" />
           <Progress label="Completed" value={1} tone="ok" note="done" />
           <Progress label="Verifying" tone="muted" note="checking files" />
+        </div>
+      </Section>
+
+      <Section title="Speed chart">
+        <SpeedPanel samples={speedDemo} speed={speedDemo[59] ?? 0} limit={null} paused={false} />
+        <SpeedPanel
+          samples={speedDemo.map((v) => Math.min(v, 20 * MiB))}
+          speed={20 * MiB}
+          limit={20 * MiB}
+          paused={false}
+        />
+        <SpeedPanel
+          samples={[...speedDemo.slice(10), ...Array<number>(10).fill(0)]}
+          speed={0}
+          limit={null}
+          paused
+        />
+        <SpeedPanel samples={Array<number>(60).fill(0)} speed={0} limit={null} paused={false} />
+        <div className="flex items-center gap-2 font-mono text-xs text-muted">
+          ↓ 36.2 MB/s
+          <SpeedSparkline samples={speedDemo} limit={null} />
         </div>
       </Section>
 

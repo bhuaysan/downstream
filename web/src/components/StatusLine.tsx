@@ -6,6 +6,7 @@ import type { JobState } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import { cn } from '../lib/cn'
 import { formatBytes, formatDuration, formatSpeed } from '../lib/format'
+import { SpeedSparkline } from './SpeedSparkline'
 import { Icon } from './ui/Icon'
 import { Kbd } from './ui/Kbd'
 
@@ -32,7 +33,14 @@ export function StatusLine() {
       <ConnectionDot state={connection} />
       {status ? (
         <>
-          <span className="text-fg">↓ {formatSpeed(status.paused ? 0 : status.speed)}</span>
+          <span className="flex items-center gap-2">
+            <span className="text-fg">↓ {formatSpeed(status.paused ? 0 : status.speed)}</span>
+            <SpeedSparkline
+              samples={status.speedHistory}
+              limit={status.speedLimit}
+              className="hidden sm:block"
+            />
+          </span>
           {status.paused ? (
             <span className="text-warn">paused</span>
           ) : (
