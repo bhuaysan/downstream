@@ -137,7 +137,10 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
         onClick={onHelp}
         className="rounded-sm px-1.5 py-1 text-xs text-muted hover:bg-raised hover:text-fg"
       >
-        Syntax
+        <span aria-hidden="true" className="font-mono sm:hidden">
+          ?
+        </span>
+        <span className="max-sm:sr-only">Syntax</span>
       </button>
       <button
         type="button"

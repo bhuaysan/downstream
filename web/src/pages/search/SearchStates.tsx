@@ -68,7 +68,7 @@ export function SearchIdle({
         <button
           type="button"
           onClick={onHelp}
-          className="text-accent underline decoration-accent/40 hover:decoration-accent"
+          className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
         >
           All operators
         </button>
@@ -174,31 +174,39 @@ export function NoResults({
 /** Some indexers failed: name each one and why. */
 export function FailedIndexers({
   indexers,
+  answered,
   onRetry,
 }: {
   indexers: IndexerSearchStatus[]
+  /** Indexers that did answer, whose results are shown below. */
+  answered: number
   onRetry: (id: string) => void
 }) {
   return (
     <div
       role="status"
-      className="flex flex-col gap-1 rounded-lg border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm"
+      className="flex flex-col gap-1 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2.5 text-sm"
     >
       {indexers.map((ix) => (
         <p key={ix.indexerId} className="flex flex-wrap items-center gap-x-2">
-          <Icon name="alert" size={14} className="text-warn" />
+          <Icon name="alert" size={14} className="shrink-0 text-danger" />
           <span>{ix.error ?? `${ix.indexerName} did not answer.`}</span>
           <button
             type="button"
             onClick={() => {
               onRetry(ix.indexerId)
             }}
-            className="text-accent underline decoration-accent/40 hover:decoration-accent"
+            className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
           >
             Try {ix.indexerName} again
           </button>
         </p>
       ))}
+      {answered > 0 && (
+        <p className="pl-[22px] text-muted">
+          Results from the other {answered} {answered === 1 ? 'indexer are' : 'indexers are'} shown.
+        </p>
+      )}
     </div>
   )
 }

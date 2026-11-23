@@ -11,6 +11,7 @@ interface Props {
   checked: ReadonlySet<string>
   flashing: ReadonlySet<string>
   disabled: boolean
+  queuePaused: boolean
   categories: Category[]
   handlers: RowHandlers
   menuFor: string | null
@@ -112,6 +113,7 @@ export function QueueTable(props: Props) {
               checked={checked.has(job.id)}
               flash={flashing.has(job.id)}
               disabled={disabled}
+              queuePaused={props.queuePaused}
               categories={categories}
               handlers={handlers}
               menuOpen={props.menuFor === job.id}

@@ -6,6 +6,7 @@ import { Icon } from '../../components/ui/Icon'
 import { Kbd } from '../../components/ui/Kbd'
 import { Menu } from '../../components/ui/Menu'
 import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
+import { breakName } from '../../lib/breakName'
 import { cn } from '../../lib/cn'
 import { formatAge, formatBytes } from '../../lib/format'
 
@@ -100,12 +101,12 @@ export function ResultsTable(props: Props) {
                 onClick={() => {
                   onFocus(i)
                 }}
-                className="cursor-default"
+                className="group cursor-default"
               >
                 <Td
                   mono
                   wrap
-                  className="w-full max-w-0 py-2 break-all sm:truncate sm:py-0 sm:break-normal sm:whitespace-nowrap"
+                  className="w-full max-w-0 py-2 [overflow-wrap:anywhere] sm:truncate sm:py-0 sm:whitespace-nowrap sm:[&_wbr]:hidden"
                   title={r.title}
                 >
                   <button
@@ -123,7 +124,7 @@ export function ResultsTable(props: Props) {
                       className={cn('transition-transform', expandedId === r.id && 'rotate-90')}
                     />
                   </button>
-                  {r.title}
+                  {breakName(r.title)}
                 </Td>
                 <Td className="hidden xl:table-cell">
                   <Tags result={r} />
@@ -169,7 +170,7 @@ function Tags({ result }: { result: SearchResult }) {
         .map((t) => (
           <Badge key={t}>{t}</Badge>
         ))}
-      {result.alreadyDownloaded && <Badge tone="accent">downloaded</Badge>}
+      {result.alreadyDownloaded && <Badge>downloaded</Badge>}
     </span>
   )
 }
@@ -182,7 +183,7 @@ type GrabCellProps = Pick<Props, 'menuFor' | 'onMenu' | 'categories' | 'grabbing
 function GrabCell(props: GrabCellProps) {
   const { result, isFocused, menuFor, onMenu, categories, grabbing, onGrab } = props
   if (result.inQueue) {
-    return <span className="text-xs text-accent">Queued</span>
+    return <span className="text-xs text-info">Queued</span>
   }
   const busy = grabbing.has(result.id)
   const items = [
@@ -200,17 +201,26 @@ function GrabCell(props: GrabCellProps) {
       },
     },
   ]
+  // On pointer screens the buttons stay out of the way until the row is
+  // hovered or focused, so the list reads as a palette; touch keeps them.
+  const shown = isFocused || busy || menuFor === result.id
   return (
     <span className="inline-flex items-center gap-2">
       {isFocused && (
         <span
           aria-hidden="true"
-          className="hidden items-center gap-1 text-xs text-muted xl:inline-flex"
+          className="hidden items-center gap-1 text-xs text-muted md:inline-flex"
         >
           grab <Kbd>⏎</Kbd>
         </span>
       )}
-      <span className="inline-flex">
+      <span
+        className={cn(
+          'inline-flex',
+          !shown &&
+            'md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100 md:focus-within:opacity-100',
+        )}
+      >
         <button
           type="button"
           disabled={busy}
@@ -220,9 +230,7 @@ function GrabCell(props: GrabCellProps) {
           }}
           className={cn(
             'h-7 rounded-l-md border px-2.5 text-sm font-medium transition-colors disabled:opacity-50',
-            isFocused
-              ? 'border-accent bg-accent text-on-accent hover:brightness-110'
-              : 'border-line-strong text-fg hover:bg-raised',
+            'border-line-strong text-fg hover:bg-raised',
           )}
         >
           {busy ? 'Grabbing' : 'Grab'}
@@ -241,9 +249,7 @@ function GrabCell(props: GrabCellProps) {
               {...t}
               className={cn(
                 'h-7 rounded-r-md border border-l-0 px-1.5 transition-colors',
-                isFocused
-                  ? 'border-accent bg-accent text-on-accent hover:brightness-110'
-                  : 'border-line-strong text-muted hover:bg-raised hover:text-fg',
+                'border-line-strong text-muted hover:bg-raised hover:text-fg',
               )}
             >
               <Icon name="chevronDown" size={12} />
@@ -276,7 +282,7 @@ function SourcesRow({ result }: { result: SearchResult }) {
                       href={s.detailsUrl}
                       target="_blank"
                       rel="noreferrer noopener"
-                      className="text-accent underline decoration-accent/40"
+                      className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
                     >
                       details
                     </a>

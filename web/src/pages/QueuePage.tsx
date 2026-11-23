@@ -137,6 +137,7 @@ export function QueuePage(): JSX.Element {
           )}
           <QueueTable
             jobs={jobs}
+            queuePaused={paused}
             focusedId={focusedId}
             checked={checked}
             flashing={flashing}

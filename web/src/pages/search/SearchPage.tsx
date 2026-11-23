@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 
 import { useGrab, useRetryIndexer, useStartSearch } from '../../api/mutations'
 import { useCategories, useIndexers, useSearch } from '../../api/queries'
-import type { SearchResult, SearchSort } from '../../api/types'
+import type { IndexerSearchStatus, SearchResult, SearchSort } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Select } from '../../components/ui/Field'
@@ -66,6 +66,17 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   const searchId = q ? (start.data?.id ?? null) : null
   const snapshot = useSearch(searchId).data
   const { shown, pending, showAll } = useStableResults(snapshot)
+  // Until the first snapshot arrives, every enabled indexer is searching.
+  const waiting: IndexerSearchStatus[] = (indexers.data ?? [])
+    .filter((ix) => ix.enabled)
+    .map((ix) => ({
+      indexerId: ix.id,
+      indexerName: ix.name,
+      state: 'searching',
+      resultCount: 0,
+      error: null,
+      durationMs: null,
+    }))
 
   const [lastSearchId, setLastSearchId] = useState(searchId)
   if (searchId !== lastSearchId) {
@@ -179,11 +190,11 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
         </div>
       ) : (
         <>
-          {snapshot && (
+          {(snapshot || waiting.length > 0) && (
             <IndexerStrip
-              indexers={snapshot.indexers}
+              indexers={snapshot?.indexers ?? waiting}
               shown={shown.length}
-              total={snapshot.results.length}
+              total={snapshot?.results.length ?? 0}
               onRetry={retry}
             />
           )}
@@ -210,7 +221,13 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
                 />
               </aside>
               <section className="flex min-w-0 flex-col gap-3">
-                {failed.length > 0 && <FailedIndexers indexers={failed} onRetry={retry} />}
+                {failed.length > 0 && (
+                  <FailedIndexers
+                    indexers={failed}
+                    answered={snapshot.indexers.filter((ix) => ix.state === 'done').length}
+                    onRetry={retry}
+                  />
+                )}
                 <div className="flex items-center justify-between gap-3">
                   <Button
                     size="sm"

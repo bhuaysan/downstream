@@ -39,8 +39,8 @@ export function FilesSection({ files }: { files: JobFile[] }) {
         <tbody>
           {files.map((f) => (
             <Tr key={f.name}>
-              <Td mono wrap className="max-w-0 truncate whitespace-nowrap" title={f.name}>
-                {f.name}
+              <Td mono wrap className="max-w-0 whitespace-nowrap" title={f.name}>
+                <MiddleTruncate text={f.name} />
               </Td>
               <Td muted>
                 {f.heldBack ? <Badge tone="warn">held back</Badge> : kindLabels[f.kind]}
@@ -88,5 +88,19 @@ export function ServersSection({ servers }: { servers: ServerUsage[] }) {
         </tbody>
       </Table>
     </Section>
+  )
+}
+
+/** Cuts the middle of a long file name so the part or volume suffix stays visible. */
+function MiddleTruncate({ text }: { text: string }) {
+  const tail = 16
+  if (text.length <= tail * 2) {
+    return <span className="block truncate">{text}</span>
+  }
+  return (
+    <span className="flex min-w-0">
+      <span className="truncate">{text.slice(0, -tail)}</span>
+      <span className="shrink-0">{text.slice(-tail)}</span>
+    </span>
   )
 }

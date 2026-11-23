@@ -4,6 +4,7 @@ import { StatusDot } from '../../components/ui/Badge'
 import { Icon } from '../../components/ui/Icon'
 import { Kbd } from '../../components/ui/Kbd'
 import { Td, Tr } from '../../components/ui/Table'
+import { breakName } from '../../lib/breakName'
 import { cn } from '../../lib/cn'
 import { formatAge, formatBytes, formatDuration } from '../../lib/format'
 import { RowMenu } from './RowMenu'
@@ -43,9 +44,9 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
             handlers.onOpen(item)
           }}
           title={item.name}
-          className="block max-w-full text-left font-mono text-xs break-all hover:underline lg:truncate lg:break-normal lg:whitespace-nowrap"
+          className="block max-w-full text-left font-mono text-xs [overflow-wrap:anywhere] hover:underline lg:truncate lg:whitespace-nowrap lg:[&_wbr]:hidden"
         >
-          {item.name}
+          {breakName(item.name)}
         </button>
         {item.failureReason && (
           <p className="mt-0.5 flex items-start gap-1 text-xs text-danger">

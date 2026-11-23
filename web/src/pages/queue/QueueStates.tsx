@@ -138,10 +138,14 @@ export function WarningBanners(props: {
           <div
             key={`${w.kind}-${w.subjectId ?? ''}`}
             role={info.severe ? 'alert' : 'status'}
-            className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-4 py-2.5 text-sm ${tone}`}
+            className={`flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border px-4 py-2.5 text-sm ${tone}`}
           >
-            <Icon name="alert" size={14} className={info.severe ? 'text-danger' : 'text-warn'} />
-            <span>
+            <Icon
+              name="alert"
+              size={14}
+              className={`mt-[3px] shrink-0 ${info.severe ? 'text-danger' : 'text-warn'}`}
+            />
+            <span className="min-w-0 flex-1">
               {w.message} <span className="text-muted">{info.text}</span>
             </span>
             {w.kind === 'disk-full' && props.paused && (

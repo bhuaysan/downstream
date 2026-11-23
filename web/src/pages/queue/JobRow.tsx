@@ -4,6 +4,7 @@ import { Icon } from '../../components/ui/Icon'
 import { Kbd } from '../../components/ui/Kbd'
 import { ProgressBar } from '../../components/ui/ProgressBar'
 import { Td, Tr } from '../../components/ui/Table'
+import { breakName } from '../../lib/breakName'
 import { cn } from '../../lib/cn'
 import { formatBytes, formatDuration, formatSpeed } from '../../lib/format'
 import {
@@ -25,6 +26,7 @@ interface Props {
   checked: boolean
   flash: boolean
   disabled: boolean
+  queuePaused: boolean
   categories: Category[]
   handlers: RowHandlers
   menuOpen: boolean
@@ -35,7 +37,11 @@ export function JobRow(props: Props) {
   const { job, count, focused, checked, flash, disabled, categories, handlers } = props
   const progress = jobProgress(job)
   const missing = missingLabel(job)
-  const muted = job.state === 'paused' || job.state === 'queued'
+  // A job that was downloading when the whole queue paused is not running.
+  const held = props.queuePaused && job.state === 'downloading'
+  const muted = held || job.state === 'paused' || job.state === 'queued'
+  const dot = held ? 'waiting' : dotFor(job.state)
+  const label = held ? 'Waiting' : stateLabels[job.state]
   return (
     <Tr
       id={`job-${job.id}`}
@@ -68,11 +74,11 @@ export function JobRow(props: Props) {
           }}
           title={job.name}
           className={cn(
-            'block max-w-full text-left font-mono text-xs break-all hover:underline lg:truncate lg:break-normal lg:whitespace-nowrap',
+            'block max-w-full text-left font-mono text-xs [overflow-wrap:anywhere] hover:underline lg:truncate lg:whitespace-nowrap lg:[&_wbr]:hidden',
             muted && 'text-muted',
           )}
         >
-          {job.name}
+          {breakName(job.name)}
         </button>
         {missing && (
           <p className="mt-0.5 flex items-center gap-1 text-xs text-warn">
@@ -82,8 +88,8 @@ export function JobRow(props: Props) {
         )}
         <div className="mt-1.5 flex items-center gap-2 text-xs xl:hidden">
           <span className="inline-flex shrink-0 items-center gap-1.5 lg:hidden">
-            <StatusDot state={dotFor(job.state)} />
-            {stateLabels[job.state]}
+            <StatusDot state={dot} />
+            {label}
           </span>
           <ProgressBar
             value={progress.value}
@@ -99,8 +105,8 @@ export function JobRow(props: Props) {
       </Td>
       <Td className="hidden lg:table-cell">
         <span className="inline-flex items-center gap-2">
-          <StatusDot state={dotFor(job.state)} />
-          <span className={muted ? 'text-muted' : undefined}>{stateLabels[job.state]}</span>
+          <StatusDot state={dot} />
+          <span className={muted ? 'text-muted' : undefined}>{label}</span>
         </span>
       </Td>
       <Td className="hidden w-36 xl:table-cell">
