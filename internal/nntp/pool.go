@@ -30,9 +30,15 @@ const (
 // It dials lazily, up to Config.MaxConns connections, and sends each call
 // to a connection with a free pipeline slot. Connections idle for longer
 // than Config.IdleTimeout are closed by one janitor goroutine that Close
-// stops. Failed dials are retried with exponential backoff (50 ms doubling
-// to at most 2 s); a dial error is returned to the caller that made the
-// attempt and does not make the pool unusable.
+// stops. A caller waiting for a free slot is woken when one frees up,
+// including a slot held by a request whose caller gave up; it never polls.
+//
+// Each dial (TCP connect, TLS handshake, greeting and AUTHINFO) is limited
+// to Config.ReadTimeout on top of the caller's context, so a server that
+// accepts the connection and then stays silent cannot hold a call forever.
+// Failed dials are retried with exponential backoff (50 ms doubling to at
+// most 2 s); a dial error is returned to the caller that made the attempt
+// and does not make the pool unusable.
 //
 // A call that fails with ErrConnectionLost is retried on another
 // connection, at most 4 attempts in total, so commands in flight on a
@@ -43,7 +49,9 @@ const (
 // ErrAuthRequired on an established connection (status 480, for example
 // after the provider expired the session) closes that connection, and the
 // call is retried once on a fresh connection, which authenticates again
-// (nntp.md "Error codes that matter").
+// (nntp.md "Error codes that matter"). Without configured credentials a
+// fresh connection cannot help: the call returns ErrAuthRequired and the
+// connection is kept.
 //
 // ErrAuthFailed and ErrInsecureAuth put the pool into a failed state:
 // every later call returns that error until the pool is replaced. So does
@@ -53,9 +61,10 @@ const (
 // quirks").
 //
 // ErrTooManyConnections lowers the live connection limit to the number of
-// connections currently open (at least one) and starts the dial backoff.
-// Once the backoff has passed, the pool may open one more connection than
-// it has, up to MaxConns; another 400 lowers the limit again. While other
+// connections currently open (at least one) and logs one warning. While
+// the limit is lowered, the pool tries one more connection than it has,
+// up to MaxConns, at most every 30 s; a refused probe is logged at debug
+// level and keeps the limit, a successful one raises it. While other
 // connections are open, a failed dial of any kind does not fail the call:
 // it waits for one of the open connections instead. Only when no
 // connection is open does the caller get the dial error.

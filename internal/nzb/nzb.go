@@ -85,9 +85,12 @@ type Segment struct {
 	// Number is the 1-based part number. Numbers may have gaps.
 	Number int
 	// Bytes is the approximate size of the encoded article. A missing or
-	// invalid bytes attribute gives 0 and a warning; the value only feeds
-	// progress estimates.
+	// invalid bytes attribute gives 0; Parse adds one warning per file that
+	// has such segments, with their count. The value only feeds progress
+	// estimates.
 	Bytes int64
-	// MessageID is trimmed and has no angle brackets.
+	// MessageID is trimmed and has no angle brackets. Segments whose id is
+	// longer than 250 octets (RFC 3977 §3.6) or contains control
+	// characters, spaces or angle brackets are dropped with a warning.
 	MessageID string
 }

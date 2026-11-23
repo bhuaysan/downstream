@@ -119,7 +119,13 @@ type GroupInfo struct {
 // Credentials on a plain-text connection without Config.AllowInsecureAuth
 // return ErrInsecureAuth before anything is sent (RFC 4643 §2.3 requires a
 // confidentiality layer for AUTHINFO USER/PASS). The password never appears
-// in an error.
+// in an error. A username or password containing CR, LF or NUL returns an
+// error matching ErrAuthFailed before anything is sent, so it cannot split
+// the AUTHINFO line.
+//
+// Message-ids longer than 250 octets (RFC 3977 §3.6) or containing
+// control characters, spaces or angle brackets are rejected by Body and
+// Stat before anything is sent.
 func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	if cfg.Username != "" && !cfg.TLS && !cfg.AllowInsecureAuth {
 		return nil, ErrInsecureAuth

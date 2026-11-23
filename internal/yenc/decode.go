@@ -78,7 +78,8 @@ type Part struct {
 //
 // CR and LF are always line breaks. '=' at the end of a line escapes the
 // first byte of the next line, whatever the line ending. An escape is
-// accepted on any byte.
+// accepted on any byte. A '=' at the end of the last data line, directly
+// before =yend, is dropped: the =yend line is always read as the trailer.
 func Decode(dst, src []byte) (Part, error) {
 	var p Part
 	_, line, next := findBegin(src)
