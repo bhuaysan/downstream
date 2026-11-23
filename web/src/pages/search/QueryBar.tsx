@@ -57,7 +57,7 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
     <div
       className={cn(
         'flex h-12 items-center gap-3 rounded-lg border bg-surface pr-2 pl-4 transition-colors',
-        focused ? 'border-accent/70' : 'border-line',
+        focused ? 'border-accent/70' : 'border-control',
       )}
     >
       <span aria-hidden="true" className="font-mono text-[15px] text-accent">

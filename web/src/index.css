@@ -34,12 +34,13 @@
   color-scheme: light;
   --c-bg: #f6f6f4;
   --c-surface: #ffffff;
-  --c-raised: #ebebe8;
+  --c-raised: #efefec;
   --c-line: #dadad6;
   --c-line-strong: #b9b9b3;
+  --c-control: #8f8f88;
   --c-fg: #1d1d20;
   --c-muted: #5c5c64;
-  --c-subtle: #6e6e76;
+  --c-subtle: #69696f;
   --c-accent: #23776d;
   --c-on-accent: #ffffff;
   --c-warn: #9a5f17;
@@ -58,9 +59,10 @@
     --c-raised: #2a2a30;
     --c-line: #2f2f35;
     --c-line-strong: #45454d;
+    --c-control: #707079;
     --c-fg: #e8e8ea;
     --c-muted: #9b9ba3;
-    --c-subtle: #8e8e96;
+    --c-subtle: #93939b;
     --c-accent: #5eb3a8;
     --c-on-accent: #0f1f1d;
     --c-warn: #e0a85a;
@@ -78,9 +80,10 @@
   --c-raised: #2a2a30;
   --c-line: #2f2f35;
   --c-line-strong: #45454d;
+  --c-control: #707079;
   --c-fg: #e8e8ea;
   --c-muted: #9b9ba3;
-  --c-subtle: #8e8e96;
+  --c-subtle: #93939b;
   --c-accent: #5eb3a8;
   --c-on-accent: #0f1f1d;
   --c-warn: #e0a85a;
@@ -99,6 +102,7 @@
   --color-raised: var(--c-raised);
   --color-line: var(--c-line);
   --color-line-strong: var(--c-line-strong);
+  --color-control: var(--c-control);
   --color-fg: var(--c-fg);
   --color-muted: var(--c-muted);
   --color-subtle: var(--c-subtle);

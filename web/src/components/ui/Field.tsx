@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn'
 import { Icon } from './Icon'
 
 const control =
-  'h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-base text-fg transition-colors placeholder:text-subtle hover:border-muted focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger aria-invalid:focus-visible:ring-danger/25'
+  'h-9 w-full rounded-md border border-control bg-surface px-3 text-base text-fg transition-colors placeholder:text-subtle hover:border-muted focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger aria-invalid:focus-visible:ring-danger/25'
 
 interface FieldProps {
   label: string
