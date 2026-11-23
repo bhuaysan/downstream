@@ -111,6 +111,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
   - [ ] Try servers in priority order, falling through on 430
   - [ ] Mark a segment failed only after every server misses
 - [ ] File assembly: pre-allocate, then `WriteAt` at the yEnc part offset, then fsync and close
+  - [ ] Damaged parts (`yenc.ErrSizeMismatch`, `ErrCRCMismatch`, `ErrTruncated`) can carry more `Data` than their range: clamp to `End-Begin` before writing at `Begin`, so a bad part never overwrites its neighbour
 - [ ] Resume: save the bitmap and skip finished segments after a restart
 - [ ] Speed limit (token bucket) that can be changed at runtime
 - [ ] Smart par2: hold back recovery volumes and release them on demand

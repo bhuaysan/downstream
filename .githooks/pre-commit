@@ -33,7 +33,8 @@ fi
 # 2. Go checks, only when Go files are staged.
 if grep -qE '\.go$|(^|/)go\.(mod|sum)$' <<<"$touched"; then
   step "goimports"
-  unformatted="$(go tool goimports -local downstream -l $(git ls-files '*.go') 2>/dev/null || true)"
+  # A goimports failure (tool missing, unreadable file) fails the hook.
+  unformatted="$(git ls-files -z '*.go' | xargs -0 -r go tool goimports -local downstream -l)"
   if [ -n "$unformatted" ]; then
     red "Not formatted (run: go tool goimports -local downstream -w <file>):"
     red "$unformatted"
