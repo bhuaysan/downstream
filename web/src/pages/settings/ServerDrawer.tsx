@@ -13,11 +13,10 @@ import {
   draftFromServer,
   newServerDraft,
   serverInput,
-  serverTestText,
   validateServer,
 } from './serverForm'
 import { FormError } from './SettingsStates'
-import { TestResult } from './TestResult'
+import { ServerTestOutcome } from './TestOutcomes'
 import { useShownErrors } from './useShownErrors'
 
 interface Props {
@@ -152,26 +151,7 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
                 Test connection
               </Button>
             </div>
-            {result && (
-              <TestResult ok={result.ok}>
-                {result.ok ? (
-                  <>
-                    <p className="font-medium">
-                      Works. {result.connections ?? 0} connections could be opened.
-                    </p>
-                    {result.connections !== null &&
-                      result.connections < Number(draft.connections) && (
-                        <p className="text-muted">
-                          You asked for {draft.connections}. Lower Connections to what the server
-                          allows.
-                        </p>
-                      )}
-                  </>
-                ) : (
-                  <p>{serverTestText(result, draft)}</p>
-                )}
-              </TestResult>
-            )}
+            {result && <ServerTestOutcome result={result} draft={draft} />}
           </div>
         </form>
       </DrawerShell>

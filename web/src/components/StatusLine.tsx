@@ -1,3 +1,5 @@
+import { Link } from '@tanstack/react-router'
+
 import { useSetQueuePaused } from '../api/mutations'
 import { useStatus } from '../api/queries'
 import type { JobState } from '../api/types'
@@ -64,7 +66,16 @@ export function StatusLine() {
                 )}
               >
                 <Icon name="alert" size={12} />
-                <span className="max-w-[40ch] truncate font-sans">{warning.message}</span>
+                {warning.kind === 'no-server' ? (
+                  <Link
+                    to="/welcome"
+                    className="max-w-[40ch] truncate font-sans underline underline-offset-2 hover:text-fg"
+                  >
+                    {warning.message}
+                  </Link>
+                ) : (
+                  <span className="max-w-[40ch] truncate font-sans">{warning.message}</span>
+                )}
               </span>
             )}
             {status.freeBytes !== null && (

@@ -6,12 +6,22 @@ interface Props {
   draft: ServerDraft
   hasPassword: boolean
   showPriority: boolean
+  /** The enabled switch; onboarding leaves it out (a new server is enabled). */
+  showEnabled?: boolean
   error: (key: ServerField) => string | undefined
   touch: (key: ServerField) => void
   onChange: (next: ServerDraft) => void
 }
 
-export function ServerFields({ draft, hasPassword, showPriority, error, touch, onChange }: Props) {
+export function ServerFields({
+  draft,
+  hasPassword,
+  showPriority,
+  showEnabled = true,
+  error,
+  touch,
+  onChange,
+}: Props) {
   const set = (patch: Partial<ServerDraft>) => {
     onChange({ ...draft, ...patch })
   }
@@ -164,14 +174,16 @@ export function ServerFields({ draft, hasPassword, showPriority, error, touch, o
           </Field>
         )}
       </div>
-      <Switch
-        checked={draft.enabled}
-        onChange={(enabled) => {
-          set({ enabled })
-        }}
-        label="Enabled"
-        description="A disabled server is kept but not used for downloads."
-      />
+      {showEnabled && (
+        <Switch
+          checked={draft.enabled}
+          onChange={(enabled) => {
+            set({ enabled })
+          }}
+          label="Enabled"
+          description="A disabled server is kept but not used for downloads."
+        />
+      )}
     </>
   )
 }

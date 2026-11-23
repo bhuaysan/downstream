@@ -1,12 +1,13 @@
-import { Link, Outlet, useNavigate } from '@tanstack/react-router'
-import { useState, type JSX } from 'react'
+import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useEffect, useRef, useState, type JSX } from 'react'
 
 import { useSetQueuePaused } from '../api/mutations'
-import { useStatus } from '../api/queries'
+import { useServers, useStatus } from '../api/queries'
 import { useConnection } from '../api/useConnection'
 import { useServerEvents } from '../api/useServerEvents'
 import { focusQueryInput } from '../lib/focusQuery'
 import { useHotkeys } from '../lib/useHotkeys'
+import { rememberSetup, setupWasOffered } from '../pages/onboarding/skip'
 import { AddNzbHost } from './AddNzbHost'
 import { OfflineBanner } from './OfflineBanner'
 import { ShortcutsDialog } from './ShortcutsDialog'
@@ -35,24 +36,49 @@ export function AppShell(): JSX.Element {
   const connection = useConnection()
   const [helpOpen, setHelpOpen] = useState(false)
 
-  useHotkeys({
-    '/': () => {
-      void navigate({ to: '/', search: true })
-      focusQueryInput()
-    },
-    'g s': () => void navigate({ to: '/' }),
-    'g q': () => void navigate({ to: '/queue' }),
-    'g h': () => void navigate({ to: '/history' }),
-    'g ,': () => void navigate({ to: '/settings' }),
-    p: () => {
-      if (status) {
-        pause.mutate(!status.paused)
-      }
-    },
-    '?': () => {
-      setHelpOpen(true)
-    },
-  })
+  const onboarding = useRouterState({ select: (s) => s.location.pathname }) === '/welcome'
+  const { data: servers } = useServers()
+  const offered = useRef(false)
+
+  // No server yet: offer the setup once per session, unless it was skipped.
+  useEffect(() => {
+    if (servers === undefined || offered.current) {
+      return
+    }
+    offered.current = true
+    if (servers.length === 0 && !setupWasOffered()) {
+      rememberSetup('offered')
+      void navigate({ to: '/welcome' })
+    }
+  }, [servers, navigate])
+
+  useHotkeys(
+    onboarding
+      ? {}
+      : {
+          '/': () => {
+            void navigate({ to: '/', search: true })
+            focusQueryInput()
+          },
+          'g s': () => void navigate({ to: '/' }),
+          'g q': () => void navigate({ to: '/queue' }),
+          'g h': () => void navigate({ to: '/history' }),
+          'g ,': () => void navigate({ to: '/settings' }),
+          p: () => {
+            if (status) {
+              pause.mutate(!status.paused)
+            }
+          },
+          '?': () => {
+            setHelpOpen(true)
+          },
+        },
+  )
+
+  // The first-run setup is full screen, without the rail and status line.
+  if (onboarding) {
+    return <Outlet />
+  }
 
   return (
     <AddNzbHost>

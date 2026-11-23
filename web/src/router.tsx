@@ -4,6 +4,7 @@ import { AppShell } from './components/AppShell'
 import { DesignPage } from './pages/DesignPage'
 import { HistoryPage } from './pages/HistoryPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { OnboardingPage } from './pages/OnboardingPage'
 import { QueuePage } from './pages/QueuePage'
 import { parseSearchParams } from './pages/search/searchParams'
 import { SearchRoute } from './pages/search/SearchRoute'
@@ -35,6 +36,7 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/queue/$jobId', component: QueuePage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/history', component: HistoryPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/history/$jobId', component: HistoryPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/welcome', component: OnboardingPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage }),
   createRoute({
     getParentRoute: () => rootRoute,
