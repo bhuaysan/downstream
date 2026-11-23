@@ -191,25 +191,25 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 	for _, xs := range xf.Segments {
 		num, err := strconv.Atoi(strings.TrimSpace(xs.Number))
 		if err != nil || num < 1 {
-			invalid.add(fmt.Sprintf("number %q", xs.Number))
+			invalid.add(func() string { return fmt.Sprintf("number %q", xs.Number) })
 			continue
 		}
 		if num > MaxSegmentNumber {
-			tooHigh.add(fmt.Sprintf("segment %d", num))
+			tooHigh.add(func() string { return fmt.Sprintf("segment %d", num) })
 			continue
 		}
 		id := strings.TrimSpace(xs.ID)
 		id = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(id, "<"), ">"))
 		if id == "" {
-			empty.add(fmt.Sprintf("segment %d", num))
+			empty.add(func() string { return fmt.Sprintf("segment %d", num) })
 			continue
 		}
 		if !validMessageID(id) {
-			unsafe.add(fmt.Sprintf("segment %d (%d octets)", num, len(id)))
+			unsafe.add(func() string { return fmt.Sprintf("segment %d (%d octets)", num, len(id)) })
 			continue
 		}
 		if have[num] {
-			dup.add(fmt.Sprintf("segment %d (%s)", num, id))
+			dup.add(func() string { return fmt.Sprintf("segment %d (%s)", num, id) })
 			continue
 		}
 		have[num] = true
@@ -271,9 +271,11 @@ type skipped struct {
 	first string
 }
 
-func (k *skipped) add(example string) {
+// add counts one skipped segment. example describes it; it is called
+// only for the first one, so the other skipped segments cost no string.
+func (k *skipped) add(example func() string) {
 	if k.count == 0 {
-		k.first = example
+		k.first = example()
 	}
 	k.count++
 }
