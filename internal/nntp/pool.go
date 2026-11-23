@@ -341,7 +341,10 @@ func (p *Pool) dial(ctx context.Context) (pc *poolConn, retry bool, err error) {
 	return pc, retry, err
 }
 
-// wake tells waiting callers that a pipeline slot has been freed.
+// wake tells waiting callers that pool capacity may have changed: a slot
+// held by an abandoned request was freed, or a connection failed or was
+// closed. It must broadcast unconditionally; waiters re-check (and prune
+// dead connections) themselves.
 func (p *Pool) wake() {
 	p.mu.Lock()
 	p.broadcastLocked()
