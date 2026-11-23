@@ -71,14 +71,18 @@ func TestClassifyFetch(t *testing.T) {
 		// "Write errors pass through it too".
 		{"part does not fit the file", live, fmt.Errorf("write seg 3: %w", errBadPart), outcomeMiss},
 
-		// outcomeServerDown: "nntp.ErrAuthFailed, ErrInsecureAuth,
-		// ErrServiceUnavailable".
+		// outcomeServerDown: "nntp.ErrAuthFailed, ErrInsecureAuth, and
+		// ErrAuthRequired that survived the pool's own re-login".
 		{"auth failed", live, nntp.ErrAuthFailed, outcomeServerDown},
 		{"auth failed 481", live, fmt.Errorf("dial: %w", &nntp.ResponseError{Code: 481}), outcomeServerDown},
 		{"auth failed 482", live, &nntp.ResponseError{Code: 482}, outcomeServerDown},
 		{"insecure auth", live, fmt.Errorf("dial: %w", nntp.ErrInsecureAuth), outcomeServerDown},
-		{"service unavailable", live, nntp.ErrServiceUnavailable, outcomeServerDown},
-		{"service unavailable 502", live, &nntp.ResponseError{Code: 502}, outcomeServerDown},
+		// worker.go outcomeServerDown: "ErrServiceUnavailable (502) is
+		// transient (outcomeRetry): providers send it at the connection
+		// limit" (doc.go "Failover", nntp.md "Real-world quirks").
+		{"service unavailable", live, nntp.ErrServiceUnavailable, outcomeRetry},
+		{"service unavailable wrapped", live, fmt.Errorf("dial: %w", nntp.ErrServiceUnavailable), outcomeRetry},
+		{"service unavailable 502", live, &nntp.ResponseError{Code: 502}, outcomeRetry},
 		// worker.go outcomeServerDown: "ErrAuthRequired that survived the
 		// pool's own re-login".
 		{"auth required", live, fmt.Errorf("fetch: %w", nntp.ErrAuthRequired), outcomeServerDown},

@@ -21,6 +21,12 @@ func TestPar2Blocks(t *testing.T) {
 		{"Movie.Vol031+032.Par2", 32, true},
 		{"my.volume.name.vol003+004.par2", 4, true},
 		{"movie.vol127+128.par2", 128, true},
+		// par2.go: ok is false "for counts above 32768, the most recovery
+		// blocks a par2 set can have".
+		{"movie.vol0+32768.par2", 32768, true},
+		{"movie.vol0+32769.par2", 0, false},
+		{"movie.vol0+100000.par2", 0, false},
+		{"movie.vol0+9223372036854775807.par2", 0, false},
 
 		{"movie.par2", 0, false},                           // index file, no vol
 		{"movie.vol+5.par2", 0, false},                     // no first number
