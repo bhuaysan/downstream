@@ -92,8 +92,9 @@
 // par2 index file (par2 can repair), and as "failed" otherwise. Damaged
 // segments count as done. The files stay in the job directory.
 //
-// A job whose stored NZB cannot be parsed, or whose stored files no longer
-// match it, is saved as "failed" with the reason at startup; the others
+// A job whose stored NZB is missing, empty or cannot be parsed, or whose
+// stored files no longer match it, is saved as "failed" with the reason at
+// startup; the others
 // load normally. A store error while loading (busy, I/O) still fails the
 // start, so a transient error never fails a healthy job.
 //
@@ -102,13 +103,17 @@
 // reason that names the file. Every other create, open or write error
 // (ENOSPC, EDQUOT, EROFS, EACCES, EIO, ESTALE, ...) is a disk problem: the
 // queue pauses with WarnDiskFull, so a broken mount never drains the
-// queue into the history.
+// queue into the history. ENOENT on create means the job directory
+// vanished: the directory is opened (and created) again and the segment
+// is retried.
 //
 // The scheduler's JobDone is authoritative: when it arrives while another
 // worker has not yet recorded its file as complete, the job is finished as
 // soon as that happens. A FinishJob that fails is retried on the next
-// flusher tick; such a job has already left the scheduler, and only its
-// first failure is logged at error level.
+// flusher tick; such a job gets no more segments and cannot be paused,
+// resumed or released, but stays in the scheduler until it finishes so its
+// unsaved bits still reach the next checkpoint. Only its first failure is
+// logged at error level.
 //
 // # Resume
 //

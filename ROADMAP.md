@@ -125,6 +125,10 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 - [ ] `nzb.Parse`: summarise the remaining per-segment warnings (unsafe or duplicate message-ids, invalid or too-high numbers) per file and kind, like the `bytes` warning, or cap `len(Warnings)`, so a hostile NZB cannot produce millions of warning strings for the API and UI.
 - [ ] SSE `/api/events`: job progress, speed, state changes
 - [ ] Watch folder for `.nzb` files
+- Open items from the M2 review, accepted for later:
+  - [ ] `ReloadServers` reads the stored server status before it takes the engine mutex; a 481 that arrives during a reload can be reset once, costing one extra failed login.
+  - [ ] Only 502 at greeting counts toward failing a server; an account that answers DATE but sends 502 on every BODY cycles between unreachable and usable.
+  - [ ] If the rollback `DeleteJob` in `AddNZB` also fails (two store failures in a row), a stored job stays outside the queue until the next start; it is only logged.
 
 **Done when:** the end-to-end test downloads a file through `nntptest` and its SHA-256 matches the original. It must also pass these variants:
 - Failover to a backup server

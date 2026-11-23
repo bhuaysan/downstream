@@ -184,7 +184,9 @@ func (e *Engine) Job(ctx context.Context, id string) (JobDetailView, error) {
 	return d, nil
 }
 
-// PauseJob pauses a queued or downloading job. A failing checkpoint after
+// PauseJob pauses a queued or downloading job; a job that is failing or
+// waiting for its finish to be saved gives ErrInvalidState, as does
+// ResumeJob. A failing checkpoint after
 // the pause is logged, not returned: the pause itself is saved. No new segments are handed
 // out for it, fetches in flight finish and are written, its failover
 // segments are dropped from the scheduler, and a checkpoint is saved.
@@ -278,7 +280,8 @@ func (e *Engine) SetJobCategory(ctx context.Context, id, category string) error 
 // context detached from ctx so a client that goes away cannot leave a
 // half-deleted job. Only after that, when deleteFiles is set, it removes
 // the job directory; an error there is logged and returned, but the job
-// stays deleted.
+// stays deleted. If the store delete itself fails, the job is put back in
+// the queue at its old position and the error is returned.
 func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
