@@ -492,7 +492,8 @@ type e2eXMLFile struct {
 }
 
 type e2eXMLSegment struct {
-	Bytes  int64  `xml:"bytes,attr"`
+	// Bytes 0 leaves the attribute out.
+	Bytes  int64  `xml:"bytes,attr,omitempty"`
 	Number int    `xml:"number,attr"`
 	ID     string `xml:",chardata"`
 }
@@ -501,17 +502,28 @@ type e2eXMLSegment struct {
 // the given order, with an optional title meta.
 func e2eNZB(t *testing.T, title string, files ...e2eFile) []byte {
 	t.Helper()
+	return e2eNZBEdited(t, title, nil, files...)
+}
+
+// e2eNZBEdited is e2eNZB with edit applied to the segment list of each
+// file (index i in files); edit may drop segments or clear Bytes. A nil
+// edit keeps the lists.
+func e2eNZBEdited(t *testing.T, title string, edit func(i int, segs []e2eXMLSegment) []e2eXMLSegment, files ...e2eFile) []byte {
+	t.Helper()
 	doc := e2eXMLNZB{Xmlns: e2eNamespace}
 	if title != "" {
 		doc.Head = &e2eXMLHead{Meta: []e2eXMLMeta{{Type: "title", Value: title}}}
 	}
-	for _, f := range files {
+	for i, f := range files {
 		var one e2eXMLNZB
 		if err := xml.Unmarshal(f.Post.NZB, &one); err != nil {
 			t.Fatalf("parse NZB of %s: %v", f.Name, err)
 		}
 		if len(one.Files) != 1 {
 			t.Fatalf("NZB of %s has %d files, want 1", f.Name, len(one.Files))
+		}
+		if edit != nil {
+			one.Files[0].Segments = edit(i, one.Files[0].Segments)
 		}
 		doc.Files = append(doc.Files, one.Files...)
 	}
