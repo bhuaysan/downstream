@@ -58,10 +58,12 @@ type job struct {
 	// finished once both are over.
 	doneReported bool
 	// holds counts the holds on the job (DeleteJob, a recheck; see hold):
-	// while it is above 0 the job gets no leases.
+	// while it is above 0 the job gets no leases and stays out of
+	// checkpoints.
 	holds int
-	// needsRecheck: a file of the job vanished; the flusher rechecks it.
-	needsRecheck bool
+	// rechecking: data of the job may have vanished; the job is held
+	// until the flusher has rechecked it (markRecheck).
+	rechecking bool
 }
 
 // progressMark is the progress a job.updated event showed.

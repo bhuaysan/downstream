@@ -16,13 +16,15 @@ import (
 // succeed. Three places notice it: a write that cannot create its file
 // (ENOENT), a checkpoint that finds an open file no longer at its path,
 // and the check before a job finishes (lostOnDisk). None touches the
-// files: they only flag the job (markRecheck), and the flusher rechecks it
-// quiesced (doc.go "End of a download").
+// files: they flag and hold the job (markRecheck), and the flusher
+// rechecks it once it is quiesced (doc.go "End of a download").
 
 // hold stops a job from working: no new leases, its scheduler entry
-// paused, its fetches cancelled. Holds nest (DeleteJob and a recheck can
-// overlap); the caller waits for j.writers before it touches the files.
-// The caller holds e.mu.
+// paused, its fetches cancelled. Pausing drops the job's pending failover
+// segments with their tried sets; they are handed out fresh again. Holds
+// nest (DeleteJob and a recheck can overlap); the caller waits for
+// j.writers before it touches the files. A held job stays out of
+// checkpoints. The caller holds e.mu.
 func (e *Engine) hold(j *job) {
 	j.holds++
 	if j.holds > 1 {
@@ -65,56 +67,69 @@ func (e *Engine) finishHeld(ctx context.Context, j *job) {
 	}
 }
 
-// markRecheck flags a job whose directory or an open file vanished and
-// wakes the flusher to recheck it. The caller holds e.mu.
+// markRecheck flags a job whose data may have vanished and holds it at
+// once, so no worker fetches for it in vain, then wakes the flusher to
+// recheck it. The caller holds e.mu.
 func (e *Engine) markRecheck(j *job) {
-	j.needsRecheck = true
+	if j.ending() || j.rechecking {
+		return
+	}
+	j.rechecking = true
+	e.hold(j)
 	select {
 	case e.recheckWake <- struct{}{}:
 	default: // a wake-up is already pending
 	}
 }
 
-// recheckJobs rechecks every flagged job that is not ending or held.
+// recheckJobs rechecks every flagged job.
 func (e *Engine) recheckJobs(ctx context.Context) {
 	e.mu.Lock()
-	var held []*job
+	var flagged []*job
 	for _, j := range e.queue {
-		if j.needsRecheck && !j.ending() && j.holds == 0 {
-			j.needsRecheck = false
-			e.hold(j)
-			held = append(held, j)
+		if j.rechecking {
+			flagged = append(flagged, j)
 		}
 	}
 	e.mu.Unlock()
-	for _, j := range held {
+	for _, j := range flagged {
 		e.recheck(ctx, j)
 	}
 }
 
-// recheck quiesces a held job: once no lease is left, every result of the
-// job is booked. Then, with the checkpoint mutex held so no checkpoint
-// interleaves, it closes the job's files and clears the done bits of every
-// file that is gone or has the wrong size, and resumes the job. A file
-// that cannot be closed keeps its bits and pauses the queue.
+// recheck rechecks a flagged job. Once no lease is left, every result of
+// the job is booked. Then, with the checkpoint mutex held so no other
+// checkpoint interleaves, it closes the job's files, clears the done bits
+// of every file that lost its data, and saves the result before it
+// resumes the job, so a crash cannot bring the cleared bits back. When
+// saving fails the job stays held and flagged, and the next flusher run
+// tries again. A file that cannot be closed pauses the queue.
 func (e *Engine) recheck(ctx context.Context, j *job) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	j.writers.Wait()
 
 	e.ckMu.Lock()
+	defer e.ckMu.Unlock()
 	e.mu.Lock()
-	var closeErr error
-	if e.jobs[j.rec.ID] == j {
-		closeErr = e.resetLost(j)
+	if e.jobs[j.rec.ID] != j || !j.rechecking {
+		e.mu.Unlock()
+		return // deleted meanwhile
 	}
-	finish := e.unhold(ctx, j)
+	closeErr := e.resetLost(j)
 	e.mu.Unlock()
-	e.ckMu.Unlock()
-
 	if closeErr != nil {
 		e.diskProblem(ctx, closeErr)
 	}
+	if err := e.checkpointLocked(ctx, j); err != nil {
+		e.log.WarnContext(ctx, "save a rechecked job, retrying", "job", j.rec.ID, "err", err)
+		return
+	}
+
+	e.mu.Lock()
+	j.rechecking = false
+	finish := e.unhold(ctx, j)
+	e.mu.Unlock()
 	if finish {
 		e.finishHeld(ctx, j)
 	}
@@ -165,11 +180,9 @@ func (e *Engine) lost(j *job, f *jobFile) bool {
 	return fileGone(filepath.Join(dir, f.name), size)
 }
 
-// flagUnlinked flags the jobs of a snapshot whose open files are no longer
-// at their path (markRecheck) and returns the files whose snapshot bits
-// must not be saved: their data is gone. The caller holds e.mu.
-func (e *Engine) flagUnlinked(snap []fileProgress) []fileProgress {
-	var stale []fileProgress
+// flagUnlinked flags and holds the jobs of a snapshot whose open files
+// are no longer at their path (markRecheck). The caller holds e.mu.
+func (e *Engine) flagUnlinked(snap []fileProgress) {
 	for _, fp := range snap {
 		j, ok := e.jobs[fp.Job]
 		if !ok || j.holds > 0 {
@@ -177,10 +190,8 @@ func (e *Engine) flagUnlinked(snap []fileProgress) []fileProgress {
 		}
 		if f := j.files[fp.File]; f.writer != nil && !e.linked(j, f) {
 			e.markRecheck(j)
-			stale = append(stale, fp)
 		}
 	}
-	return stale
 }
 
 // linked reports whether the open file of f is still the file at its

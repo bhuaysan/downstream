@@ -42,11 +42,13 @@
 //
 // A worker holds a lease on its job from the hand-out until the result is
 // booked (reported to the scheduler and counted). A hold (DeleteJob, a
-// recheck) stops new leases, pauses the job in the scheduler and cancels
-// its fetches; waiting for the leases then quiesces the job: no write is
+// recheck) stops new leases, pauses the job in the scheduler (which drops
+// its pending failover segments with their tried sets) and cancels its
+// fetches; waiting for the leases then quiesces the job: no write is
 // running and no result is in flight or unbooked, so its files can be
-// closed and its bits changed. Holds nest; the last one restores the
-// job's pause state and finishes it if JobDone or a failure came meanwhile.
+// closed and its bits changed. A held job stays out of checkpoints. Holds
+// nest; the last one restores the job's pause state and finishes it if
+// JobDone or a failure came meanwhile.
 //
 // # Failover
 //
@@ -104,7 +106,9 @@
 // stored files no longer match it, is saved as "failed" with the reason at
 // startup; the others
 // load normally. A store error while loading (busy, I/O) still fails the
-// start, so a transient error never fails a healthy job.
+// start, so a transient error never fails a healthy job. Done bits that
+// the start clears for a file missing on disk are saved before any
+// download begins.
 //
 // A file that cannot be created because of its name (ENAMETOOLONG,
 // EINVAL, EILSEQ, EISDIR, ENOTDIR, EFBIG) fails only its job, with a
@@ -116,13 +120,16 @@
 // is retried.
 //
 // Data can vanish while the job runs: ENOENT on create, a checkpoint that
-// finds an open file no longer at its path, or a file that is gone or has
-// the wrong size when the job is about to finish. Each of them only flags
-// the job; the flusher then holds it, waits for its leases, closes its
-// files with the checkpoint mutex held, clears the done bits of every file
-// that is gone or has the wrong size, and resumes it, so those segments
-// are downloaded again. A file that cannot be closed keeps its bits and
-// pauses the queue.
+// finds an open file no longer at its path, or a file with done segments
+// that is gone or has the wrong size when the job is about to finish. Each
+// of them flags and holds the job at once; the flusher then waits for its
+// leases and, with the checkpoint mutex held, closes its files, clears the
+// done bits and the size of every file with done segments that is gone or
+// has the wrong size, and saves that before it resumes the job, so those
+// segments are downloaded again and a crash cannot bring the old bits
+// back. If saving fails, the job stays held and the next flusher run tries
+// again. A recheck that clears nothing for a job that was about to finish
+// finishes it. A file that cannot be closed pauses the queue.
 //
 // The scheduler's JobDone is authoritative: when it arrives while another
 // worker has not yet recorded its file as complete, the job is finished as

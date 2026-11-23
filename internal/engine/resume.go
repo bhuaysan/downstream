@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"downstream/internal/nzb"
@@ -25,10 +24,15 @@ import (
 func (e *Engine) checkpoint(ctx context.Context) error {
 	e.ckMu.Lock()
 	defer e.ckMu.Unlock()
+	return e.checkpointLocked(ctx, nil)
+}
 
+// checkpointLocked is checkpoint for a caller that holds e.ckMu. Held jobs
+// stay out of it, except include: the job a recheck saves.
+func (e *Engine) checkpointLocked(ctx context.Context, include *job) error {
 	e.mu.Lock()
 	snap := e.sched.snapshot()
-	p, writers := e.collect(snap)
+	p, writers := e.collect(snap, include)
 	e.mu.Unlock()
 	if len(p.Files) == 0 && len(p.Jobs) == 0 && len(p.Servers) == 0 {
 		return nil
@@ -57,21 +61,27 @@ func (e *Engine) save(ctx context.Context, p store.Progress, writers []*fileWrit
 }
 
 // collect builds the progress to save for a snapshot, takes the usage
-// deltas and returns the writers to fsync first. The caller holds e.mu.
-func (e *Engine) collect(snap []fileProgress) (store.Progress, []*fileWriter) {
+// deltas and returns the writers to fsync first. It first flags the jobs
+// whose open files vanished (flagUnlinked). Held jobs other than include
+// stay out (their data may be gone; a recheck saves them); their files are
+// marked dirty again. The caller holds e.mu.
+func (e *Engine) collect(snap []fileProgress, include *job) (store.Progress, []*fileWriter) {
+	e.flagUnlinked(snap)
+	out := func(j *job) bool { return j.holds > 0 && j != include }
 	var p store.Progress
 	var writers []*fileWriter
+	var later []fileProgress
 	changed := map[*job]bool{}
-	stale := e.flagUnlinked(snap)
-	// The recheck clears or keeps their bits; the next checkpoint saves
-	// what it decided.
-	e.sched.markDirty(stale)
 	for _, fp := range snap {
 		j, ok := e.jobs[fp.Job]
-		if !ok || slices.ContainsFunc(stale, func(s fileProgress) bool { return s.Job == fp.Job && s.File == fp.File }) {
+		if !ok {
 			continue
 		}
 		f := j.files[fp.File]
+		if out(j) {
+			later = append(later, fp)
+			continue
+		}
 		size := f.knownSize
 		if f.writer != nil {
 			size = f.writer.size()
@@ -83,7 +93,11 @@ func (e *Engine) collect(snap []fileProgress) (store.Progress, []*fileWriter) {
 		})
 		changed[j] = true
 	}
+	e.sched.markDirty(later)
 	for _, j := range e.queue {
+		if out(j) {
+			continue
+		}
 		for _, u := range j.usage {
 			p.Servers = append(p.Servers, *u)
 		}
@@ -139,10 +153,10 @@ func (e *Engine) flusher(ctx context.Context) {
 type loadedJob struct {
 	job   *job
 	sched schedJob
-	// cleared lists the files whose done bits were cleared because the
-	// file on disk is gone or has the wrong size; the next checkpoint
-	// saves them.
-	cleared []fileProgress
+	// cleared holds the progress of the files whose done bits were
+	// cleared because the file on disk is gone or has the wrong size;
+	// start saves it before any download begins.
+	cleared store.Progress
 }
 
 // errUnloadable marks a job whose stored NZB cannot be parsed or whose
@@ -213,15 +227,15 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	if err != nil {
 		return loadedJob{}, fmt.Errorf("read files: %w", err)
 	}
-	var cleared []fileProgress
+	var cleared []int
 	for i, f := range files {
 		if f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
 			continue
 		}
 		e.log.WarnContext(ctx, "file changed on disk, downloading it again", "job", rec.ID, "file", f.Name)
 		files[i].Done = store.NewBitmap(f.Segments)
-		files[i].Damaged = 0
-		cleared = append(cleared, fileProgress{Job: rec.ID, File: i})
+		files[i].Damaged, files[i].FileSize = 0, 0
+		cleared = append(cleared, i)
 	}
 	if rec.State == store.StateDownloading {
 		if err := e.deps.Store.SetJobState(ctx, rec.ID, store.StateQueued, ""); err != nil {
@@ -233,7 +247,34 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	if err != nil {
 		return loadedJob{}, fmt.Errorf("%w: %w", errUnloadable, err)
 	}
-	return loadedJob{job: j, sched: sj, cleared: cleared}, nil
+	l := loadedJob{job: j, sched: sj}
+	for _, i := range cleared {
+		l.cleared.Files = append(l.cleared.Files, store.FileProgress{
+			FileID: files[i].ID, Done: files[i].Done, Missing: files[i].Missing, Complete: j.files[i].complete,
+		})
+	}
+	if len(cleared) > 0 {
+		l.cleared.Jobs = []store.JobProgress{{JobID: rec.ID, DoneBytes: j.rec.DoneBytes, MissingArticles: j.rec.MissingArticles}}
+	}
+	return l, nil
+}
+
+// saveCleared saves the files whose done bits loadJob cleared, before any
+// download begins: a crash then cannot bring the cleared bits back for a
+// file that was created again.
+func (e *Engine) saveCleared(ctx context.Context, loaded []loadedJob) error {
+	var p store.Progress
+	for _, l := range loaded {
+		p.Files = append(p.Files, l.cleared.Files...)
+		p.Jobs = append(p.Jobs, l.cleared.Jobs...)
+	}
+	if len(p.Files) == 0 {
+		return nil
+	}
+	if err := e.deps.Store.SaveProgress(ctx, p); err != nil {
+		return fmt.Errorf("save cleared files: %w", err)
+	}
+	return nil
 }
 
 // corruptGzip reports an error of unpacking the stored, gzip-compressed

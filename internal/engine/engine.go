@@ -195,6 +195,12 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := e.saveCleared(ctx, loaded); err != nil {
+		for _, l := range loaded {
+			l.job.cancel()
+		}
+		return nil, nil, err
+	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -207,7 +213,6 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 			finished = append(finished, l.job)
 		}
 		e.enqueue(l.job, l.sched)
-		e.sched.markDirty(l.cleared)
 	}
 
 	rs := &runState{ctx: ctx}
