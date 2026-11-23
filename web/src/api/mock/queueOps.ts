@@ -117,7 +117,16 @@ export function addNzb(ctx: MockContext, req: AddNzbRequest): AddNzbResult {
       .filter((p) => p !== '')
       .pop() ?? ''
   if (!/^https?:\/\//i.test(url) || /bad/i.test(url)) {
-    return { items: [{ name: url, jobId: null, error: 'Could not fetch an NZB from this link.' }] }
+    return {
+      items: [
+        {
+          name: url,
+          jobId: null,
+          error:
+            'The link returned a web page, not an NZB. Check that it includes your indexer key.',
+        },
+      ],
+    }
   }
   const name = last.replace(/\.nzb$/i, '') || 'Linked.Release.1080p.WEB-DL-GRP'
   const job = enqueue(ctx, name, category, 2_400_000_000, { state, source: 'url' })
