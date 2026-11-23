@@ -2,6 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"math"
 	"time"
 )
 
@@ -44,26 +47,153 @@ type LogEntry struct {
 // and drops the stored NZB and the bitmaps. Unknown job: ErrNotFound; a
 // job that already left the queue: ErrConflict.
 func (s *Store) FinishJob(ctx context.Context, h HistoryEntry) error {
-	return errNotImplemented
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var pos sql.NullInt64
+		if err := tx.QueryRowContext(ctx, "SELECT position FROM jobs WHERE id = ?", h.JobID).Scan(&pos); err != nil {
+			return notFound(err)
+		}
+		if !pos.Valid {
+			return ErrConflict
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE jobs SET state = ?, finished_at = ?, failure_reason = ?, output_path = ?,
+			 position = NULL, nzb = NULL WHERE id = ?`,
+			h.Status, formatTime(h.FinishedAt), h.FailureReason, h.OutputPath, h.JobID); err != nil {
+			return fmt.Errorf("update job: %w", err)
+		}
+		if err := renumberQueue(ctx, tx); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO history (job_id, name, category, status, size_bytes, finished_at, duration,
+			 output_path, failure_reason, failed_stage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			h.JobID, h.Name, h.Category, h.Status, h.SizeBytes, formatTime(h.FinishedAt), h.Duration.Seconds(),
+			h.OutputPath, h.FailureReason, h.FailedStage); err != nil {
+			return fmt.Errorf("insert history: %w", err)
+		}
+		_, err := tx.ExecContext(ctx,
+			"DELETE FROM segments_done WHERE file_id IN (SELECT id FROM job_files WHERE job_id = ?)", h.JobID)
+		if err != nil {
+			return fmt.Errorf("delete bitmaps: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("finish job %s: %w", h.JobID, err)
+	}
+	return nil
 }
 
 // StartStage records that a job entered a stage at the given time and
 // closes the previous open stage of that job with its duration.
 func (s *Store) StartStage(ctx context.Context, jobID string, stage JobState, at time.Time) error {
-	return errNotImplemented
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx,
+			"SELECT started_at FROM job_stages WHERE job_id = ? AND duration IS NULL", jobID)
+		if err != nil {
+			return fmt.Errorf("read open stages: %w", err)
+		}
+		var open []string
+		for rows.Next() {
+			var started string
+			if err := rows.Scan(&started); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("scan open stage: %w", err)
+			}
+			open = append(open, started)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("read open stages: %w", err)
+		}
+		if err := rows.Close(); err != nil {
+			return fmt.Errorf("read open stages: %w", err)
+		}
+		for _, started := range open {
+			t, err := parseTime(sql.NullString{String: started, Valid: true})
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx,
+				"UPDATE job_stages SET duration = ? WHERE job_id = ? AND started_at = ? AND duration IS NULL",
+				at.Sub(t).Seconds(), jobID, started); err != nil {
+				return fmt.Errorf("close stage: %w", err)
+			}
+		}
+		_, err = tx.ExecContext(ctx,
+			"INSERT INTO job_stages (job_id, stage, started_at) VALUES (?, ?, ?)", jobID, stage, formatTime(at))
+		if err != nil {
+			return fmt.Errorf("insert stage: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("start stage %s of job %s: %w", stage, jobID, err)
+	}
+	return nil
 }
 
 // JobStages returns the stages of a job in the order they started.
 func (s *Store) JobStages(ctx context.Context, jobID string) ([]StageTiming, error) {
-	return nil, errNotImplemented
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT stage, started_at, duration FROM job_stages WHERE job_id = ? ORDER BY started_at, rowid", jobID)
+	if err != nil {
+		return nil, fmt.Errorf("stages of job %s: %w", jobID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []StageTiming
+	for rows.Next() {
+		var st StageTiming
+		var started string
+		var dur sql.NullFloat64
+		if err := rows.Scan(&st.Stage, &started, &dur); err != nil {
+			return nil, fmt.Errorf("stages of job %s: %w", jobID, err)
+		}
+		if st.StartedAt, err = parseTime(sql.NullString{String: started, Valid: true}); err != nil {
+			return nil, fmt.Errorf("stages of job %s: %w", jobID, err)
+		}
+		st.Duration = time.Duration(math.Round(dur.Float64 * float64(time.Second)))
+		out = append(out, st)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("stages of job %s: %w", jobID, err)
+	}
+	return out, nil
 }
 
 // AppendLog adds a line to a job's stage log.
 func (s *Store) AppendLog(ctx context.Context, jobID string, e LogEntry) error {
-	return errNotImplemented
+	_, err := s.db.ExecContext(ctx,
+		"INSERT INTO job_log (job_id, at, stage, level, message) VALUES (?, ?, ?, ?, ?)",
+		jobID, formatTime(e.At), e.Stage, e.Level, e.Message)
+	if err != nil {
+		return fmt.Errorf("append log of job %s: %w", jobID, err)
+	}
+	return nil
 }
 
 // JobLog returns a job's stage log, oldest first.
 func (s *Store) JobLog(ctx context.Context, jobID string) ([]LogEntry, error) {
-	return nil, errNotImplemented
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT at, stage, level, message FROM job_log WHERE job_id = ? ORDER BY id", jobID)
+	if err != nil {
+		return nil, fmt.Errorf("log of job %s: %w", jobID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []LogEntry
+	for rows.Next() {
+		var e LogEntry
+		var at string
+		if err := rows.Scan(&at, &e.Stage, &e.Level, &e.Message); err != nil {
+			return nil, fmt.Errorf("log of job %s: %w", jobID, err)
+		}
+		if e.At, err = parseTime(sql.NullString{String: at, Valid: true}); err != nil {
+			return nil, fmt.Errorf("log of job %s: %w", jobID, err)
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("log of job %s: %w", jobID, err)
+	}
+	return out, nil
 }

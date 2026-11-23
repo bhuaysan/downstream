@@ -1,6 +1,10 @@
 package store
 
-import "context"
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
 
 // Progress is one resume checkpoint, written by SaveProgress in a single
 // transaction. The caller must have fsynced the data behind every set bit
@@ -42,10 +46,71 @@ type ServerUsage struct {
 // SaveProgress writes a checkpoint in one transaction. Rows of jobs or
 // files that were deleted in the meantime are skipped without error.
 func (s *Store) SaveProgress(ctx context.Context, p Progress) error {
-	return errNotImplemented
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		for _, f := range p.Files {
+			// A deleted file matches no row; both updates then do nothing.
+			if _, err := tx.ExecContext(ctx,
+				`UPDATE job_files SET file_size = CASE WHEN ? > 0 THEN ? ELSE file_size END,
+				 complete = ?, damaged_segments = ? WHERE id = ?`,
+				f.FileSize, f.FileSize, f.Complete, f.Damaged, f.FileID); err != nil {
+				return fmt.Errorf("save file %d: %w", f.FileID, err)
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE segments_done SET done = ?, missing = ? WHERE file_id = ?",
+				blob(f.Done), blob(f.Missing), f.FileID); err != nil {
+				return fmt.Errorf("save bitmaps of file %d: %w", f.FileID, err)
+			}
+		}
+		for _, j := range p.Jobs {
+			if _, err := tx.ExecContext(ctx, "UPDATE jobs SET done_bytes = ?, missing_articles = ? WHERE id = ?",
+				j.DoneBytes, j.MissingArticles, j.JobID); err != nil {
+				return fmt.Errorf("save job %s: %w", j.JobID, err)
+			}
+		}
+		for _, u := range p.Servers {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO job_servers (job_id, server_id, articles, bytes)
+				 SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM jobs WHERE id = ?)
+				 ON CONFLICT (job_id, server_id) DO UPDATE SET
+				   articles = articles + excluded.articles, bytes = bytes + excluded.bytes`,
+				u.JobID, u.ServerID, u.Articles, u.Bytes, u.JobID); err != nil {
+				return fmt.Errorf("save usage of job %s: %w", u.JobID, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("save progress: %w", err)
+	}
+	return nil
 }
 
 // JobServers returns the per-server totals of a job ordered by server id.
 func (s *Store) JobServers(ctx context.Context, jobID string) ([]ServerUsage, error) {
-	return nil, errNotImplemented
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT job_id, server_id, articles, bytes FROM job_servers WHERE job_id = ? ORDER BY server_id", jobID)
+	if err != nil {
+		return nil, fmt.Errorf("job servers of %s: %w", jobID, err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ServerUsage
+	for rows.Next() {
+		var u ServerUsage
+		if err := rows.Scan(&u.JobID, &u.ServerID, &u.Articles, &u.Bytes); err != nil {
+			return nil, fmt.Errorf("job servers of %s: %w", jobID, err)
+		}
+		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("job servers of %s: %w", jobID, err)
+	}
+	return out, nil
+}
+
+// blob returns b as a non-nil slice, so that it is stored as an empty blob
+// and not as NULL.
+func blob(b Bitmap) []byte {
+	if b == nil {
+		return []byte{}
+	}
+	return b
 }
