@@ -34,8 +34,13 @@ const (
 // ErrConnectionLost and the Conn is unusable.
 //
 // The buffer passed to Body is handed over to the Conn until Body returns.
-// After a cancelled call the Conn no longer touches it, so the caller may
-// reuse it at once.
+// Whatever the reason Body returns (cancellation, a failed connection,
+// Close), the Conn no longer touches the buffer afterwards, so the caller
+// may reuse it at once.
+//
+// When a command is in flight and no bytes arrive for Config.ReadTimeout
+// (DefaultReadTimeout if zero), the Conn fails with ErrConnectionLost. An
+// idle Conn is never failed by the timeout.
 //
 // A reply that is not the expected success status (430, 480, 500, ...) is
 // returned as a *ResponseError and leaves the connection usable. A malformed
@@ -44,6 +49,10 @@ const (
 type Conn struct {
 	nc net.Conn
 	br *bufio.Reader
+
+	// readTimeout fails the Conn when a command is in flight and no bytes
+	// arrive for this long (Config.ReadTimeout).
+	readTimeout time.Duration
 
 	// slots holds one token per command in flight. A token is taken before
 	// a command is written and returned when its response has been read.
@@ -55,6 +64,7 @@ type Conn struct {
 
 	mu      sync.Mutex // guards pending and err
 	pending []*request
+	live    bool          // the reader goroutine runs; read deadlines apply
 	err     error         // set once, wraps ErrConnectionLost
 	dead    chan struct{} // closed when err is set
 
@@ -128,14 +138,17 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 
 	// Cancelling ctx or reaching its deadline aborts the handshake, greeting
 	// and login by expiring the socket deadline.
+	// raw is never reassigned: the AfterFunc callback runs on another
+	// goroutine and must not race with the TLS wrapping below.
+	raw := nc
 	if dl, ok := ctx.Deadline(); ok {
-		_ = nc.SetDeadline(dl)
+		_ = raw.SetDeadline(dl)
 	}
-	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Now()) })
+	stop := context.AfterFunc(ctx, func() { _ = raw.SetDeadline(time.Now()) })
 
 	fail := func(err error) (*Conn, error) {
 		stop()
-		_ = nc.Close()
+		_ = raw.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			err = fmt.Errorf("%w: %w", ctxErr, err)
 		}
@@ -150,20 +163,25 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 		if tc.ServerName == "" {
 			tc.ServerName = cfg.Host
 		}
-		tconn := tls.Client(nc, tc)
+		tconn := tls.Client(raw, tc)
 		if err := tconn.HandshakeContext(ctx); err != nil {
 			return fail(fmt.Errorf("tls handshake: %w", err))
 		}
 		nc = tconn
 	}
 
-	c := &Conn{
-		nc:         nc,
-		br:         bufio.NewReaderSize(nc, readBufferSize),
-		slots:      make(chan struct{}, depth),
-		dead:       make(chan struct{}),
-		readerDone: make(chan struct{}),
+	readTimeout := cfg.ReadTimeout
+	if readTimeout <= 0 {
+		readTimeout = DefaultReadTimeout
 	}
+	c := &Conn{
+		nc:          nc,
+		readTimeout: readTimeout,
+		slots:       make(chan struct{}, depth),
+		dead:        make(chan struct{}),
+		readerDone:  make(chan struct{}),
+	}
+	c.br = bufio.NewReaderSize(deadlineReader{c}, readBufferSize)
 
 	code, msg, err := c.readStatus()
 	if err != nil {
@@ -186,8 +204,39 @@ func Dial(ctx context.Context, cfg Config) (*Conn, error) {
 	if err := nc.SetDeadline(time.Time{}); err != nil {
 		return fail(fmt.Errorf("clear deadline: %w", err))
 	}
+	c.mu.Lock()
+	c.live = true
+	c.mu.Unlock()
 	go c.readLoop()
 	return c, nil
+}
+
+// deadlineReader reads from the connection and keeps the read deadline in
+// step with the commands in flight: before every read it arms a deadline
+// when something is pending and clears it when the Conn is idle. Every read
+// that returns data therefore renews the deadline.
+type deadlineReader struct{ c *Conn }
+
+func (r deadlineReader) Read(p []byte) (int, error) {
+	r.c.mu.Lock()
+	r.c.updateReadDeadlineLocked()
+	r.c.mu.Unlock()
+	// bufio relies on io.EOF and timeout errors arriving unwrapped.
+	return r.c.nc.Read(p) //nolint:wrapcheck
+}
+
+// updateReadDeadlineLocked arms or clears the read deadline. Before the
+// reader goroutine runs, Dial manages deadlines itself. The error is
+// ignored: it only occurs on a closed socket, which the reader reports.
+func (c *Conn) updateReadDeadlineLocked() {
+	if !c.live {
+		return
+	}
+	var dl time.Time
+	if len(c.pending) > 0 {
+		dl = time.Now().Add(c.readTimeout)
+	}
+	_ = c.nc.SetReadDeadline(dl)
 }
 
 // login runs AUTHINFO USER/PASS (RFC 4643 §2.3) before the reader goroutine
@@ -384,6 +433,10 @@ func (c *Conn) do(ctx context.Context, cmd string, okCode int, multiline bool, b
 		return nil, err
 	}
 	c.pending = append(c.pending, req)
+	if len(c.pending) == 1 {
+		// The reader may be blocked in a read that has no deadline.
+		c.updateReadDeadlineLocked()
+	}
 	c.mu.Unlock()
 	_, werr := c.nc.Write([]byte(cmd + "\r\n"))
 	c.wmu.Unlock()
@@ -404,6 +457,10 @@ func (c *Conn) do(ctx context.Context, cmd string, okCode int, multiline bool, b
 	return req, nil
 }
 
+// slotsInUse returns the number of pipeline slots held, including those of
+// callers that gave up but whose reply has not arrived yet.
+func (c *Conn) slotsInUse() int { return len(c.slots) }
+
 func (c *Conn) lostErr() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -421,6 +478,9 @@ func (c *Conn) fail(cause error) {
 	c.err = fmt.Errorf("%w: %w", ErrConnectionLost, cause)
 	close(c.dead)
 	for _, r := range c.pending {
+		// The reader may still be inside this request's body. After
+		// abandon returns it never writes to the caller's buffer again.
+		r.abandon()
 		r.err = c.err
 		close(r.done)
 	}
@@ -480,6 +540,8 @@ func (c *Conn) readLoop() {
 			if err := c.readBody(req); err != nil {
 				if errors.Is(err, ErrBodyTooLarge) {
 					c.finish(req, "", err)
+					// The calls behind it only lost their connection.
+					err = errors.New("previous reply exceeded MaxBodySize")
 				}
 				c.fail(err)
 				return

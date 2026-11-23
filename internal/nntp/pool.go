@@ -20,6 +20,9 @@ const (
 	dialBackoffMax = 2 * time.Second
 	// minJanitorInterval keeps the idle check from spinning on tiny timeouts.
 	minJanitorInterval = 10 * time.Millisecond
+	// abandonedPoll is how often a caller rechecks a connection whose
+	// slots are held by requests whose callers gave up.
+	abandonedPoll = 10 * time.Millisecond
 )
 
 // Pool manages the connections to one server.
@@ -176,6 +179,7 @@ func (p *Pool) do(ctx context.Context, op func(*Conn) error) error {
 	defer p.wg.Done()
 
 	var err error
+	authRetried := false
 	for range maxAttempts {
 		var pc *poolConn
 		pc, err = p.acquire(ctx)
@@ -184,10 +188,18 @@ func (p *Pool) do(ctx context.Context, op func(*Conn) error) error {
 		}
 		err = op(pc.c)
 		p.release(pc)
-		if !errors.Is(err, ErrConnectionLost) || ctx.Err() != nil {
+		switch {
+		case errors.Is(err, ErrAuthRequired) && !authRetried:
+			// The session expired. Drop the connection; the retry dials a
+			// new one, which logs in again.
+			authRetried = true
+			p.drop(pc)
+			p.log.DebugContext(ctx, "authentication required, reconnecting")
+		case errors.Is(err, ErrConnectionLost) && ctx.Err() == nil:
+			p.log.DebugContext(ctx, "connection lost, retrying", "err", err)
+		default:
 			return err
 		}
-		p.log.DebugContext(ctx, "connection lost, retrying", "err", err)
 	}
 	return err
 }
@@ -213,7 +225,9 @@ func (p *Pool) acquire(ctx context.Context) (*poolConn, error) {
 
 		var best *poolConn
 		for _, pc := range p.conns {
-			if pc.inflight < p.depth && (best == nil || pc.inflight < best.inflight) {
+			// Slots held by callers that gave up count as busy until the
+			// server has answered (or the read timeout fails the Conn).
+			if pc.inflight < p.depth && pc.c.slotsInUse() < p.depth && (best == nil || pc.inflight < best.inflight) {
 				best = pc
 			}
 		}
@@ -227,11 +241,19 @@ func (p *Pool) acquire(ctx context.Context) (*poolConn, error) {
 
 		var wait time.Duration
 		dial := false
-		if len(p.conns)+p.dialing < p.limit {
+		open := len(p.conns) + p.dialing
+		// Below the limit the pool may dial. At the limit it may probe with
+		// one more connection once the backoff has passed, in case the
+		// server allows more again.
+		if open < p.limit || (open == p.limit && p.limit < p.maxConns) {
 			if wait = time.Until(p.nextDial); wait <= 0 {
 				dial = true
 				p.dialing++
 			}
+		}
+		if !dial && wait <= 0 && p.slotsBlockedLocked() {
+			// Nothing signals when abandoned requests get their reply.
+			wait = abandonedPoll
 		}
 		changed := p.notify
 		p.mu.Unlock()
@@ -273,6 +295,17 @@ func waitChange(ctx context.Context, changed <-chan struct{}, d time.Duration) e
 	}
 }
 
+// slotsBlockedLocked reports whether some connection has fewer calls than
+// slots but all slots held, that is, by callers that gave up.
+func (p *Pool) slotsBlockedLocked() bool {
+	for _, pc := range p.conns {
+		if pc.inflight < p.depth && pc.c.slotsInUse() >= p.depth {
+			return true
+		}
+	}
+	return false
+}
+
 // dial opens one connection; the caller has already counted it in
 // p.dialing. It returns the new connection with its slot reserved, or an
 // error. retry reports that the caller should look for another connection
@@ -283,44 +316,74 @@ func (p *Pool) dial(ctx context.Context) (pc *poolConn, retry bool, err error) {
 
 	c, err := Dial(dctx, p.cfg)
 
+	var orphan *Conn
+	pc, orphan, retry, err = p.dialDone(ctx, c, err)
+	if orphan != nil {
+		_ = orphan.Close()
+	}
+	return pc, retry, err
+}
+
+// dialDone records the result of a dial. A connection that arrives after
+// Close is returned as orphan for the caller to close outside the lock.
+func (p *Pool) dialDone(ctx context.Context, c *Conn, dialErr error) (pc *poolConn, orphan *Conn, retry bool, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer p.broadcastLocked()
 	p.dialing--
 
-	if err == nil {
+	if dialErr == nil {
 		if p.closed {
-			go func() { _ = c.Close() }()
-			return nil, false, ErrPoolClosed
+			return nil, c, false, ErrPoolClosed
 		}
 		pc = &poolConn{c: c, inflight: 1, lastUsed: time.Now()}
 		p.conns = append(p.conns, pc)
+		p.limit = max(p.limit, len(p.conns))
 		p.failures = 0
 		p.nextDial = time.Time{}
-		return pc, false, nil
+		return pc, nil, false, nil
 	}
 	if p.closed {
-		return nil, false, ErrPoolClosed
+		return nil, nil, false, ErrPoolClosed
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		return nil, false, ctxErr
+		return nil, nil, false, ctxErr
 	}
 
+	// With no connection open (or being opened) a 502 greeting is as final
+	// as a failed login; otherwise it is the connection limit.
+	others := len(p.conns) > 0 || p.dialing > 0
 	switch {
-	case errors.Is(err, ErrAuthFailed), errors.Is(err, ErrServiceUnavailable), errors.Is(err, ErrInsecureAuth):
-		p.failed = err
-		p.log.WarnContext(ctx, "server unusable, pool failed", "err", err)
-	case errors.Is(err, ErrTooManyConnections):
+	case errors.Is(dialErr, ErrAuthFailed), errors.Is(dialErr, ErrInsecureAuth),
+		errors.Is(dialErr, ErrServiceUnavailable) && !others:
+		p.failed = dialErr
+		p.log.WarnContext(ctx, "server unusable, pool failed", "err", dialErr)
+		return nil, nil, false, dialErr
+	case errors.Is(dialErr, ErrTooManyConnections), errors.Is(dialErr, ErrServiceUnavailable):
 		p.limit = max(1, len(p.conns))
 		p.backoffLocked()
-		p.log.WarnContext(ctx, "server has too many connections", "limit", p.limit, "err", err)
+		p.log.WarnContext(ctx, "server has too many connections", "limit", p.limit, "err", dialErr)
 		// Other connections exist or are being opened: use those.
-		return nil, len(p.conns) > 0 || p.dialing > 0, err
+		return nil, nil, others, dialErr
 	default:
 		p.backoffLocked()
-		p.log.DebugContext(ctx, "dial failed", "err", err)
+		p.log.DebugContext(ctx, "dial failed", "err", dialErr)
+		return nil, nil, len(p.conns) > 0, dialErr
 	}
-	return nil, false, err
+}
+
+// drop removes a connection from the pool and closes it.
+func (p *Pool) drop(pc *poolConn) {
+	p.mu.Lock()
+	for i, x := range p.conns {
+		if x == pc {
+			p.conns = append(p.conns[:i], p.conns[i+1:]...)
+			break
+		}
+	}
+	p.broadcastLocked()
+	p.mu.Unlock()
+	_ = pc.c.Close()
 }
 
 // dialContext returns a context that ends when ctx ends or the pool closes.
