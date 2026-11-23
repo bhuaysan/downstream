@@ -171,11 +171,8 @@ func downWarning(srv store.Server, state serverState, cause error) (store.Server
 		}
 	}
 	msg := fmt.Sprintf("%s rejected the login. Check the username and password.", srv.Name)
-	switch {
-	case errors.Is(cause, nntp.ErrInsecureAuth):
+	if errors.Is(cause, nntp.ErrInsecureAuth) {
 		msg = fmt.Sprintf("%s would get the password without encryption. Turn on TLS for this server.", srv.Name)
-	case errors.Is(cause, nntp.ErrServiceUnavailable):
-		msg = fmt.Sprintf("%s refused the service. Check that the account is active.", srv.Name)
 	}
 	return store.ServerLoginFailed, Warning{Kind: WarnServerLoginFailed, Message: msg, ServerID: srv.ID}
 }

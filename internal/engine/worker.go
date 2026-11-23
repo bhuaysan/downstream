@@ -58,8 +58,7 @@ func classifyFetch(ctx context.Context, err error) outcome {
 	case errors.Is(err, nntp.ErrNoSuchArticle), errors.Is(err, nntp.ErrBodyTooLarge),
 		errors.Is(err, errBadPart), isRequestError(err):
 		return outcomeMiss
-	case errors.Is(err, nntp.ErrAuthFailed), errors.Is(err, nntp.ErrInsecureAuth),
-		errors.Is(err, nntp.ErrServiceUnavailable), errors.Is(err, nntp.ErrAuthRequired):
+	case errors.Is(err, nntp.ErrAuthFailed), errors.Is(err, nntp.ErrInsecureAuth), errors.Is(err, nntp.ErrAuthRequired):
 		return outcomeServerDown
 	default:
 		return outcomeRetry
