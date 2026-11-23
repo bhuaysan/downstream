@@ -2,7 +2,7 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0 is merged: the daemon starts, serves the UI shell from the binary and answers `/api/health`. M1 (protocol layer) is complete on `feat/m1-protocol` and waiting for the merge decision. Next: M2, and D1 in parallel.
+**Status:** M0 and M1 are merged: the daemon starts, serves the UI shell and answers `/api/health`, and the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`) is on `main`. The first draft of `docs/api.md` is merged. M2 (download engine) is in progress on `feat/m2-engine`; D1 continues in parallel.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
 
