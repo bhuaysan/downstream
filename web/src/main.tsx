@@ -4,7 +4,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import './index.css'
+import { ToastProvider } from './components/ui/ToastProvider'
+import { applyThemePreference, readThemePreference } from './lib/theme'
 import { router } from './router'
+
+applyThemePreference(readThemePreference())
 
 const queryClient = new QueryClient()
 
@@ -16,7 +20,9 @@ if (!root) {
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <ToastProvider>
+        <RouterProvider router={router} />
+      </ToastProvider>
     </QueryClientProvider>
   </StrictMode>,
 )
