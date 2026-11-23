@@ -71,6 +71,8 @@ export function HistoryTable(props: Props) {
     <div
       ref={containerRef}
       tabIndex={0}
+      role="group"
+      aria-activedescendant={current ? `history-${current.id}` : undefined}
       onKeyDown={onKeyDown}
       aria-label="History. j and k move, Enter opens details, r retries a failed job, Delete removes the entry."
       className="rounded-lg focus-visible:outline-offset-4"

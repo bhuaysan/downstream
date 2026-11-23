@@ -22,7 +22,8 @@ interface Props {
 }
 
 // A small dropdown menu: arrow keys move, Enter picks, Esc or a click
-// outside closes. Focus moves to the first item when it opens.
+// outside closes. Focus moves to the first item when it opens and back to
+// the trigger when it closes from the keyboard or a pick.
 export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
   const ref = useRef<HTMLDivElement>(null)
 
@@ -41,6 +42,11 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
       document.removeEventListener('pointerdown', onPointer)
     }
   }, [open, onOpenChange])
+
+  const close = () => {
+    onOpenChange(false)
+    ref.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus()
+  }
 
   const move = (delta: number) => {
     const nodes = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
@@ -70,7 +76,7 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
               e.preventDefault()
               move(-1)
             } else if (e.key === 'Escape' || e.key === 'Tab') {
-              onOpenChange(false)
+              close()
             }
           }}
           className="absolute top-full right-0 z-30 mt-1 min-w-48 rounded-lg border border-line-strong bg-surface p-1 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.45)]"
@@ -81,7 +87,7 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
               type="button"
               role="menuitem"
               onClick={() => {
-                onOpenChange(false)
+                close()
                 item.onSelect()
               }}
               className={cn(

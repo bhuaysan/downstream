@@ -3,7 +3,9 @@ import { useEffect, useRef } from 'react'
 /**
  * Global keyboard shortcuts. Keys are single keys ("/", "p", "?") or
  * two-key sequences ("g s"). Shortcuts never fire while typing in a field;
- * Esc is left to the focused element. Modifier combinations are ignored.
+ * Esc is left to the focused element. Modifier combinations are ignored,
+ * and nothing fires while a dialog or drawer is open, so a shortcut can
+ * never act behind it or skip its unsaved-changes check.
  */
 export function useHotkeys(bindings: Record<string, () => void>) {
   const ref = useRef(bindings)
@@ -17,7 +19,14 @@ export function useHotkeys(bindings: Record<string, () => void>) {
     let prefixTimer: number | undefined
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || isTyping(e.target)) {
+      if (
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.defaultPrevented ||
+        isTyping(e.target) ||
+        document.querySelector('dialog[open]') !== null
+      ) {
         return
       }
       const key = e.key
