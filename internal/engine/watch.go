@@ -31,7 +31,8 @@ type watcher struct {
 	// seen holds the stamps of the candidate files at the last scan.
 	seen map[string]fileStamp
 	// taken holds the files added in this run that are still there
-	// because renaming them failed; they are never added again.
+	// because renaming them failed; they are added again only when their
+	// size or mtime changes.
 	taken map[string]fileStamp
 }
 
@@ -121,7 +122,7 @@ func (w *watcher) take(ctx context.Context, root *os.Root, name string) (stuck b
 		return false
 	}
 	if err := root.Rename(name, name+suffix); err != nil {
-		log.ErrorContext(ctx, "rename watch folder file; it is not added again in this run", "err", err)
+		log.ErrorContext(ctx, "rename watch folder file; it is added again only when it changes", "err", err)
 		return true
 	}
 	return false
