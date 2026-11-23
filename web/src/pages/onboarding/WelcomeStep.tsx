@@ -9,7 +9,7 @@ export function WelcomeStep({ onStart, onSkip }: { onStart: () => void; onSkip: 
         takes a few minutes. You can add NZB files by hand without an indexer.
       </StepHeading>
       <div className="flex items-center gap-3">
-        <Button variant="primary" onClick={onStart} autoFocus>
+        <Button variant="primary" shortcut="⏎" onClick={onStart} autoFocus>
           Set up
         </Button>
         <Button variant="ghost" onClick={onSkip}>

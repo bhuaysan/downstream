@@ -98,18 +98,19 @@ export function AppShell(): JSX.Element {
                   activeProps={{ className: 'bg-raised text-fg', 'aria-current': 'page' }}
                   inactiveProps={{ className: 'text-muted' }}
                 >
-                  <span>{item.label}</span>
-                  {item.to === '/queue' && status && status.jobsActive > 0 ? (
-                    <span className="font-mono text-xs text-muted">{status.jobsActive}</span>
-                  ) : (
-                    <span className="hidden font-mono text-2xs text-subtle group-hover:inline">
-                      {item.keys}
-                    </span>
-                  )}
+                  <span className="flex items-baseline gap-2">
+                    {item.label}
+                    {item.to === '/queue' && status && status.jobsActive > 0 && (
+                      <span className="font-mono text-xs text-muted">{status.jobsActive}</span>
+                    )}
+                  </span>
+                  <span aria-hidden="true" className="font-mono text-2xs text-subtle">
+                    {item.keys}
+                  </span>
                 </Link>
               ))}
             </nav>
-            <div className="mt-auto flex items-center justify-between px-2.5">
+            <div className="mt-auto flex flex-col items-start gap-3 px-2.5">
               <button
                 type="button"
                 onClick={() => {
