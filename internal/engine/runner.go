@@ -150,7 +150,7 @@ func (e *Engine) poolConfig(srv store.Server) nntp.Config {
 // it left without a candidate, saves the server status and shows a
 // warning.
 func (e *Engine) serverDown(ctx context.Context, srv store.Server, state serverState, cause error) {
-	missed := e.sched.setServerState(srv.ID, state)
+	e.changeServers(ctx, func() []missed { return e.sched.setServerState(srv.ID, state) })
 	status, w := downWarning(srv, state, cause)
 	if err := e.deps.Store.SetServerStatus(ctx, srv.ID, status, time.Now()); err != nil && ctx.Err() == nil {
 		e.log.ErrorContext(ctx, "save server status", "server", srv.Name, "err", err)
@@ -163,13 +163,12 @@ func (e *Engine) serverDown(ctx context.Context, srv store.Server, state serverS
 	e.publishStatus()
 	e.mu.Unlock()
 	e.log.WarnContext(ctx, "server down", "server", srv.Name, "status", status, "err", cause)
-	e.settleMissed(ctx, missed)
 }
 
 // serverUp makes an unreachable server usable again after a successful
 // probe.
 func (e *Engine) serverUp(ctx context.Context, srv store.Server) {
-	missed := e.sched.setServerState(srv.ID, serverUsable)
+	e.changeServers(ctx, func() []missed { return e.sched.setServerState(srv.ID, serverUsable) })
 	if err := e.deps.Store.SetServerStatus(ctx, srv.ID, store.ServerOK, time.Now()); err != nil && ctx.Err() == nil {
 		e.log.ErrorContext(ctx, "save server status", "server", srv.Name, "err", err)
 	}
@@ -178,7 +177,6 @@ func (e *Engine) serverUp(ctx context.Context, srv store.Server) {
 	e.publishStatus()
 	e.mu.Unlock()
 	e.log.InfoContext(ctx, "server reachable again", "server", srv.Name)
-	e.settleMissed(ctx, missed)
 }
 
 // downWarning returns the stored status and the status bar warning of a

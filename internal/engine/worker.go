@@ -88,8 +88,8 @@ func classifyWrite(ctx context.Context, err error) outcome {
 	case errors.Is(err, errBadPart):
 		return outcomeMiss
 	case dirVanished(err), errors.Is(err, errWriterClosed):
-		// The job directory was removed, or the file was closed for a
-		// recheck (recheckFiles): the next attempt opens it again.
+		// The job directory was removed (it is rechecked), or the file
+		// was closed meanwhile: the next attempt opens it again.
 		return outcomeRetry
 	case errors.Is(err, errCreate) && nameError(err):
 		return outcomeFileFailed
@@ -172,7 +172,8 @@ type fetchResult struct {
 	damaged bool
 	// transient: a server error that counts toward maxTransient.
 	transient bool
-	// dirGone: the job directory vanished; the job's files are rechecked.
+	// dirGone: the job directory vanished; the job is flagged for a
+	// recheck.
 	dirGone bool
 }
 
@@ -220,7 +221,9 @@ func (r *runner) worker(ctx context.Context, pool fetcher, down *downSignal) {
 	}
 }
 
-// handle runs one task and reports it to the scheduler exactly once.
+// handle runs one task. The lease covers the task until its result is
+// booked (report), so a held job has no result in flight or unbooked;
+// what pauses the queue or fails the job comes after the release.
 func (r *runner) handle(ctx context.Context, pool fetcher, t task, b *buffers, down *downSignal) {
 	e := r.e
 	l, err := e.acquire(ctx, t)
@@ -232,17 +235,24 @@ func (r *runner) handle(ctx context.Context, pool fetcher, t task, b *buffers, d
 		return
 	}
 	res := r.fetch(ctx, pool, l, t, b)
+	r.report(ctx, t, l, res, down)
 	l.release()
 
 	switch res.outcome {
+	case outcomeDiskFull:
+		e.diskProblem(ctx, res.err)
+	case outcomeFileFailed:
+		e.failJob(ctx, l.job, createFailure(l.file.name, res.err))
+	}
+}
+
+// report reports a task to the scheduler exactly once and books it.
+func (r *runner) report(ctx context.Context, t task, l *lease, res fetchResult, down *downSignal) {
+	e := r.e
+	switch res.outcome {
 	case outcomeDone:
 		r.transient.Store(0)
-		rr, ok := e.completeCurrent(t, l)
-		if !ok {
-			e.sched.requeue(t)
-			return
-		}
-		e.settle(ctx, t, rr, &delivery{server: r.srv.ID, bytes: res.bytes, damaged: res.damaged})
+		e.settle(ctx, t, e.sched.complete(t), &delivery{server: r.srv.ID, bytes: res.bytes, damaged: res.damaged})
 	case outcomeMiss:
 		r.transient.Store(0)
 		e.log.DebugContext(ctx, "segment not on server", "server", r.srv.Name, "job", t.Job, "file", t.File, "segment", t.Seg, "err", res.err)
@@ -250,7 +260,9 @@ func (r *runner) handle(ctx context.Context, pool fetcher, t task, b *buffers, d
 	case outcomeRetry:
 		e.sched.requeue(t)
 		if res.dirGone {
-			e.dirGone(l)
+			e.mu.Lock()
+			e.markRecheck(l.job)
+			e.mu.Unlock()
 		}
 		if res.transient && r.transient.Add(1) >= maxTransient {
 			down.down(serverUnreachable, res.err)
@@ -258,12 +270,8 @@ func (r *runner) handle(ctx context.Context, pool fetcher, t task, b *buffers, d
 	case outcomeServerDown:
 		e.sched.requeue(t)
 		down.down(serverFailed, res.err)
-	case outcomeDiskFull:
+	case outcomeDiskFull, outcomeFileFailed:
 		e.sched.requeue(t)
-		e.diskProblem(ctx, res.err)
-	case outcomeFileFailed:
-		e.sched.requeue(t)
-		e.failJob(ctx, l.job, createFailure(l.file.name, res.err))
 	}
 }
 

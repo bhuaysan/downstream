@@ -18,41 +18,43 @@ type delivery struct {
 	damaged bool
 }
 
-// settle records a result of the scheduler: the counters, then the end of
-// the file and of the job when the result finished them. d is set for a
-// delivered segment.
+// settle books a result the scheduler returned and does what it
+// finished: the file (fileDone) and the job (finishDownload). d is set for
+// a delivered segment. A worker calls it while it holds its lease, so a
+// held job has no result that is not booked.
 func (e *Engine) settle(ctx context.Context, t task, r result, d *delivery) {
-	j, f, finish := e.account(t, r, d)
-	if j == nil {
-		return
-	}
-	if r.FileDone {
-		e.fileDone(ctx, j, f)
-	}
-	if r.JobDone || finish {
-		e.finishDownload(ctx, j)
-	}
+	b := e.account(t, r, d)
+	e.followUp(ctx, b)
 }
 
-// settleMissed records the segments a server change marked missing.
-func (e *Engine) settleMissed(ctx context.Context, m []missed) {
-	for _, x := range m {
-		e.settle(ctx, x.Task, x.Result, nil)
-	}
+// booking is a booked result with what it finished.
+type booking struct {
+	job  *job
+	file *jobFile
+	// writer is the file's writer when the result was booked.
+	writer   *fileWriter
+	fileDone bool
+	// finish: the result carried JobDone, or recorded the last complete
+	// file after an earlier JobDone.
+	finish bool
 }
 
-// account updates the counters of a result. It returns nil when the job
-// left the queue, and finish when the scheduler already reported JobDone
-// and this result recorded the last complete file (doc.go "End of a
-// download": JobDone is authoritative).
-func (e *Engine) account(t task, r result, d *delivery) (j *job, f *jobFile, finish bool) {
+// account books a result. It returns a zero booking when the job left
+// the queue.
+func (e *Engine) account(t task, r result, d *delivery) booking {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.accountLocked(t, r, d)
+}
+
+// accountLocked updates the counters of a result (doc.go "End of a
+// download": JobDone is authoritative). The caller holds e.mu.
+func (e *Engine) accountLocked(t task, r result, d *delivery) booking {
 	j, ok := e.jobs[t.Job]
 	if !ok {
-		return nil, nil, false
+		return booking{}
 	}
-	f = j.files[t.File]
+	f := j.files[t.File]
 	if d != nil {
 		f.doneBytes += f.segments[t.Seg].Bytes
 		j.rec.DoneBytes += f.segments[t.Seg].Bytes
@@ -74,31 +76,67 @@ func (e *Engine) account(t task, r result, d *delivery) (j *job, f *jobFile, fin
 		// that carried the last bit was taken before it was set.
 		e.sched.markDirty([]fileProgress{{Job: t.Job, File: t.File}})
 	}
+	b := booking{job: j, file: f, writer: f.writer, fileDone: r.FileDone, finish: r.JobDone}
 	if j.doneReported && j.downloaded() {
-		j.doneReported, finish = false, true
+		j.doneReported, b.finish = false, true
 	}
-	return j, f, finish
+	return b
+}
+
+// followUp does what a booked result finished.
+func (e *Engine) followUp(ctx context.Context, b booking) {
+	if b.job == nil {
+		return
+	}
+	if b.fileDone {
+		e.fileDone(ctx, b.job, b.file, b.writer)
+	}
+	if b.finish {
+		e.finishDownload(ctx, b.job)
+	}
+}
+
+// changeServers applies a server change to the scheduler and books the
+// segments it marked missing under one hold of e.mu, so no recheck comes
+// in between, then does what they finished.
+func (e *Engine) changeServers(ctx context.Context, change func() []missed) {
+	e.mu.Lock()
+	var booked []booking
+	for _, m := range change() {
+		booked = append(booked, e.accountLocked(m.Task, m.Result, nil))
+	}
+	e.mu.Unlock()
+	for _, b := range booked {
+		e.followUp(ctx, b)
+	}
 }
 
 // fileDone saves a checkpoint for a finished file and closes it (doc.go
-// "Resume"; ROADMAP M2: fsync and close).
-func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile) {
+// "Resume"; ROADMAP M2: fsync and close). It detaches the writer w only
+// while it is still the file's writer and the file still complete; a
+// recheck may have replaced it meanwhile.
+func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile, w *fileWriter) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	if err := e.checkpoint(ctx); err != nil {
 		e.log.WarnContext(ctx, "checkpoint", "err", err)
 	}
 	e.mu.Lock()
-	w := f.writer
-	e.mu.Unlock()
-	if w == nil {
-		return // every segment was missing: nothing on disk
+	if w == nil || f.writer != w || !f.complete {
+		e.mu.Unlock()
+		return // nothing on disk (every segment missing), or replaced
 	}
+	if size := w.size(); size > 0 {
+		f.knownSize = size
+	}
+	f.writer = nil
+	e.mu.Unlock()
+
 	if match, checked := w.checkCRC(); checked && !match {
 		e.log.WarnContext(ctx, "file crc32 does not match, par2 must repair it", "job", j.rec.ID, "file", f.name)
 	}
 	if err := w.close(); err != nil {
-		e.log.ErrorContext(ctx, "close file", "job", j.rec.ID, "file", f.name, "err", err)
+		e.diskProblem(ctx, err)
 	}
 }
 
@@ -119,8 +157,8 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 	if e.jobs[j.rec.ID] != j || j.ending() {
 		return // deleted, failing or already finishing meanwhile
 	}
-	if j.deleting {
-		j.doneReported = true // DeleteJob finishes it if the delete fails
+	if j.holds > 0 {
+		j.doneReported = true // the last unhold finishes it
 		return
 	}
 	if !j.downloaded() {
@@ -156,7 +194,8 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 	j.writers.Wait()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.jobs[j.rec.ID] == j {
+	// A held job is finished by its last unhold (DeleteJob may delete it).
+	if e.jobs[j.rec.ID] == j && j.holds == 0 {
 		e.finishLocked(ctx, j)
 	}
 }
@@ -182,7 +221,7 @@ func (e *Engine) finishLocked(ctx context.Context, j *job) {
 		e.log.ErrorContext(ctx, "save job stage", "job", j.rec.ID, "err", err)
 	}
 	e.unlink(j)
-	e.closeFiles(j)
+	e.logClose(j, e.closeFiles(j))
 	e.events.publish(EventJobRemoved, JobRemoved{ID: j.rec.ID})
 	e.events.publish(EventHistoryAdded, h)
 	e.publishStatus()
@@ -199,7 +238,7 @@ func (e *Engine) retryFinishes(ctx context.Context) {
 	defer e.mu.Unlock()
 	var pending []*job
 	for _, j := range e.queue {
-		if j.finishPending && !j.deleting {
+		if j.finishPending && j.holds == 0 {
 			pending = append(pending, j)
 		}
 	}

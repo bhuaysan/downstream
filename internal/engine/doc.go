@@ -24,11 +24,11 @@
 //
 //   - the command mutex serialises the commands and Run's startup.
 //     Commands that wait for goroutines hold it while they wait:
-//     DeleteJob for the workers that write the job's files, ReloadServers
-//     for the runners it stops. Workers never take it.
+//     DeleteJob for the leases of its job, ReloadServers for the runners
+//     it stops. Workers never take it.
 //   - the checkpoint mutex serialises checkpoints, from the snapshot to
 //     the end of store.SaveProgress, so an older snapshot is never saved
-//     over a newer one.
+//     over a newer one. A recheck holds it while it resets a job's files.
 //   - the engine mutex guards the in-memory queue, the counters and the
 //     warnings. Events are published while it is held, so they come out
 //     in the order of the changes, each one after it was saved. AddNZB
@@ -39,6 +39,14 @@
 // the engine mutex and never the other way round: workers never take the
 // engine mutex while they hold the scheduler's. A file writer's locks are
 // always the innermost.
+//
+// A worker holds a lease on its job from the hand-out until the result is
+// booked (reported to the scheduler and counted). A hold (DeleteJob, a
+// recheck) stops new leases, pauses the job in the scheduler and cancels
+// its fetches; waiting for the leases then quiesces the job: no write is
+// running and no result is in flight or unbooked, so its files can be
+// closed and its bits changed. Holds nest; the last one restores the
+// job's pause state and finishes it if JobDone or a failure came meanwhile.
 //
 // # Failover
 //
@@ -106,6 +114,14 @@
 // queue into the history. ENOENT on create means the job directory
 // vanished: the directory is opened (and created) again and the segment
 // is retried.
+//
+// Data can vanish while the job runs: ENOENT on create, or a checkpoint
+// that finds an open file no longer at its path. Each of them only flags
+// the job; the flusher then holds it, waits for its leases, closes its
+// files with the checkpoint mutex held, clears the done bits of every file
+// that is gone or has the wrong size, and resumes it, so those segments
+// are downloaded again. A file that cannot be closed keeps its bits and
+// pauses the queue.
 //
 // The scheduler's JobDone is authoritative: when it arrives while another
 // worker has not yet recorded its file as complete, the job is finished as

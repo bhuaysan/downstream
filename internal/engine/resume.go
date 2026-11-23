@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"downstream/internal/nzb"
@@ -61,16 +62,16 @@ func (e *Engine) collect(snap []fileProgress) (store.Progress, []*fileWriter) {
 	var p store.Progress
 	var writers []*fileWriter
 	changed := map[*job]bool{}
-	stale := e.recheckLost(snap)
+	stale := e.flagUnlinked(snap)
+	// The recheck clears or keeps their bits; the next checkpoint saves
+	// what it decided.
+	e.sched.markDirty(stale)
 	for _, fp := range snap {
 		j, ok := e.jobs[fp.Job]
-		if !ok {
+		if !ok || slices.ContainsFunc(stale, func(s fileProgress) bool { return s.Job == fp.Job && s.File == fp.File }) {
 			continue
 		}
 		f := j.files[fp.File]
-		if stale[f] {
-			continue // its cleared bits are saved by the next checkpoint
-		}
 		size := f.knownSize
 		if f.writer != nil {
 			size = f.writer.size()
@@ -113,7 +114,9 @@ func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 	}
 }
 
-// flusher saves a checkpoint every FlushInterval until ctx ends.
+// flusher saves a checkpoint every FlushInterval, retries failed
+// finishes and rechecks flagged jobs, until ctx ends. A flagged job wakes
+// it at once.
 func (e *Engine) flusher(ctx context.Context) {
 	t := time.NewTicker(e.deps.FlushInterval)
 	defer t.Stop()
@@ -121,12 +124,14 @@ func (e *Engine) flusher(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-e.recheckWake:
 		case <-t.C:
 			if err := e.checkpoint(ctx); err != nil && ctx.Err() == nil {
 				e.log.ErrorContext(ctx, "checkpoint", "err", err)
 			}
 			e.retryFinishes(ctx)
 		}
+		e.recheckJobs(ctx)
 	}
 }
 

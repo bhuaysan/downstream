@@ -54,11 +54,14 @@ type job struct {
 	// finishPending: FinishJob failed; the flusher retries it.
 	finishPending bool
 	// doneReported: the scheduler reported JobDone before every file was
-	// recorded as complete, or while the job was being deleted; the job is
+	// recorded as complete, or while the job was held; the job is
 	// finished once both are over.
 	doneReported bool
-	// deleting is set while DeleteJob removes the job; it gets no leases.
-	deleting bool
+	// holds counts the holds on the job (DeleteJob, a recheck; see hold):
+	// while it is above 0 the job gets no leases.
+	holds int
+	// needsRecheck: a file of the job vanished; the flusher rechecks it.
+	needsRecheck bool
 }
 
 // progressMark is the progress a job.updated event showed.
@@ -312,8 +315,10 @@ func (e *Engine) renumber() {
 
 // closeFiles closes the files and the directory of a job that no worker
 // writes to any more. They are opened again on the next write; each file
-// keeps its size for that. The caller holds e.mu.
-func (e *Engine) closeFiles(j *job) {
+// keeps its size for that. It returns the errors of closing. The caller
+// holds e.mu.
+func (e *Engine) closeFiles(j *job) error {
+	var errs []error
 	for _, f := range j.files {
 		if f.writer == nil {
 			continue
@@ -322,15 +327,24 @@ func (e *Engine) closeFiles(j *job) {
 			f.knownSize = size
 		}
 		if err := f.writer.close(); err != nil {
-			e.log.Error("close file", "job", j.rec.ID, "file", f.name, "err", err)
+			errs = append(errs, err)
 		}
 		f.writer = nil
 	}
 	if j.root != nil {
 		if err := j.root.Close(); err != nil {
-			e.log.Error("close job directory", "job", j.rec.ID, "err", err)
+			errs = append(errs, fmt.Errorf("close job directory: %w", err))
 		}
 		j.root = nil
+	}
+	return errors.Join(errs...)
+}
+
+// logClose logs the errors of closing the files of a job that leaves the
+// queue: nothing is saved for its files any more.
+func (e *Engine) logClose(j *job, err error) {
+	if err != nil {
+		e.log.Error("close files", "job", j.rec.ID, "err", err)
 	}
 }
 
@@ -362,7 +376,7 @@ func (e *Engine) acquire(ctx context.Context, t task) (*lease, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	j, ok := e.jobs[t.Job]
-	if !ok || j.failure != "" || j.deleting {
+	if !ok || j.ending() || j.holds > 0 {
 		return nil, errJobGone
 	}
 	if t.FirstOfJob {

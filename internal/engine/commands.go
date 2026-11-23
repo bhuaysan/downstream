@@ -292,10 +292,7 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 		return err
 	}
 	dir, dirErr := jobPath(e.paths.Incomplete, j.rec.Dir)
-	// No new worker can take the job now; its fetches are cancelled.
-	j.deleting = true
-	e.sched.setJobPaused(id, true)
-	j.cancel()
+	e.hold(j)
 	e.mu.Unlock()
 	// The job is being removed: the rest must not stop half-way.
 	ctx, cancel := detached(ctx)
@@ -320,36 +317,30 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 
 // forget closes the files of a job that DeleteJob holds, deletes it from
 // the store, removes it from the queue and publishes job.removed. When the
-// store delete fails, the job goes back to work at its position.
+// store delete fails, the job goes back to work at its position; a file
+// that could not be closed then pauses the queue, since its data may not
+// be on disk.
 func (e *Engine) forget(ctx context.Context, j *job) error {
 	e.mu.Lock()
-	e.closeFiles(j)
+	closeErr := e.closeFiles(j)
 	if err := e.deps.Store.DeleteJob(ctx, j.rec.ID); err != nil {
-		finish := e.putBack(ctx, j)
+		finish := e.unhold(ctx, j)
 		e.mu.Unlock()
+		if closeErr != nil {
+			e.diskProblem(ctx, closeErr)
+		}
 		if finish {
-			e.finishDownload(ctx, j)
+			e.finishHeld(ctx, j)
 		}
 		return jobErr(j.rec.ID, err)
 	}
 	defer e.mu.Unlock()
+	e.logClose(j, closeErr)
 	e.unlink(j)
 	e.events.publish(EventJobRemoved, JobRemoved{ID: j.rec.ID})
 	e.publishStatus()
 	e.log.InfoContext(ctx, "job deleted", "job", j.rec.ID)
 	return nil
-}
-
-// putBack undoes what DeleteJob did to a job it could not delete. It
-// reports whether the job must be finished because its download ended
-// meanwhile. The caller holds e.mu.
-func (e *Engine) putBack(ctx context.Context, j *job) (finish bool) {
-	j.deleting = false
-	j.ctx, j.cancel = jobContext(ctx)
-	e.sched.setJobPaused(j.rec.ID, j.rec.State == store.StatePaused)
-	finish = j.doneReported && j.downloaded()
-	j.doneReported = j.doneReported && !finish
-	return finish
 }
 
 // SetPaused pauses or resumes all downloads. While paused no segments are
@@ -428,10 +419,13 @@ func (e *Engine) ReloadServers(ctx context.Context) error {
 	for _, r := range stale {
 		r.stop()
 	}
-	missed := e.sched.setServers(schedServers(servers))
-	for _, id := range changed {
-		missed = append(missed, e.sched.setServerState(id, serverUsable)...)
-	}
+	e.changeServers(ctx, func() []missed {
+		m := e.sched.setServers(schedServers(servers))
+		for _, id := range changed {
+			m = append(m, e.sched.setServerState(id, serverUsable)...)
+		}
+		return m
+	})
 
 	e.mu.Lock()
 	for _, r := range stale {
@@ -449,7 +443,6 @@ func (e *Engine) ReloadServers(ctx context.Context) error {
 	}
 	e.publishStatus()
 	e.mu.Unlock()
-	e.settleMissed(ctx, missed)
 	return err
 }
 
@@ -560,7 +553,9 @@ func (e *Engine) setJobPaused(ctx context.Context, id string, paused bool) error
 		return jobErr(id, err)
 	}
 	j.rec.State = state
-	e.sched.setJobPaused(id, paused)
+	if j.holds == 0 { // a held job gets its pause state at the last unhold
+		e.sched.setJobPaused(id, paused)
+	}
 	e.publishJob(j)
 	e.publishStatus()
 	return nil

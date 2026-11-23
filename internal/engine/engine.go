@@ -100,6 +100,9 @@ type Engine struct {
 	freeBytes      int64
 	serverWarnings map[string]Warning
 	diskWarning    *Warning
+
+	// recheckWake wakes the flusher for a job flagged by markRecheck.
+	recheckWake chan struct{}
 }
 
 // runState is what one Run call owns.
@@ -132,6 +135,7 @@ func New(d Deps) *Engine {
 		meter:          newMeter(historyLen),
 		freeBytes:      -1,
 		serverWarnings: map[string]Warning{},
+		recheckWake:    make(chan struct{}, 1),
 	}
 }
 
@@ -296,7 +300,7 @@ func (e *Engine) closeJobs() {
 	defer e.mu.Unlock()
 	for _, j := range e.queue {
 		j.cancel()
-		e.closeFiles(j)
+		e.logClose(j, e.closeFiles(j))
 	}
 }
 
