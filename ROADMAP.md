@@ -141,6 +141,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 - [ ] Save each stage's output to `job_log`, and make history entries
 - [ ] `GET /api/history`, `POST /api/history/{id}/retry`
 - [ ] `/api/categories` CRUD (name, output folder, default priority)
+  - [ ] Store methods to create, update and delete categories. Until then the M2 API tests insert categories with raw SQL (`internal/api/helpers_test.go`); switch them to the new API.
 
 **Done when:** end-to-end tests cover these cases:
 - A clean download
