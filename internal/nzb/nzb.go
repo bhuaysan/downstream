@@ -1,0 +1,86 @@
+package nzb
+
+import (
+	"errors"
+	"io"
+	"time"
+)
+
+// MaxSize caps the number of XML bytes Parse accepts, measured after gzip
+// decompression so a small compressed file cannot expand without limit.
+const MaxSize = 50 << 20
+
+var (
+	// ErrTooLarge means the (decompressed) document exceeds MaxSize.
+	ErrTooLarge = errors.New("nzb: larger than MaxSize")
+	// ErrInvalid means the document is not well-formed NZB XML. The
+	// underlying decoder error is wrapped alongside it.
+	ErrInvalid = errors.New("nzb: invalid document")
+	// ErrNoFiles means the document contains no file with at least one
+	// segment.
+	ErrNoFiles = errors.New("nzb: no files with segments")
+)
+
+// errNotImplemented is returned by the API stubs until the package is
+// implemented.
+var errNotImplemented = errors.New("nzb: not implemented")
+
+// NZB is a parsed NZB document.
+type NZB struct {
+	// Meta holds every <meta type="..."> value from <head>, keyed by the
+	// lower-cased type. A type may appear more than once (for example tag).
+	Meta map[string][]string
+	// Files are in document order. Files without segments are dropped and
+	// reported in Warnings.
+	Files []File
+	// Warnings lists recoverable problems found while parsing: duplicate
+	// segments, duplicate subjects, unparsable dates, skipped files. The
+	// caller decides whether to log them.
+	Warnings []string
+}
+
+// Title returns the first "title" meta value, or "".
+func (n *NZB) Title() string { return "" }
+
+// Password returns the first "password" meta value, or "".
+func (n *NZB) Password() string { return "" }
+
+// File is one posted file, made of one or more segments.
+type File struct {
+	Poster string
+	// Date is the posting time from the date attribute (Unix seconds). It
+	// is the zero time when the attribute is missing or not a number.
+	Date    time.Time
+	Subject string
+	Groups  []string
+	// Segments are sorted by Number. Duplicate numbers are removed, keeping
+	// the first occurrence in document order.
+	Segments []Segment
+	// Name is derived from Subject with NameFromSubject. It is sanitized
+	// and never empty.
+	Name string
+	// Kind is Classify(Name).
+	Kind Kind
+}
+
+// Bytes returns the sum of the segment sizes. Segment sizes describe the
+// encoded articles, so use this for progress estimates only.
+func (f File) Bytes() int64 { return 0 }
+
+// Segment is one article of a file.
+type Segment struct {
+	// Number is the 1-based part number. Numbers may have gaps.
+	Number int
+	// Bytes is the approximate size of the encoded article.
+	Bytes int64
+	// MessageID is trimmed and has no angle brackets.
+	MessageID string
+}
+
+// Parse reads an NZB document from r. Gzip-compressed input is detected by
+// its magic bytes and decompressed transparently. Documents with and without
+// the newzbin namespace are accepted. The DTD and external entities are never
+// resolved.
+func Parse(r io.Reader) (*NZB, error) {
+	return nil, errNotImplemented
+}
