@@ -49,7 +49,7 @@ For every input byte `b`:
 
 ## Validation
 A part counts as good when all of these hold:
-- Decoded length equals `=yend size`, and equals `end - begin + 1` for multi-part.
+- Decoded length equals `=yend size`, and equals `end - begin + 1` for multi-part or `=ybegin size` for single-part (a single-part article carries the whole file).
 - CRC32 of the decoded bytes equals `pcrc32` (or `crc32` for single-part).
 
 If the CRC is wrong, report the segment as damaged but **still write the bytes**. par2 can often repair a slightly damaged block more cheaply than fetching the article from another server.
