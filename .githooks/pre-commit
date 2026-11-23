@@ -61,7 +61,7 @@ if grep -qE '\.go$|(^|/)go\.(mod|sum)$' <<<"$staged"; then
       step "go test -short ./..."
       go test -short ./...
     else
-      mapfile -t code_pkgs < <(grep -E '\.go$' <<<"$staged" | grep -vE '_test\.go$' \
+      mapfile -t code_pkgs < <(grep -E '\.go$' <<<"$staged" | grep -vE '_test\.go$|(^|/)testdata/' \
         | xargs -r -n1 dirname | sort -u | sed 's|^|./|')
       if [ "${#code_pkgs[@]}" -gt 0 ]; then
         step "go test -short ${code_pkgs[*]}"
