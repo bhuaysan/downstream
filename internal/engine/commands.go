@@ -74,15 +74,17 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	if err != nil {
 		return JobView{}, fmt.Errorf("add nzb: %w", err)
 	}
+	// The job is stored: the rest must not stop half-way.
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	var j *job
 	var sj schedJob
 	if e.isRunning() {
 		// Without a running engine, Run loads the job from the store.
-		files, err := e.deps.Store.JobFiles(ctx, rec.ID)
-		if err != nil {
-			return JobView{}, fmt.Errorf("add nzb: %w", err)
-		}
-		if j, sj, err = buildJob(ctx, rec, doc, files); err != nil {
+		if j, sj, err = e.readBack(ctx, rec, doc); err != nil {
+			if derr := e.deps.Store.DeleteJob(ctx, rec.ID); derr != nil {
+				e.log.ErrorContext(ctx, "roll back a job that could not be queued", "job", rec.ID, "err", derr)
+			}
 			return JobView{}, fmt.Errorf("add nzb: %w", err)
 		}
 	}
@@ -101,6 +103,15 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	e.publishStatus()
 	e.log.InfoContext(ctx, "job added", "job", rec.ID, "name", rec.Name, "files", len(doc.Files), "nzb_warnings", len(doc.Warnings))
 	return v, nil
+}
+
+// readBack builds the in-memory job of a job that was just stored.
+func (e *Engine) readBack(ctx context.Context, rec store.Job, doc *nzb.NZB) (*job, schedJob, error) {
+	files, err := e.deps.Store.JobFiles(ctx, rec.ID)
+	if err != nil {
+		return nil, schedJob{}, fmt.Errorf("read back job %s: %w", rec.ID, err)
+	}
+	return buildJob(ctx, rec, doc, files)
 }
 
 // Queue returns every job in the queue with live speed and ETA, and the
