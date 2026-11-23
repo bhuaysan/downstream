@@ -153,4 +153,8 @@
 // data that is not on disk. Checkpoints run every FlushInterval, when a
 // file completes, when a job is paused and on shutdown: a graceful stop
 // downloads nothing twice; a hard crash repeats at most the last interval.
+// One exception: a job that is held for a recheck when the engine stops is
+// left out of the final checkpoint, so its bits since the last checkpoint
+// (and its per-server usage) are not saved; the restart's on-disk check
+// covers its files and those segments are fetched again.
 package engine
