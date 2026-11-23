@@ -187,3 +187,76 @@ func TestE2EVanishingJobDirBeforeFinish(t *testing.T) {
 		t.Errorf("fetched %d bodies after the removal, want %d (the whole lost file once)", again, a.segments())
 	}
 }
+
+// TestE2ELostFileWithExpiredArticlesEndsJob: a job whose file X was
+// complete (and closed) loses X on disk while its FinishJob is pending,
+// and X's articles are gone from every server by then. The recheck before
+// finishing downloads X again, every segment of X is missing everywhere,
+// and the job must end as failed (no par2) instead of hanging at 100 %.
+func TestE2ELostFileWithExpiredArticlesEndsJob(t *testing.T) {
+	env := e2eNewEnv(t)
+	x := e2eNewFile("x.bin", 60_000, 10_000, 731)
+	y := e2eNewFile("y.bin", 60_000, 10_000, 732)
+	full := e2eFakeServer(t, nntptest.Config{}, x, y)
+	onlyY := e2eFakeServer(t, nntptest.Config{}, y)
+	// The stored server reaches the fakes through the proxy, so its
+	// definition never changes when the articles expire.
+	proxy := e2eStartProxy(t, full)
+	env.addServerInput(t, store.ServerInput{
+		Name: "Only", Host: "127.0.0.1", Port: proxy.port(), Connections: 2, Priority: 0, Enabled: true,
+	})
+	added := e2eAdd(t, env.newEngine(nil), engine.AddRequest{Data: e2eNZB(t, "expired", x, y)})
+	unblock := e2eBlockHistory(t, env, added.ID)
+
+	r := env.start(t)
+	total := e2eSegments(x, y)
+	e2eWait(t, r, e2eWaitTimeout, "every segment to be saved", func() (bool, string) {
+		n := env.doneBits(t, added.ID)
+		return n == total, fmt.Sprintf("%d of %d done bits", n, total)
+	})
+	time.Sleep(3 * e2eFlushInterval)
+	if j := env.job(t, added.ID); j.Position < 0 {
+		t.Fatal("job left the queue although its history insert is blocked")
+	}
+
+	// X is lost on disk, and its articles have expired everywhere.
+	if err := os.Remove(env.filePath(t, added.ID, x.Name)); err != nil {
+		t.Fatalf("remove %s: %v", x.Name, err)
+	}
+	proxy.setTarget(onlyY)
+	full.CloseConnections() // pooled connections reconnect through the proxy
+	unblock()
+
+	job := env.waitState(t, r, added.ID, store.StateFailed, 15*time.Second)
+	if job.MissingArticles != x.segments() {
+		t.Errorf("MissingArticles = %d, want %d (every segment of the lost %s)", job.MissingArticles, x.segments(), x.Name)
+	}
+	if job.FailureReason == "" {
+		t.Error("failed job has no FailureReason")
+	}
+	env.assertFile(t, added.ID, y)
+
+	// No zero-filled X of the old size may be left behind as if it were
+	// downloaded.
+	var storedSize int64
+	for _, f := range env.jobFiles(t, added.ID) {
+		if f.Name == x.Name {
+			storedSize = f.FileSize
+		}
+	}
+	if fi, err := os.Stat(env.filePath(t, added.ID, x.Name)); err == nil && fi.Size() == int64(len(x.Data)) && storedSize == int64(len(x.Data)) {
+		t.Errorf("%s is on disk with its old size %d and the store still records that size, although none of its data was downloaded again",
+			x.Name, fi.Size())
+	}
+
+	r.stop(t)
+	r2 := env.start(t)
+	for _, j := range e2eQueue(t, r2).Jobs {
+		if j.ID == added.ID {
+			t.Error("the failed job is back in the queue after a restart")
+		}
+	}
+	if j := env.job(t, added.ID); j.State != store.StateFailed {
+		t.Errorf("after the restart the job is %q, want failed", j.State)
+	}
+}
