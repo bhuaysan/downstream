@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Pre-commit gate for Downstream. Enable once per clone with:
+#   git config core.hooksPath .githooks
+# Bypass only in emergencies: git commit --no-verify
+set -euo pipefail
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+red() { printf '\033[31m%s\033[0m\n' "$*" >&2; }
+step() { printf '\033[36m» %s\033[0m\n' "$*"; }
+
+staged="$(git diff --cached --name-only --diff-filter=ACMR)"
+[ -n "$staged" ] || exit 0
+
+# 1. Secrets and local data must never be committed.
+step "checking for secrets"
+if grep -E '(^|/)(config\.yaml|\.env(\..*)?|.*\.db(-wal|-shm|-journal)?)$' <<<"$staged" \
+   | grep -v -E '(^|/)config\.example\.yaml$'; then
+  red "Refusing to commit local config, .env or database files (listed above)."
+  exit 1
+fi
+if git diff --cached -U0 -- . ':(exclude)docs/**' \
+   | grep -E '^\+' \
+   | grep -iE '(apikey|api_key|password|passwd|secret)["'"'"']?\s*[:=]\s*["'"'"']?[A-Za-z0-9_\-]{16,}'; then
+  red "Staged changes look like they contain a credential (lines above)."
+  red "Move it to config.yaml / the UI, or use an obvious placeholder in tests."
+  exit 1
+fi
+
+# 2. Go checks, only when Go files are staged.
+if grep -qE '\.go$|(^|/)go\.(mod|sum)$' <<<"$staged"; then
+  step "goimports"
+  unformatted="$(go tool goimports -local downstream -l $(git ls-files '*.go') 2>/dev/null || true)"
+  if [ -n "$unformatted" ]; then
+    red "Not formatted (run: go tool goimports -local downstream -w <file>):"
+    red "$unformatted"
+    exit 1
+  fi
+
+  if [ -z "$(go list ./... 2>/dev/null)" ]; then
+    step "no Go packages yet — skipping vet, lint and tests"
+  else
+    step "go vet"
+    go vet ./...
+
+    if command -v golangci-lint >/dev/null 2>&1; then
+      step "golangci-lint"
+      golangci-lint run ./...
+    else
+      red "golangci-lint not installed — skipping lint. Install: sudo dnf install golangci-lint"
+    fi
+
+    step "go test -short"
+    go test -short ./...
+  fi
+fi
+
+# 3. Frontend checks, only when web files are staged and deps are installed.
+if grep -qE '^web/' <<<"$staged" && [ -d web/node_modules ]; then
+  step "web typecheck + lint"
+  pnpm -C web run --if-present typecheck
+  pnpm -C web run --if-present lint
+fi
+
+exit 0

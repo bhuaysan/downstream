@@ -2,7 +2,9 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0 has not started. The repo contains only `go.mod`, `CLAUDE.md` and this roadmap.
+**Status:** M0 has not started. Dev setup is done: CLAUDE.md, protocol notes in `docs/specs/`, Claude Code settings and format hook, golangci-lint config, and git hooks.
+
+Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
 
 ---
 
