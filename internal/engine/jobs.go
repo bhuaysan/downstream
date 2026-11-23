@@ -355,9 +355,23 @@ func (e *Engine) writerFor(j *job, f *jobFile) (*fileWriter, error) {
 		}
 		j.root = root
 	}
-	maxSize := int64(len(f.segments)) * nntp.MaxBodySize
+	maxSize := fileSizeCap(f.sizeBytes, len(f.segments))
 	f.writer = newFileWriter(j.root, f.name, len(f.segments), maxSize, f.knownSize)
 	return f.writer, nil
+}
+
+// fileSizeCap returns the largest decoded size a file may claim. Decoded
+// data is never larger than its yEnc encoding, so it is the NZB byte total
+// with 10 % and 1 MiB of slack; without NZB sizes it is segments ×
+// nntp.MaxBodySize, which also bounds the NZB total, so the sum cannot
+// overflow.
+func fileSizeCap(nzbBytes int64, segments int) int64 {
+	limit := int64(segments) * nntp.MaxBodySize
+	if nzbBytes <= 0 {
+		return limit
+	}
+	n := min(nzbBytes, limit)
+	return n + n/10 + 1<<20
 }
 
 // openJobDir creates the job directory inside the incomplete folder and
