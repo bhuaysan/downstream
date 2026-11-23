@@ -110,6 +110,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
   - [ ] Hand segments to per-server workers
   - [ ] Try servers in priority order, falling through on 430
   - [ ] Mark a segment failed only after every server misses
+  - [ ] Tell cancellation apart from server failure with `ctx.Err()`, not the error chain: a pool dial that hits its own `ReadTimeout` returns an error that matches `context.DeadlineExceeded` while the caller's context is still live. Either check `ctx.Err()` in the engine, or make `nntp.Pool` map its own dial timeout to a non-context error.
 - [ ] File assembly: pre-allocate, then `WriteAt` at the yEnc part offset, then fsync and close
   - [ ] Damaged parts (`yenc.ErrSizeMismatch`, `ErrCRCMismatch`, `ErrTruncated`) can carry more `Data` than their range: clamp to `End-Begin` before writing at `Begin`, so a bad part never overwrites its neighbour
 - [ ] Resume: save the bitmap and skip finished segments after a restart
@@ -119,6 +120,9 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
   - [ ] `POST /api/nzb` (upload or URL)
   - [ ] `GET/PATCH/DELETE /api/queue...`
   - [ ] `/api/servers` CRUD plus `POST /api/servers/{id}/test`
+    - [ ] Give `nntp.TestConnection` a deadline (for example `ReadTimeout`): without one, a server that accepts and never greets hangs the request, because the dialer timeout only covers the TCP connect.
+- [ ] `nntp.Pool`: a dial that was already in flight when a 400 arrived and then succeeds counts as a successful probe, so a second "too many connections" warning can follow. Only clear the lowered-limit state for dials that started as probes.
+- [ ] `nzb.Parse`: summarise the remaining per-segment warnings (unsafe or duplicate message-ids, invalid or too-high numbers) per file and kind, like the `bytes` warning, or cap `len(Warnings)`, so a hostile NZB cannot produce millions of warning strings for the API and UI.
 - [ ] SSE `/api/events`: job progress, speed, state changes
 - [ ] Watch folder for `.nzb` files
 
