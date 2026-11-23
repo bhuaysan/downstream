@@ -64,6 +64,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 - [ ] Accessibility: full keyboard navigation, visible focus, WCAG AA contrast in both themes, `prefers-reduced-motion` respected
 - [ ] Finish review with the `impeccable-finish-reviewer` agent, findings fixed
 - [ ] `DESIGN.md` written from the finished build with the `impeccable-documenter` agent
+- [ ] Tablet (`md`–`lg`): collapse the 196 px rail to icons with their keys, so Search keeps its Tags column (finish review, deferred)
 
 **API contract**
 - [ ] First draft of `docs/api.md` right after the mock layer exists, merged to `main` early so M2 can build against it: endpoints, request/response DTOs, SSE event types.
