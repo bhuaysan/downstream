@@ -81,6 +81,12 @@ func TestLoad(t *testing.T) {
 			want: Config{Listen: ":7000", DataDir: "/env/data", APIKey: "test.key.env.0001", LogLevel: "warn"},
 		},
 		{
+			name: "empty env is ignored",
+			file: "listen: :9000\napi_key: test.key.alpha.01\n",
+			env:  map[string]string{"DOWNSTREAM_LISTEN": "", "DOWNSTREAM_API_KEY": ""},
+			want: Config{Listen: ":9000", DataDir: "./data", APIKey: "test.key.alpha.01", LogLevel: "info"},
+		},
+		{
 			name:    "unknown field is rejected",
 			file:    "listn: :9000\n",
 			wantErr: "field listn not found",

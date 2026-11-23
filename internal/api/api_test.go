@@ -98,6 +98,16 @@ func TestRequestLogOmitsQueryString(t *testing.T) {
 	}
 }
 
+func TestAuthFailuresAreLoggedAsWarnings(t *testing.T) {
+	var logs strings.Builder
+	h := newTestRouter(t, &logs)
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/nope", nil))
+
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "status=401") {
+		t.Errorf("401 not logged as a warning: %q", logs.String())
+	}
+}
+
 func TestRecoverer(t *testing.T) {
 	var logs strings.Builder
 	h := NewRouter(Deps{

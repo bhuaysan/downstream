@@ -45,7 +45,10 @@ func TestHandler(t *testing.T) {
 		{name: "post is rejected", method: http.MethodPost, path: "/", wantStatus: 405},
 	}
 
-	h := New(builtFS())
+	h, err := New(builtFS())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			method := tt.method
@@ -72,7 +75,10 @@ func TestHandler(t *testing.T) {
 }
 
 func TestHandlerWithoutBuild(t *testing.T) {
-	h := New(fstest.MapFS{".gitkeep": {Data: nil}})
+	h, err := New(fstest.MapFS{".gitkeep": {Data: nil}})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, path := range []string{"/", "/search"} {
 		rec := httptest.NewRecorder()
@@ -83,5 +89,13 @@ func TestHandlerWithoutBuild(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), "make web") {
 			t.Errorf("%s: body %q does not explain how to build the UI", path, rec.Body.String())
 		}
+	}
+}
+
+func TestNewRejectsUnreadableIndex(t *testing.T) {
+	// index.html as a directory is a broken build, not a missing one.
+	_, err := New(fstest.MapFS{"index.html/x": {Data: nil}})
+	if err == nil {
+		t.Fatal("want error when index.html cannot be read")
 	}
 }

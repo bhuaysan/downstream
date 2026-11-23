@@ -45,7 +45,7 @@ func TestLoadConfig(t *testing.T) {
 		{name: "env beats file", args: []string{"--config", cfgFile}, env: env, wantDataDir: "/from/env", wantListen: ":9000"},
 		{name: "flag beats env", args: []string{"--config", cfgFile, "--data-dir", "/from/flag"}, env: env, wantDataDir: "/from/flag", wantListen: ":9000"},
 		{name: "explicit missing config", args: []string{"--config", filepath.Join(dir, "missing.yaml")}, env: noEnv, wantErr: "read config"},
-		{name: "unknown flag", args: []string{"--nope"}, env: noEnv, wantErr: "parse flags"},
+		{name: "unknown flag", args: []string{"--nope"}, env: noEnv, wantErr: "flag provided but not defined"},
 		{name: "stray argument", args: []string{"--config", cfgFile, "extra"}, env: noEnv, wantErr: "unexpected arguments"},
 		{name: "help", args: []string{"-h"}, env: noEnv, wantErrIs: flag.ErrHelp},
 		{name: "invalid value", args: []string{"--config", cfgFile}, env: func(k string) (string, bool) {

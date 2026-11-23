@@ -76,16 +76,22 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		return fmt.Errorf("open embedded web UI: %w", err)
 	}
 
+	ui, err := webui.New(dist)
+	if err != nil {
+		return fmt.Errorf("web UI: %w", err)
+	}
+
 	srv := &http.Server{
 		Handler: api.NewRouter(api.Deps{
 			Logger: logger,
 			APIKey: cfg.APIKey,
-			UI:     webui.New(dist),
+			UI:     ui,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(logHandler, slog.LevelWarn),
-		BaseContext:       func(net.Listener) context.Context { return ctx },
+		// Requests must not see the signal: Shutdown lets them finish.
+		BaseContext: func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
 	}
 
 	var lc net.ListenConfig
@@ -123,11 +129,16 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 // and command-line flags.
 func loadConfig(args []string, lookupEnv func(string) (string, bool), out io.Writer) (config.Config, error) {
 	flags := flag.NewFlagSet("downstream", flag.ContinueOnError)
-	flags.SetOutput(out)
+	// Parse errors are returned and printed once by main; only -h prints usage.
+	flags.SetOutput(io.Discard)
 	configPath := flags.String("config", "config.yaml", "path to config.yaml")
 	dataDir := flags.String("data-dir", "", "data directory (overrides config and DOWNSTREAM_DATA_DIR)")
 	if err := flags.Parse(args); err != nil {
-		return config.Config{}, fmt.Errorf("parse flags: %w", err)
+		if errors.Is(err, flag.ErrHelp) {
+			flags.SetOutput(out)
+			flags.Usage()
+		}
+		return config.Config{}, fmt.Errorf("%w (run with -h for usage)", err)
 	}
 	if flags.NArg() > 0 {
 		return config.Config{}, fmt.Errorf("unexpected arguments: %v", flags.Args())

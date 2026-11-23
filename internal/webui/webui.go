@@ -4,6 +4,8 @@ package webui
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -24,14 +26,17 @@ type handler struct {
 }
 
 // New returns a handler for files, the contents of web/dist.
-func New(files fs.FS) http.Handler {
+func New(files fs.FS) (http.Handler, error) {
 	index, err := fs.ReadFile(files, "index.html")
-	if err != nil {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
 		// A binary built without `make web` only embeds web/dist/.gitkeep.
 		// Serve a hint page instead of failing, so `go run` stays usable.
 		index = nil
+	case err != nil:
+		return nil, fmt.Errorf("read index.html: %w", err)
 	}
-	return &handler{files: files, index: index}
+	return &handler{files: files, index: index}, nil
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

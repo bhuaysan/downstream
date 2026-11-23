@@ -84,8 +84,12 @@ func logRequests(log *slog.Logger) func(http.Handler) http.Handler {
 				status = http.StatusOK
 			}
 			level := slog.LevelDebug
-			if status >= http.StatusInternalServerError {
+			switch {
+			case status >= http.StatusInternalServerError:
 				level = slog.LevelError
+			case status == http.StatusUnauthorized:
+				// Make key guessing visible at the default log level.
+				level = slog.LevelWarn
 			}
 			log.Log(r.Context(), level, "http request",
 				"method", r.Method,

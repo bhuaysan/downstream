@@ -50,7 +50,8 @@ func Default() Config {
 }
 
 // Load builds a Config from defaults, then the YAML file at path, then
-// DOWNSTREAM_* variables from lookupEnv. A missing file is only an error when
+// DOWNSTREAM_* variables from lookupEnv. Empty variables are ignored, so an
+// unset ${VAR} in docker-compose cannot wipe a value from the file. A missing file is only an error when
 // required is true; an empty path skips the file. Load does not validate; call
 // Validate after applying any command-line overrides.
 func Load(path string, required bool, lookupEnv func(string) (string, bool)) (Config, error) {
@@ -68,7 +69,7 @@ func Load(path string, required bool, lookupEnv func(string) (string, bool)) (Co
 		"DOWNSTREAM_API_KEY":   &cfg.APIKey,
 		"DOWNSTREAM_LOG_LEVEL": &cfg.LogLevel,
 	} {
-		if v, ok := lookupEnv(name); ok {
+		if v, ok := lookupEnv(name); ok && v != "" {
 			*field = v
 		}
 	}

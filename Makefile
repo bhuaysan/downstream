@@ -1,4 +1,5 @@
 # Downstream build targets. See CLAUDE.md for the workflow.
+SHELL := bash
 GO   ?= go
 PNPM ?= pnpm
 
@@ -24,12 +25,13 @@ lint: web/node_modules
 	$(PNPM) -C web run typecheck
 	$(PNPM) -C web run lint
 
-## dev: Go server with live reload (air) + Vite dev server proxying /api
+## dev: Go server with live reload (air) + Vite dev server proxying /api.
+## Stops both when either exits or on Ctrl+C.
 dev: web/node_modules
-	@trap 'kill 0' INT TERM; \
+	@trap 'kill $$(jobs -p) 2>/dev/null; wait' EXIT; \
 	$(GO) tool air & \
 	$(PNPM) -C web dev & \
-	wait
+	wait -n
 
 ## clean: remove build output
 clean:
