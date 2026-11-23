@@ -222,7 +222,14 @@ func (e *Engine) MoveJob(ctx context.Context, id string, pos int) error {
 	pos = min(max(pos, 0), len(e.queue))
 	e.queue = slices.Insert(e.queue, pos, j)
 	e.renumber()
-	e.sched.moveJob(id, pos)
+	// Jobs that left the scheduler do not count for its position.
+	schedPos := 0
+	for _, x := range e.queue[:pos] {
+		if x.scheduled() {
+			schedPos++
+		}
+	}
+	e.sched.moveJob(id, schedPos)
 	for _, x := range e.queue {
 		if x.rec.Position != before[x] {
 			e.publishJob(x)
@@ -418,6 +425,9 @@ func (e *Engine) ReleaseRecovery(ctx context.Context, jobID string, blocks int) 
 	j, err := e.queuedJob(ctx, jobID)
 	if err != nil {
 		return 0, err
+	}
+	if !j.scheduled() {
+		return 0, fmt.Errorf("job %s is ending: %w", jobID, ErrInvalidState)
 	}
 	var held, counts []int
 	for i, f := range j.files {

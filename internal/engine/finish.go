@@ -148,12 +148,19 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 
 // finishLocked saves the end of a job with store.FinishJob, removes it
 // from the queue and publishes job.removed and history.added. No worker
-// may write to the job's files. When FinishJob fails the job stays, with
-// finishPending set, and the flusher retries it. The caller holds e.mu.
+// may write to the job's files. When FinishJob fails the job leaves the
+// scheduler, so nothing touches its files any more, and stays in the
+// queue with finishPending set until the flusher's retry succeeds. The
+// caller holds e.mu.
 func (e *Engine) finishLocked(ctx context.Context, j *job) {
 	h := e.historyOf(j, time.Now())
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
+		if j.finishPending {
+			e.log.DebugContext(ctx, "finish job, retrying", "job", j.rec.ID, "err", err)
+			return
+		}
 		j.finishPending = true
+		e.sched.removeJob(j.rec.ID)
 		e.log.ErrorContext(ctx, "finish job, retrying", "job", j.rec.ID, "err", err)
 		return
 	}
@@ -169,16 +176,21 @@ func (e *Engine) finishLocked(ctx context.Context, j *job) {
 		"missing", j.rec.MissingArticles, "articles", j.rec.TotalArticles)
 }
 
-// retryFinishes retries the jobs whose FinishJob failed.
+// retryFinishes retries the jobs whose FinishJob failed. A success
+// removes the job from e.queue, so it works on a copy of the pending ones.
 func (e *Engine) retryFinishes(ctx context.Context) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var pending []*job
 	for _, j := range e.queue {
 		if j.finishPending {
-			e.finishLocked(ctx, j)
+			pending = append(pending, j)
 		}
+	}
+	for _, j := range pending {
+		e.finishLocked(ctx, j)
 	}
 }
 
