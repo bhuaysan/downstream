@@ -57,13 +57,16 @@ type Server struct {
 	done     chan struct{}
 	wg       sync.WaitGroup
 
-	mu       sync.Mutex
-	closed   bool
-	articles map[string][]byte
-	conns    map[net.Conn]struct{}
-	open     int
-	dropNext int
-	stats    Stats
+	mu        sync.Mutex
+	closed    bool
+	articles  map[string][]byte
+	conns     map[net.Conn]struct{}
+	open      int
+	dropNext  int
+	stallNext int
+	maxConns  int
+	authEpoch int
+	stats     Stats
 }
 
 // Stats are counters for assertions in tests.
@@ -87,6 +90,7 @@ func Start(t testing.TB, cfg Config) *Server {
 	t.Helper()
 	s := &Server{
 		cfg:      cfg,
+		maxConns: cfg.MaxConns,
 		done:     make(chan struct{}),
 		articles: map[string][]byte{},
 		conns:    map[net.Conn]struct{}{},
@@ -168,7 +172,7 @@ func (s *Server) acceptLoop() {
 			return
 		}
 		s.stats.Accepted++
-		refused := s.cfg.MaxConns > 0 && s.open >= s.cfg.MaxConns
+		refused := s.maxConns > 0 && s.open >= s.maxConns
 		if !refused {
 			s.open++
 			s.stats.MaxConcurrent = max(s.stats.MaxConcurrent, s.open)
@@ -274,7 +278,11 @@ func (s *Server) serve(raw net.Conn, refused bool) {
 	}
 
 	if refused {
-		_, _ = c.Write([]byte("400 too many connections\r\n"))
+		code := s.cfg.LimitCode
+		if code == 0 {
+			code = 400
+		}
+		_, _ = fmt.Fprintf(c, "%d too many connections\r\n", code)
 		return
 	}
 	greeting := s.cfg.Greeting
@@ -285,9 +293,12 @@ func (s *Server) serve(raw net.Conn, refused bool) {
 		return
 	}
 
-	st := &connState{authed: s.cfg.Username == "" && s.cfg.Password == ""}
+	s.mu.Lock()
+	st := &connState{authed: s.cfg.Username == "" && s.cfg.Password == "", epoch: s.authEpoch}
+	s.mu.Unlock()
 	queue := make(chan string, 4096)
 	readerDone := make(chan struct{})
+	st.gone = readerDone
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -337,6 +348,11 @@ type connState struct {
 	pending int
 	authed  bool
 	user    string
+	// epoch is the server's authEpoch when the connection started or last
+	// authenticated; guarded by Server.mu.
+	epoch int
+	// gone is closed when the connection's reader has ended.
+	gone <-chan struct{}
 }
 
 // noteCommand records a received command for the stats.
@@ -371,6 +387,12 @@ func (s *Server) respond(c net.Conn, st *connState, line string) bool {
 		return err == nil
 	}
 
+	s.mu.Lock()
+	if st.authed && st.epoch != s.authEpoch {
+		st.authed = false
+		st.user = ""
+	}
+	s.mu.Unlock()
 	if !st.authed && verb != "AUTHINFO" && verb != "QUIT" {
 		return reply("480 authentication required")
 	}
@@ -395,8 +417,11 @@ func (s *Server) respond(c net.Conn, st *connState, line string) bool {
 		id := strings.TrimSuffix(strings.TrimPrefix(fields[1], "<"), ">")
 		s.mu.Lock()
 		body, ok := s.articles[id]
-		drop := false
-		if ok && verb == "BODY" && s.dropNext > 0 {
+		drop, stall := false, false
+		if ok && verb == "BODY" && s.stallNext > 0 {
+			s.stallNext--
+			stall = true
+		} else if ok && verb == "BODY" && s.dropNext > 0 {
 			s.dropNext--
 			drop = true
 		}
@@ -407,7 +432,7 @@ func (s *Server) respond(c net.Conn, st *connState, line string) bool {
 		if verb == "STAT" {
 			return reply("223 0 <%s>", id)
 		}
-		return s.sendBody(c, id, body, drop)
+		return s.sendBody(c, st, id, body, drop, stall)
 	default:
 		return reply("500 unknown command")
 	}
@@ -430,7 +455,10 @@ func (s *Server) authinfo(reply func(string, ...any) bool, st *connState, fields
 		if !ok {
 			return reply("481 authentication failed")
 		}
+		s.mu.Lock()
 		st.authed = true
+		st.epoch = s.authEpoch
+		s.mu.Unlock()
 		return reply("281 authentication accepted")
 	default:
 		return reply("501 syntax error")
@@ -439,7 +467,7 @@ func (s *Server) authinfo(reply func(string, ...any) bool, st *connState, fields
 
 // sendBody writes a 222 response with the dot-stuffed body. When drop is
 // set it stops after half of the data and reports the connection as done.
-func (s *Server) sendBody(c net.Conn, id string, body []byte, drop bool) bool {
+func (s *Server) sendBody(c net.Conn, st *connState, id string, body []byte, drop, stall bool) bool {
 	var buf bytes.Buffer
 	buf.WriteString("222 0 <" + id + ">\r\n")
 	for rest := body; len(rest) > 0; {
@@ -456,9 +484,15 @@ func (s *Server) sendBody(c net.Conn, id string, body []byte, drop bool) bool {
 		buf.Write(line)
 		buf.WriteString("\r\n")
 	}
-	if drop {
+	if drop || stall {
 		out := buf.Bytes()
 		_, _ = c.Write(out[:len(out)/2])
+		if stall {
+			select {
+			case <-s.done:
+			case <-st.gone:
+			}
+		}
 		return false
 	}
 	buf.WriteString(".\r\n")
@@ -468,14 +502,26 @@ func (s *Server) sendBody(c net.Conn, id string, body []byte, drop bool) bool {
 
 // SetMaxConns changes the connection limit for new connections; 0 means
 // unlimited. Open connections are not closed.
-func (s *Server) SetMaxConns(n int) {}
+func (s *Server) SetMaxConns(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.maxConns = n
+}
 
 // StallNext makes the next n BODY responses stop part-way through the body
 // and then send nothing more, without closing the connection, until the
 // server is closed or CloseConnections is called.
-func (s *Server) StallNext(n int) {}
+func (s *Server) StallNext(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stallNext = n
+}
 
 // ExpireAuth makes every open authenticated connection answer 480 to its
 // following commands until it authenticates again, as when a provider
 // expires a session. New connections are not affected.
-func (s *Server) ExpireAuth() {}
+func (s *Server) ExpireAuth() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.authEpoch++
+}
