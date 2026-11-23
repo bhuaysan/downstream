@@ -268,7 +268,7 @@ A graphite (or paper) ground with one teal accent and four status colours, each 
 ### Status
 - **Done Green** (`ok`): completed jobs, healthy servers, the connection dot, successful tests.
 - **Running Sky** (`info`): jobs that are downloading, verifying, repairing, extracting or cleaning up; their progress bars; the current stage in the status line; the speed chart and sparkline; the "Queued" mark on a search result already in the queue.
-- **Waiting Amber** (`warn`): paused jobs and the paused queue, jobs held by a queue pause, the reconnecting dot, non-blocking warnings (disk low, login failed, missing articles), query operators.
+- **Waiting Amber** (`warn`): paused jobs and the paused queue, jobs held by a queue pause, the reconnecting dot (dashed; the first connect shows a plain `line-strong` ring), non-blocking warnings (disk low, login failed, missing articles), query operators.
 - **Failure Rose** (`danger`): failed jobs, indexer errors and timeouts, form errors, blocking problems (offline, disk full, no server), query exclusions, the danger button.
 
 Queued jobs are not "waiting" in colour: they use the neutral idle ring and a muted progress bar, because nothing is wrong and nothing is running.
@@ -389,7 +389,7 @@ The prompt. 48px, `surface`, `control` border (teal at 70% when focused), 8px ra
 - **Screen-by-screen states:** see [docs/ux-flows.md](docs/ux-flows.md).
 
 ### Navigation
-- **Rail (from `md`):** 196px, right `line` border. Brand `~/downstream` in Fira Code 15px with teal `~/`. Items 14px, 6px radius, `muted`; hover and active are `raised` with `fg`; active sets `aria-current="page"`. Each item shows its g-shortcut at the right in `subtle` mono; Queue shows its active-job count. Footer: `?` shortcuts and the theme toggle.
+- **Rail (from `md`):** 196px, right `line` border. Brand `~/downstream` in Fira Code 15px with teal `~/`. Items 14px, 6px radius, `muted`; hover and active are `raised` with `fg`; active sets `aria-current="page"`. Each item shows its g-shortcut at the right in `subtle` mono; Queue shows its active-job count in `muted` mono, History the number of jobs that failed since History was last opened in `danger` mono (a status signal, so it may take the status colour). Footer: `?` shortcuts and the theme toggle.
 - **Tab bar (below `md`):** four equal tabs on `surface` with a top `line` border, 16px icon over an 11px label, `muted`; the active tab is teal.
 
 ### Status line (`StatusLine`)
