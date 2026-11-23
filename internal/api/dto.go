@@ -1,0 +1,197 @@
+//nolint:unused // Contract stub: the tests written next use it; the implementation removes this line.
+package api
+
+// Wire types of docs/api.md. They mirror web/src/api/types.ts on the D1
+// branch; change docs/api.md, types.ts and these types together. Field
+// names are camelCase, sizes bytes, speeds bytes per second, durations
+// seconds, timestamps RFC 3339 strings in UTC. Optional values that the UI
+// reads as null are pointers without omitempty, so they encode as null.
+
+// jobDTO is Job. kind mapping and state values as in docs/api.md.
+type jobDTO struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Category        string   `json:"category"`
+	State           string   `json:"state"`
+	Position        int      `json:"position"`
+	SizeBytes       int64    `json:"sizeBytes"`
+	DoneBytes       int64    `json:"doneBytes"`
+	Speed           int64    `json:"speed"`
+	ETASeconds      *int64   `json:"etaSeconds"`
+	StageProgress   *float64 `json:"stageProgress"`
+	MissingArticles int      `json:"missingArticles"`
+	TotalArticles   int      `json:"totalArticles"`
+	Source          string   `json:"source"`
+	AddedAt         string   `json:"addedAt"`
+}
+
+// queueSnapshotDTO is QueueSnapshot: jobs sorted by position.
+type queueSnapshotDTO struct {
+	Jobs   []jobDTO `json:"jobs"`
+	Paused bool     `json:"paused"`
+}
+
+// jobFileDTO is JobFile. Kind is "data", "par2" (par2 index) or
+// "par2-recovery" (par2 volume), mapped from nzb.Kind.
+type jobFileDTO struct {
+	Name      string `json:"name"`
+	SizeBytes int64  `json:"sizeBytes"`
+	DoneBytes int64  `json:"doneBytes"`
+	Kind      string `json:"kind"`
+	HeldBack  bool   `json:"heldBack"`
+}
+
+// serverUsageDTO is ServerUsage.
+type serverUsageDTO struct {
+	ServerID   string `json:"serverId"`
+	ServerName string `json:"serverName"`
+	Articles   int    `json:"articles"`
+	Bytes      int64  `json:"bytes"`
+}
+
+// stageTimingDTO is StageTiming; DurationSeconds is null while running.
+type stageTimingDTO struct {
+	Stage           string   `json:"stage"`
+	StartedAt       string   `json:"startedAt"`
+	DurationSeconds *float64 `json:"durationSeconds"`
+}
+
+// stageLogEntryDTO is StageLogEntry.
+type stageLogEntryDTO struct {
+	At      string `json:"at"`
+	Stage   string `json:"stage"`
+	Level   string `json:"level"`
+	Message string `json:"message"`
+}
+
+// jobDetailDTO is JobDetail. Empty strings encode as null.
+type jobDetailDTO struct {
+	Job           jobDTO             `json:"job"`
+	Files         []jobFileDTO       `json:"files"`
+	Servers       []serverUsageDTO   `json:"servers"`
+	Stages        []stageTimingDTO   `json:"stages"`
+	Log           []stageLogEntryDTO `json:"log"`
+	OutputPath    *string            `json:"outputPath"`
+	FailureReason *string            `json:"failureReason"`
+	FailureOutput *string            `json:"failureOutput"`
+}
+
+// statusWarningDTO is StatusWarning; SubjectID is null for non-server
+// warnings.
+type statusWarningDTO struct {
+	Kind      string  `json:"kind"`
+	Message   string  `json:"message"`
+	SubjectID *string `json:"subjectId"`
+}
+
+// statusDTO is Status. SpeedLimit is null when there is no limit,
+// FreeBytes null when unknown, CurrentStage null when the queue is empty.
+type statusDTO struct {
+	Speed          int64              `json:"speed"`
+	Paused         bool               `json:"paused"`
+	SpeedLimit     *int64             `json:"speedLimit"`
+	JobsActive     int                `json:"jobsActive"`
+	QueueLeftBytes int64              `json:"queueLeftBytes"`
+	ETASeconds     *int64             `json:"etaSeconds"`
+	CurrentStage   *string            `json:"currentStage"`
+	DownloadPath   string             `json:"downloadPath"`
+	FreeBytes      *int64             `json:"freeBytes"`
+	Warnings       []statusWarningDTO `json:"warnings"`
+	SpeedHistory   []int64            `json:"speedHistory"`
+}
+
+// addNZBItemDTO is one entry of AddNzbResult.items: either JobID or Error
+// is set, the other is null.
+type addNZBItemDTO struct {
+	Name  string  `json:"name"`
+	JobID *string `json:"jobId"`
+	Error *string `json:"error"`
+}
+
+// addNZBResultDTO is AddNzbResult.
+type addNZBResultDTO struct {
+	Items []addNZBItemDTO `json:"items"`
+}
+
+// addNZBURLRequest is the JSON form of POST /api/nzb.
+type addNZBURLRequest struct {
+	URL      string `json:"url"`
+	Category string `json:"category"`
+	Paused   bool   `json:"paused"`
+}
+
+// patchQueueRequest is the body of PATCH /api/queue.
+type patchQueueRequest struct {
+	Paused *bool `json:"paused"`
+}
+
+// patchJobRequest is the body of PATCH /api/queue/{id}; absent fields are
+// left unchanged.
+type patchJobRequest struct {
+	Paused   *bool   `json:"paused"`
+	Position *int    `json:"position"`
+	Category *string `json:"category"`
+}
+
+// speedLimitRequest is the body of PUT /api/settings/speed-limit; null
+// removes the limit.
+type speedLimitRequest struct {
+	BytesPerSecond *int64 `json:"bytesPerSecond"`
+}
+
+// serverDTO is Server. The password is never returned; HasPassword says
+// whether one is stored. Status is "disabled" for a disabled server,
+// otherwise the stored status.
+type serverDTO struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	Host         string  `json:"host"`
+	Port         int     `json:"port"`
+	TLS          bool    `json:"tls"`
+	Username     string  `json:"username"`
+	HasPassword  bool    `json:"hasPassword"`
+	Connections  int     `json:"connections"`
+	Priority     int     `json:"priority"`
+	Enabled      bool    `json:"enabled"`
+	Status       string  `json:"status"`
+	LastTestedAt *string `json:"lastTestedAt"`
+}
+
+// serverInputDTO is ServerInput. Password absent (nil) keeps the stored
+// one on update.
+type serverInputDTO struct {
+	Name        string  `json:"name"`
+	Host        string  `json:"host"`
+	Port        int     `json:"port"`
+	TLS         bool    `json:"tls"`
+	Username    string  `json:"username"`
+	Password    *string `json:"password"`
+	Connections int     `json:"connections"`
+	Priority    int     `json:"priority"`
+	Enabled     bool    `json:"enabled"`
+}
+
+// serverTestResultDTO is ServerTestResult. Error is one of "unreachable",
+// "tls", "login-rejected", "too-many-connections", or null when OK.
+// Connections is 1 when the test connection opened, else null.
+type serverTestResultDTO struct {
+	OK          bool    `json:"ok"`
+	Connections *int    `json:"connections"`
+	Error       *string `json:"error"`
+	Message     string  `json:"message"`
+}
+
+// historyItemDTO is HistoryItem, sent with the history.added event.
+// Status is "completed" or "failed"; FailedStage is null when completed.
+type historyItemDTO struct {
+	ID              string  `json:"id"`
+	Name            string  `json:"name"`
+	Category        string  `json:"category"`
+	Status          string  `json:"status"`
+	SizeBytes       int64   `json:"sizeBytes"`
+	FinishedAt      string  `json:"finishedAt"`
+	DurationSeconds float64 `json:"durationSeconds"`
+	OutputPath      *string `json:"outputPath"`
+	FailureReason   *string `json:"failureReason"`
+	FailedStage     *string `json:"failedStage"`
+}
