@@ -380,35 +380,78 @@ func TestSchedMissWithAllServersFailedWaits(t *testing.T) {
 	}
 }
 
-// sched.go setServerState: with every server failed, nothing is marked
-// missing, so a waiting segment survives the last server failing.
-func TestSchedSetServerStateAllFailedReturnsNothing(t *testing.T) {
-	s := newTestSched(t, srv("a", 0), srv("b", 1))
-	s.addJob(newJob("J", 1))
-	tk := wantNext(t, s, "a", segRef{"J", 0, 0})
-	s.miss(tk, "a") // waits for b
-	if m := s.setServerState("a", serverFailed); len(m) != 0 {
-		t.Fatalf("setServerState(a, failed) = %+v, want nothing (b is still a candidate)", m)
-	}
-	if m := s.setServerState("b", serverFailed); len(m) != 0 {
-		t.Fatalf("setServerState(b, failed) with every server failed = %+v, want nothing", m)
-	}
-	if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
-		t.Fatal("segment marked missing although every server failed")
-	}
-	// a comes back, but it already tried the segment. Only a change to
-	// serverFailed returns missed segments, so the segment keeps waiting.
-	for _, st := range []serverState{serverUnreachable, serverUsable} {
-		if m := s.setServerState("a", st); len(m) != 0 {
-			t.Fatalf("setServerState(a, %d) = %+v, want nothing", st, m)
+// sched.go setServerState: "While no server is usable or unreachable
+// nothing is marked missing"; "Any change returns the waiting segments
+// that are left without a candidate while at least one server is usable
+// or unreachable, already marked missing: ... also when a server comes
+// back after all servers had failed and the only returning servers
+// already tried those segments."
+func TestSchedSetServerStateAfterAllFailed(t *testing.T) {
+	// allFailed returns a scheduler where J/0/0 was missed by a and waits
+	// although a and b have both failed.
+	allFailed := func(t *testing.T) *sched {
+		t.Helper()
+		s := newTestSched(t, srv("a", 0), srv("b", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.miss(tk, "a") // waits for b
+		if m := s.setServerState("a", serverFailed); len(m) != 0 {
+			t.Fatalf("setServerState(a, failed) = %+v, want nothing (b is still a candidate)", m)
 		}
+		if m := s.setServerState("b", serverFailed); len(m) != 0 {
+			t.Fatalf("setServerState(b, failed) with every server failed = %+v, want nothing", m)
+		}
+		if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
+			t.Fatal("segment marked missing although every server failed")
+		}
+		return s
 	}
-	if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
-		t.Fatal("segment marked missing by a change to unreachable or usable")
+
+	for _, st := range []struct {
+		name  string
+		state serverState
+	}{{"unreachable", serverUnreachable}, {"usable", serverUsable}} {
+		t.Run("server that tried it returns "+st.name, func(t *testing.T) {
+			s := allFailed(t)
+			m := s.setServerState("a", st.state)
+			want := result{Missing: true, FileDone: true, JobDone: true}
+			if len(m) != 1 || refOf(m[0].Task) != (segRef{"J", 0, 0}) || m[0].Result != want {
+				t.Fatalf("setServerState(a, %s) = %+v, want J/0/0 with %+v", st.name, m, want)
+			}
+			fp, ok := findProgress(s.snapshot(), "J", 0)
+			if !ok || !fp.Missing.Has(0) {
+				t.Fatalf("snapshot = %+v (found %v), want the missing bit set", fp, ok)
+			}
+			// Nothing is left waiting.
+			for _, id := range []string{"a", "b"} {
+				if m := s.setServerState(id, serverUsable); len(m) != 0 {
+					t.Fatalf("setServerState(%s, usable) = %+v, want nothing", id, m)
+				}
+			}
+			assertBlocked(t, s, "a")
+			assertBlocked(t, s, "b")
+		})
 	}
-	assertBlocked(t, s, "a")
-	s.setServerState("b", serverUsable)
-	wantNext(t, s, "b", segRef{"J", 0, 0})
+
+	t.Run("untried server returns unreachable", func(t *testing.T) {
+		s := allFailed(t)
+		if m := s.setServerState("b", serverUnreachable); len(m) != 0 {
+			t.Fatalf("setServerState(b, unreachable) = %+v, want nothing (b is a candidate)", m)
+		}
+		if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
+			t.Fatal("segment marked missing although unreachable b has not tried it")
+		}
+		s.setServerState("b", serverUsable)
+		wantNext(t, s, "b", segRef{"J", 0, 0})
+	})
+
+	t.Run("untried server returns usable", func(t *testing.T) {
+		s := allFailed(t)
+		if m := s.setServerState("b", serverUsable); len(m) != 0 {
+			t.Fatalf("setServerState(b, usable) = %+v, want nothing (b is a candidate)", m)
+		}
+		wantNext(t, s, "b", segRef{"J", 0, 0})
+	})
 }
 
 // sched.go setServerState: "Queued failover segments whose tier has no
@@ -575,7 +618,7 @@ func TestSchedSetServerStateWaitingSegment(t *testing.T) {
 		wantNext(t, s, "b", segRef{"J", 0, 0})
 	})
 
-	t.Run("changes to usable or unreachable return nothing", func(t *testing.T) {
+	t.Run("flapping while a candidate remains returns nothing", func(t *testing.T) {
 		s := newTestSched(t, srv("a", 0), srv("b", 1))
 		s.addJob(newJob("J", 1))
 		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
@@ -646,7 +689,8 @@ func TestSchedSetServers(t *testing.T) {
 }
 
 // sched.go requeue: "returns a segment unchanged, without a tried mark, to
-// the front of the failover queue of the tier it was handed out in".
+// the front of the failover queue of the tier it was handed out in"; if
+// that tier has no usable candidate left it moves on like after a miss.
 func TestSchedRequeue(t *testing.T) {
 	t.Run("front of the failover queue", func(t *testing.T) {
 		s := newTestSched(t, srv("a", 0), srv("b", 0))
@@ -681,6 +725,70 @@ func TestSchedRequeue(t *testing.T) {
 		s.requeue(tk)
 		assertBlocked(t, s, "a")
 		wantNext(t, s, "b", segRef{"J", 0, 0})
+	})
+
+	// sched.go requeue: "If that tier has no usable candidate left (its
+	// server went unreachable meanwhile), the segment moves on like after
+	// a miss, still without a tried mark."
+	t.Run("tier with another usable server keeps it", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.setServerState("a", serverUnreachable)
+		s.requeue(tk)
+		assertBlocked(t, s, "c")
+		wantNext(t, s, "b", segRef{"J", 0, 0})
+	})
+
+	t.Run("server unreachable: moves on without a tried mark", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("c", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.setServerState("a", serverUnreachable)
+		s.requeue(tk)
+		tk = wantNext(t, s, "c", segRef{"J", 0, 0})
+		// a never missed it and is unreachable: still a candidate, so c's
+		// miss leaves the segment waiting for a.
+		if r := s.miss(tk, "c"); r != (result{}) {
+			t.Fatalf("miss by c = %+v, want zero result (a is an untried candidate)", r)
+		}
+		s.setServerState("a", serverUsable)
+		tk = wantNext(t, s, "a", segRef{"J", 0, 0})
+		want := result{Missing: true, FileDone: true, JobDone: true}
+		if r := s.miss(tk, "a"); r != want {
+			t.Fatalf("miss by a = %+v, want %+v", r, want)
+		}
+	})
+
+	t.Run("server failed: moves on, failed server no candidate", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0), srv("c", 1))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.setServerState("a", serverFailed)
+		s.requeue(tk)
+		tk = wantNext(t, s, "c", segRef{"J", 0, 0})
+		want := result{Missing: true, FileDone: true, JobDone: true}
+		if r := s.miss(tk, "c"); r != want {
+			t.Fatalf("miss by c with a failed = %+v, want %+v", r, want)
+		}
+	})
+
+	t.Run("no usable candidate anywhere: waits for the unreachable server", func(t *testing.T) {
+		s := newTestSched(t, srv("a", 0))
+		s.addJob(newJob("J", 1))
+		tk := wantNext(t, s, "a", segRef{"J", 0, 0})
+		s.setServerState("a", serverUnreachable)
+		s.requeue(tk)
+		if fp, ok := findProgress(s.snapshot(), "J", 0); ok && fp.Missing.Has(0) {
+			t.Fatal("requeued segment marked missing")
+		}
+		ch := goNext(t, s, "a")
+		assertWaiting(t, ch)
+		s.setServerState("a", serverUsable)
+		tk = awaitTask(t, ch, segRef{"J", 0, 0})
+		if r := s.complete(tk); r != (result{FileDone: true, JobDone: true}) {
+			t.Fatalf("complete = %+v, want FileDone and JobDone", r)
+		}
 	})
 
 	t.Run("paused job is dropped and handed out again on resume", func(t *testing.T) {
