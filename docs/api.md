@@ -131,4 +131,9 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - **Snapshot size:** every `search.snapshot` carries all results and facets. Fine for a few hundred results; if it gets heavy, send only changed indexers and fetch results separately.
 - **Settings changes:** no event tells other open tabs that servers, indexers or categories changed. The UI refetches after its own writes. Add a `settings.changed` event if multi-tab sync matters.
 - **Retry stage:** `retryJob` takes `download`, `repair` or `extract`, while `HistoryItem.failedStage` is a job state (`repairing`, ...). The UI maps between them; a `retryStage` field on `HistoryItem` would remove that.
+- **Testing an edited server or indexer:** a test takes either a saved id or unsaved input without the secret. Editing a saved entry and testing before saving needs both: proposal `{ id, input }` meaning "use these fields, fall back to the stored secret".
+- **Server order:** the UI renumbers priorities and sends one `PUT /api/servers/{id}` per changed server. A single `PUT /api/servers/order` would avoid half-applied reorders.
+- **Status after a passing test:** a server created right after a passing test still starts as `untested`. The daemon could test on create, or keep the last test result for the same input.
+- **par2 behaviour setting:** `docs/ux-flows.md` lists it under Downloads, but `DownloadSettings` has no field for it yet (decide in M3).
+- **Path checks:** free space and writability are only known for saved paths. A check endpoint would give feedback while typing.
 - **Large queues:** `GET /api/queue` returns every job. If 500+ jobs get slow, add paging then, not before.

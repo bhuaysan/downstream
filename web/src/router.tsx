@@ -36,6 +36,11 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/history', component: HistoryPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/history/$jobId', component: HistoryPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsPage }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings/$section',
+    component: SettingsPage,
+  }),
   ...devRoutes,
 ])
 

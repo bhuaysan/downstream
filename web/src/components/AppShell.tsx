@@ -67,7 +67,7 @@ export function AppShell(): JSX.Element {
                 <Link
                   key={item.to}
                   to={item.to}
-                  activeOptions={{ exact: true, includeSearch: false }}
+                  activeOptions={{ exact: item.to === '/', includeSearch: false }}
                   className="group flex items-center justify-between rounded-md px-2.5 py-1.5 text-base text-muted transition-colors hover:bg-raised hover:text-fg"
                   activeProps={{ className: 'bg-raised text-fg', 'aria-current': 'page' }}
                 >
@@ -109,7 +109,7 @@ export function AppShell(): JSX.Element {
             <Link
               key={item.to}
               to={item.to}
-              activeOptions={{ exact: true, includeSearch: false }}
+              activeOptions={{ exact: item.to === '/', includeSearch: false }}
               className="flex flex-col items-center gap-0.5 py-2 text-2xs text-muted"
               activeProps={{ className: 'text-accent', 'aria-current': 'page' }}
             >

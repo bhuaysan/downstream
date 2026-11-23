@@ -49,6 +49,17 @@ const groups: { title: string; items: [string[], string][] }[] = [
       [['Del'], 'Delete the entry'],
     ],
   },
+  {
+    title: 'Settings: servers',
+    items: [
+      [['j'], 'Next server'],
+      [['k'], 'Previous server'],
+      [['⇧', '↓'], 'Try the server later'],
+      [['⇧', '↑'], 'Try the server earlier'],
+      [['⏎'], 'Edit the server'],
+      [['Del'], 'Delete the server'],
+    ],
+  },
 ]
 
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {

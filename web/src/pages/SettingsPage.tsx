@@ -1,5 +1,43 @@
-import { PagePlaceholder } from '../components/PagePlaceholder'
+import { Link, useRouterState } from '@tanstack/react-router'
+import type { JSX } from 'react'
 
-export function SettingsPage() {
-  return <PagePlaceholder title="Settings" description="Servers, indexers, categories and paths." />
+import { Icon } from '../components/ui/Icon'
+import { CategoriesSection } from './settings/CategoriesSection'
+import { DownloadsSection } from './settings/DownloadsSection'
+import { IndexersSection } from './settings/IndexersSection'
+import { PathsSection } from './settings/PathsSection'
+import { sectionFromPath, type SectionId } from './settings/sections'
+import { ServersSection } from './settings/ServersSection'
+import { SettingsNav } from './settings/SettingsNav'
+
+const bodies: Record<SectionId, () => JSX.Element> = {
+  servers: ServersSection,
+  indexers: IndexersSection,
+  categories: CategoriesSection,
+  paths: PathsSection,
+  downloads: DownloadsSection,
+}
+
+export function SettingsPage(): JSX.Element {
+  // Read from the pathname: the typed route API loops back through the router types.
+  const { id, explicit } = sectionFromPath(useRouterState({ select: (s) => s.location.pathname }))
+  const Body = bodies[id]
+  return (
+    <div className="flex min-h-full flex-col gap-5 px-4 py-5 md:px-6">
+      <h1 className="sr-only">Settings</h1>
+      <SettingsNav current={id} explicit={explicit} />
+      <div className={explicit ? 'flex flex-1 flex-col gap-4' : 'hidden flex-1 flex-col md:flex'}>
+        <Link
+          to="/settings"
+          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg md:hidden"
+        >
+          <Icon name="chevronRight" size={14} className="rotate-180" />
+          Settings
+        </Link>
+        <div className="flex max-w-[56rem] flex-1 flex-col">
+          <Body />
+        </div>
+      </div>
+    </div>
+  )
 }
