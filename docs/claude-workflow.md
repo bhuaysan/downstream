@@ -57,12 +57,46 @@ The built-in `Explore` agent is fine for broad code searches.
 | Milestone | Opus | Sonnet | Haiku |
 |---|---|---|---|
 | M0 Scaffold | short plan | almost everything | build, lint |
+| D1 UI/UX design (parallel to M1–M4) | **UX flows, visual direction, design skills,** API contract, finish review | mock layer, screens, base components | mock fixtures, typecheck, lint, build |
 | M1 Protocol | APIs, review of NNTP pipelining | tests, implementation | fixtures, test runs |
 | M2 Engine | **most of it:** scheduler, failover, resume, concurrency | store repositories, API handlers | test runs |
 | M3 Post-processing | state machine, extraction security | tool wrappers | test runs |
 | M4 Search | query grammar, ranking, dedupe | Newznab client, parser from the grammar | fixtures from redacted real responses |
-| M5 UI | page structure and UX | pages | typecheck, lint |
+| M5 UI integration | review of API gaps | swap mock for real client, SSE | typecheck, lint |
 | M6 Packaging | – | Dockerfile, docs | build check |
+
+## Design track (D1)
+
+D1 is mostly UI and UX work. It runs in its own session and worktree (`feat/d1-ui-design`) while the backend milestones continue, and only touches `web/`, `DESIGN.md`, `docs/ux-flows.md` and `docs/api.md`.
+
+**Skills and agents used**
+
+| Tool | Kind | Used for |
+|---|---|---|
+| `impeccable` | skill | Visual direction, design system, building and polishing the screens, critique and audit passes |
+| `impeccable-finish-reviewer` | agent | Reviewing the finished screens against the agreed direction |
+| `impeccable-documenter` | agent | Writing `DESIGN.md` from the finished build |
+| `impeccable-asset-producer` | agent | Raster assets (logo, icons, empty-state illustrations), only if the direction calls for them |
+| `dataviz` | skill | Speed/throughput chart, queue statistics, any other chart |
+| `plain-human-docs` | skill | UI copy: labels, tooltips, empty states, error messages |
+| Built-in browser pane | tool | Checking every screen at desktop, tablet and phone width, light and dark |
+| `web-implementer`, `fixture-maker`, `test-runner` | agents | Screens to an agreed design, mock data, checks |
+
+Skills load into the session that calls them. Custom subagents without the Skill tool cannot use them. So the design skills and the browser checks run in the **main D1 session** (Opus). `web-implementer` builds screens from a brief that already contains the agreed direction and components.
+
+**Flow**
+1. **UX foundations** (main, Opus): user flows, screen inventory with all states, navigation and shortcuts → `docs/ux-flows.md`. **You review.**
+2. **Direction** (main, `impeccable`): visual direction and tokens. **You approve the direction** before any screen is built.
+3. **Mock layer** (`fixture-maker` for realistic fake data, `web-implementer` for the mock client behind the real client interface).
+4. **API contract draft** (main, Opus): `docs/api.md` from the mock layer. Merge this file to `main` early so M2 builds against it.
+5. **Base components and screens** (main with `impeccable` for the base components and the first screen; `web-implementer` for the remaining screens following that pattern). One screen per run. Shared components stay with the main session.
+6. **Charts** (main, `dataviz`) and **copy** (main, `plain-human-docs`).
+7. **Check** (main, browser pane at three widths and both themes; `test-runner` for typecheck, lint and build).
+8. **Finish review** (`impeccable-finish-reviewer`, plus a keyboard-only and contrast pass). Fix the findings.
+9. **Document** (`impeccable-documenter` → `DESIGN.md`; main finalizes `docs/api.md`).
+10. **Review and merge** (`code-reviewer`, then **you approve the prototype** and decide on the merge).
+
+From then on, any UI work (M5 and later) follows `DESIGN.md`.
 
 ## Writing a brief
 

@@ -59,8 +59,11 @@ internal/indexer  Newznab client (caps, search, tvsearch, movie, NZB fetch)
 internal/search   query parser, release-name parser, fan-out, dedupe, ranking, facets
 internal/api      REST handlers, SSE (/api/events), auth middleware
 internal/webui    go:embed of web/dist
-web/              React app
+web/              React app (web/src/api/mock/ = mock API for UI work)
+DESIGN.md         design system and UI rules (written in D1)
 docs/             search-syntax.md, architecture notes
+docs/api.md       REST + SSE contract between backend and UI (drafted in D1)
+docs/ux-flows.md  user flows and screen states (D1)
 docs/specs/       protocol references (NNTP, yEnc, NZB, Newznab, external tools)
 ```
 Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `yenc`, `indexer`, `store`. The lower packages never import `api` or `engine`.
@@ -97,6 +100,8 @@ Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `ye
 - All server state goes through TanStack Query, and the API client lives in `web/src/api/`.
 - Live data comes from SSE and updates the query cache. Do not poll.
 - Keep components small. Pages go in `web/src/pages/` and shared pieces in `web/src/components/`.
+- Once `DESIGN.md` exists, follow it: use its tokens and components instead of ad-hoc colors, spacing or new one-off components. Changes to the design system go through `DESIGN.md` first.
+- The real and the mock API client implement the same interface. A UI change that needs new data updates `docs/api.md`, the mock and the real client together.
 
 ## Testing
 - **Write tests first** for `yenc`, `nzb`, `nntp`, `engine` and `search`. Write the failing test, then the implementation.
@@ -122,7 +127,7 @@ Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `ye
 
 ## Git workflow
 - `main` must always build and pass its tests.
-- Use one branch per milestone, named `feat/m<N>-<slug>` (for example `feat/m1-protocol`). Small fixes go on `fix/<slug>`.
+- Use one branch per milestone, named `feat/m<N>-<slug>` (for example `feat/m1-protocol`). The parallel design track uses `feat/d<N>-<slug>`. Small fixes go on `fix/<slug>`.
 - Commits use English Conventional Commits (`feat(nntp): pipeline BODY commands`, `test(yenc): ...`, `chore: ...`).
   - Each commit should be small and still build.
 - Before merging into `main`, check the following:

@@ -6,6 +6,8 @@ Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
 
+**Order:** M0 first. Then the backend milestones M1 → M4 run in sequence, and the design track **D1** runs in parallel to them in its own worktree (branch `feat/d1-ui-design`). M5 connects the D1 prototype to the real API and needs both D1 and M4. M6 comes last.
+
 ---
 
 ## M0: Scaffold (`feat/m0-scaffold`)
@@ -25,6 +27,49 @@ Open **(verify)** items in `docs/specs/` must be checked during the milestone th
 - [ ] `.gitignore`, `.editorconfig`, `.golangci.yml`, `README.md`
 
 **Done when:** `make build` produces `bin/downstream`. Running it serves the UI shell, and `/api/health` returns 200. `make lint` passes.
+
+---
+
+## D1: UI/UX design (`feat/d1-ui-design`, parallel to M1–M4)
+Goal: a complete, clickable UI prototype in `web/` that runs on mock data, plus the design system and the API contract the backend milestones implement. Mainly UI and UX work, done with the design skills (see `docs/claude-workflow.md`, "Design track").
+
+Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIGN.md` and `docs/api.md`.
+
+**UX foundations**
+- [ ] User flows written down in `docs/ux-flows.md`:
+  - [ ] First run: add a server, test it, add an indexer, test it
+  - [ ] Search → filter with facets → grab → watch progress → find it in history
+  - [ ] Manual add: drop an NZB, paste a URL
+  - [ ] Something goes wrong: failed article, failed repair, indexer down, server rejects login, disk full
+- [ ] Screen inventory with every state per screen: empty, loading, partial (some indexers failed), error, offline daemon
+- [ ] Information architecture and navigation, keyboard shortcuts (for example `/` focuses search, `p` pauses all)
+
+**Design direction and system**
+- [ ] Visual direction agreed with the user, using the `impeccable` skill
+- [ ] Design tokens as CSS variables / Tailwind theme: colors (light and dark), typography, spacing, radii, motion
+- [ ] Base components: buttons, inputs, select, toggle, table, badge, progress bar, toast, dialog, drawer, empty state, skeleton
+- [ ] UI copy (labels, tooltips, empty states, error messages) reviewed with the `plain-human-docs` skill
+
+**Screens (on mock data)**
+- [ ] Mock API layer in `web/src/api/mock/` that implements the same client interface as the real one, switched on with `VITE_API_MOCK=1`. Fixtures are fake and realistic: long release names, 40+ jobs, failing indexers.
+- [ ] Queue: live progress and speed, ETA, reorder, pause/resume, NZB drop zone
+- [ ] Speed and throughput chart, built with the `dataviz` skill
+- [ ] Search: query bar with syntax highlighting and operator autocomplete, facet sidebar, dense results table, per-indexer error banner, grab with category picker
+- [ ] History: status, stage log drawer, retry
+- [ ] Settings: servers, indexers (with caps preview), categories, paths, speed limit
+- [ ] Global status bar and first-run onboarding
+
+**Quality**
+- [ ] Responsive: desktop first, usable on tablet and phone (checked in the browser pane at all three widths)
+- [ ] Accessibility: full keyboard navigation, visible focus, WCAG AA contrast in both themes, `prefers-reduced-motion` respected
+- [ ] Finish review with the `impeccable-finish-reviewer` agent, findings fixed
+- [ ] `DESIGN.md` written from the finished build with the `impeccable-documenter` agent
+
+**API contract**
+- [ ] First draft of `docs/api.md` right after the mock layer exists, merged to `main` early so M2 can build against it: endpoints, request/response DTOs, SSE event types.
+- [ ] Final `docs/api.md` matching everything the finished prototype uses. M2–M4 implement against it; changes on either side go through this file.
+
+**Done when:** you have approved the direction and the prototype. Every screen and state in the inventory works on mock data. `pnpm -C web build`, type-check and lint pass. `DESIGN.md` and `docs/api.md` exist and match the prototype.
 
 ---
 
@@ -128,18 +173,16 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
 
 ---
 
-## M5: Web UI (`feat/m5-ui`)
-- [ ] API client in `web/src/api/`, typed to match the Go DTOs. SSE updates the query cache.
-- [ ] Queue page: progress, speed, ETA, drag to reorder, pause/resume, delete, NZB upload (drag & drop) and add by URL
-- [ ] History page: status, size, duration, stage log drawer, retry
-- [ ] Search page: query bar with syntax hints and autocomplete, facet sidebar, sortable results table, grab button with a category picker, saved searches
-- [ ] Settings:
-  - [ ] Servers, with a "Test" button
-  - [ ] Indexers, with a "Test" button that shows the caps
-  - [ ] Categories, paths, speed limit and tool paths
-- [ ] Global status bar: total speed, remaining size, pause-all button
+## M5: Web UI integration (`feat/m5-ui`)
+Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the components come from D1 and `DESIGN.md`.
+- [ ] Real API client in `web/src/api/` behind the same interface as the mock, typed to match the Go DTOs and `docs/api.md`
+- [ ] SSE `/api/events` updates the query cache; reconnects after the daemon restarts
+- [ ] Every D1 screen switched from mock to real data: Queue, History, Search, Settings, status bar, onboarding
+- [ ] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
+- [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
+- [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 
-**Done when:** `pnpm -C web build` and the type-check pass. Every page works against a running daemon and has been checked in the browser.
+**Done when:** `pnpm -C web build`, type-check and lint pass. Every screen works against a running daemon with a real server and indexer, has been checked in the browser at desktop and phone width, and still matches `DESIGN.md`.
 
 ---
 
