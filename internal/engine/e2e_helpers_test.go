@@ -14,10 +14,12 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"database/sql"
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net"
@@ -72,7 +74,7 @@ func e2eNewEnv(t *testing.T) *e2eEnv {
 	// Registered first, so it runs last: no t.Log after the test ended.
 	t.Cleanup(lw.close)
 
-	st, err := store.Open(t.Context(), filepath.Join(root, "downstream.db"))
+	st, err := store.Open(t.Context(), e2eDBPath(root))
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
@@ -96,6 +98,24 @@ func e2eNewEnv(t *testing.T) *e2eEnv {
 	}
 	env.savePaths(t)
 	return env
+}
+
+// e2eDBPath is the store file of an env rooted at root.
+func e2eDBPath(root string) string { return filepath.Join(root, "downstream.db") }
+
+// rawExec runs SQL on the env's database file through a second
+// connection, to set up states the store API cannot produce (corrupt rows,
+// failing triggers). The "sqlite" driver is registered by package store.
+func (env *e2eEnv) rawExec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+e2eDBPath(env.root)+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatalf("open raw database: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(context.Background(), query, args...); err != nil {
+		t.Fatalf("raw SQL %q: %v", query, err)
+	}
 }
 
 func (env *e2eEnv) savePaths(t *testing.T) {
@@ -609,6 +629,97 @@ func e2eTrust(servers ...*nntptest.Server) *tls.Config {
 			}
 			return fmt.Errorf("e2e: verify nntptest certificate: %w", err)
 		},
+	}
+}
+
+// e2eProxy forwards TCP connections to a switchable nntptest server, so a
+// stored server definition can point at a fake that rejects the login and
+// later at one that accepts it. TLS passes through untouched.
+type e2eProxy struct {
+	ln     net.Listener
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+	target *nntptest.Server
+	conns  map[net.Conn]struct{}
+}
+
+// e2eStartProxy listens on 127.0.0.1 and forwards to target. It is closed
+// by t.Cleanup, which also waits for its goroutines.
+func e2eStartProxy(t *testing.T, target *nntptest.Server) *e2eProxy {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("proxy listen: %v", err)
+	}
+	p := &e2eProxy{ln: ln, target: target, conns: map[net.Conn]struct{}{}}
+	p.wg.Add(1)
+	go p.accept()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		p.mu.Lock()
+		for c := range p.conns {
+			_ = c.Close()
+		}
+		p.mu.Unlock()
+		p.wg.Wait()
+	})
+	return p
+}
+
+func (p *e2eProxy) port() int {
+	addr, ok := p.ln.Addr().(*net.TCPAddr)
+	if !ok {
+		return 0
+	}
+	return addr.Port
+}
+
+// setTarget makes new connections go to srv.
+func (p *e2eProxy) setTarget(srv *nntptest.Server) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.target = srv
+}
+
+func (p *e2eProxy) track(c net.Conn, add bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if add {
+		p.conns[c] = struct{}{}
+	} else {
+		delete(p.conns, c)
+	}
+}
+
+func (p *e2eProxy) accept() {
+	defer p.wg.Done()
+	for {
+		in, err := p.ln.Accept()
+		if err != nil {
+			return
+		}
+		p.mu.Lock()
+		target := p.target
+		p.mu.Unlock()
+		out, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", fmt.Sprintf("%s:%d", target.Host(), target.Port()))
+		if err != nil {
+			_ = in.Close()
+			continue
+		}
+		p.track(in, true)
+		p.track(out, true)
+		var once sync.Once
+		closeBoth := func() {
+			once.Do(func() {
+				_ = in.Close()
+				_ = out.Close()
+				p.track(in, false)
+				p.track(out, false)
+			})
+		}
+		p.wg.Add(2)
+		go func() { defer p.wg.Done(); defer closeBoth(); _, _ = io.Copy(out, in) }()
+		go func() { defer p.wg.Done(); defer closeBoth(); _, _ = io.Copy(in, out) }()
 	}
 }
 
