@@ -1,0 +1,71 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+issues:
+  # Show every finding, not just the first per line / per linter.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - bodyclose       # HTTP response bodies (indexer client)
+    - contextcheck    # functions that should pass ctx through
+    - copyloopvar
+    - errorlint       # errors.Is/As instead of == and type switches
+    - errname         # ErrFoo sentinels, FooError types
+    - gocritic
+    - gosec           # path traversal, file permissions, weak crypto
+    - misspell
+    - nilerr          # returning nil when err != nil
+    - noctx           # HTTP requests and exec without a context
+    - revive
+    - sloglint        # consistent slog key/value usage
+    - unconvert
+    - unparam
+    - usestdlibvars
+    - wrapcheck       # errors from other packages must be wrapped with context
+  settings:
+    gosec:
+      excludes:
+        # We run par2/unrar/7z with configurable paths by design. Calls must
+        # still use exec.CommandContext with an argument list (see CLAUDE.md).
+        - G204
+    sloglint:
+      kv-only: true
+      context: scope
+    wrapcheck:
+      ignore-sig-regexps:
+        - '\.Errorf\('
+        - 'errors\.New\('
+        - 'errors\.Join\('
+        - '\(context\.Context\)\.Err\('
+    revive:
+      rules:
+        - name: exported
+          arguments: ["disableStutteringCheck"]
+        - name: unused-parameter
+          disabled: true
+  exclusions:
+    generated: lax
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - wrapcheck
+          - unparam
+          - noctx
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - downstream

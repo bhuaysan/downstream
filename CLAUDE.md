@@ -19,6 +19,20 @@ Progress and the task list are in [ROADMAP.md](ROADMAP.md). Read it before you s
   - Do not write par2 or rar code ourselves.
   - Tests that need one of these tools must call `t.Skip` when it is not on `PATH`.
 
+## Setup (once per clone)
+```
+git config core.hooksPath .githooks   # pre-commit + commit-msg gates
+sudo dnf install golangci-lint par2cmdline
+```
+Guardrails that are already enforced, so you do not need to repeat them:
+- `.claude/settings.json`: a PostToolUse hook runs `goimports` (and prettier for `web/`, once installed) on every file Claude writes. It also holds the command allow/ask/deny lists.
+- `.githooks/pre-commit`: blocks secrets and local config/db files, then runs goimports check, `go vet`, golangci-lint (`.golangci.yml`) and `go test -short` when Go files are staged, and web typecheck/lint when `web/` files are staged.
+- `.githooks/commit-msg`: enforces Conventional Commits.
+
+Never bypass them with `--no-verify`. If a hook is wrong, fix the hook.
+
+`goimports` is pinned as a Go tool: `go tool goimports -local downstream -w <file>`.
+
 ## Commands
 Milestone 0 adds these Makefile targets. Use them rather than running the underlying commands yourself.
 ```
@@ -47,6 +61,7 @@ internal/api      REST handlers, SSE (/api/events), auth middleware
 internal/webui    go:embed of web/dist
 web/              React app
 docs/             search-syntax.md, architecture notes
+docs/specs/       protocol references (NNTP, yEnc, NZB, Newznab, external tools)
 ```
 Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `yenc`, `indexer`, `store`. The lower packages never import `api` or `engine`.
 
@@ -93,6 +108,17 @@ Dependencies point one way: `api` → `engine` / `search` → `nntp`, `nzb`, `ye
   2. Download it with the engine and compare SHA-256 hashes.
   3. Also test failover to a backup server and resuming after a restart.
 - Put fixtures in each package's `testdata/` folder.
+
+## Don'ts
+- **Never weaken, skip or delete a test to make it pass.** If a test is wrong, say so and explain why before changing it.
+- Do not add new dependencies (Go modules or npm packages) without asking first. Prefer the standard library.
+- YAGNI: no interfaces, options, config flags or abstractions "for later". Build what the current ROADMAP task needs.
+- Do not swallow errors. Either return them wrapped, or handle them and log why it is safe to continue.
+- Do not hand-roll protocol details from memory. Check `docs/specs/` and cite the section in a comment where the behaviour is subtle.
+- Do not trust input from NZB files, yEnc headers, par2 files, archives or indexers. Sanitize file names, reject path traversal (`..`, absolute paths, symlinks out of the job dir), and cap sizes.
+- Never call external tools through a shell. Use `exec.CommandContext(ctx, bin, args...)` with an argument list.
+- Do not leave TODOs, dead code or commented-out code in a merged branch. Open items go into ROADMAP.md.
+- Do not touch `main` directly, and never `git push` or force-push without the user asking.
 
 ## Git workflow
 - `main` must always build and pass its tests.

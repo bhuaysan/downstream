@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Enforce Conventional Commits for the subject line.
+set -euo pipefail
+
+subject="$(head -n1 "$1")"
+
+# Allow git-generated messages.
+if grep -qE '^(Merge |Revert "|fixup! |squash! |amend! )' <<<"$subject"; then
+  exit 0
+fi
+
+pattern='^(feat|fix|chore|docs|test|refactor|perf|build|ci|style|revert)(\([a-z0-9/._-]+\))?!?: .{1,72}$'
+if ! grep -qE "$pattern" <<<"$subject"; then
+  printf '\033[31m%s\033[0m\n' "Commit subject must follow Conventional Commits, e.g.:" \
+    "  feat(nntp): pipeline BODY commands" \
+    "  fix(yenc): handle escape at end of line" \
+    "Got: $subject" >&2
+  exit 1
+fi
