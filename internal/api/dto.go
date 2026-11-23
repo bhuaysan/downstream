@@ -1,4 +1,3 @@
-//nolint:unused // Contract stub: the tests written next use it; the implementation removes this line.
 package api
 
 // Wire types of docs/api.md. They mirror web/src/api/types.ts on the D1

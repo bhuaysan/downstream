@@ -1,0 +1,308 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net/http"
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+
+	"downstream/internal/engine"
+	"downstream/internal/nzb"
+	"downstream/internal/store"
+)
+
+const (
+	msgNotNZB   = "Not an NZB file"
+	msgNZBLarge = "The NZB file is too large."
+	msgWebPage  = "The URL returned a web page, not an NZB. Check that the link includes your indexer key."
+	msgAddFail  = "Could not add the NZB. See the Downstream log."
+	// maxFieldBytes caps the text fields of an upload.
+	maxFieldBytes = 4 << 10
+	// sniffBytes is how much of a response body is checked for HTML.
+	sniffBytes = 512
+)
+
+// addNZB serves POST /api/nzb. Multipart (fields: files repeated,
+// category, paused) adds each file as its own job with the file name
+// without .nzb/.nzb.gz as name and source "upload"; JSON {url, category,
+// paused} fetches the URL with Deps.HTTPClient (http and https only, body
+// capped at nzb.MaxSize, source "url", name from Content-Disposition or
+// the last path element). One bad file does not stop the others: each
+// gets an item with jobId or a plain error: "Not an NZB file" for parse
+// errors, "The URL returned a web page, not an NZB. Check that the link
+// includes your indexer key." for an HTML response, the HTTP status for
+// other failed fetches. An unknown category is 400 for the whole request.
+// The response is 200 with addNZBResultDTO. The URL is never logged with
+// its query string.
+func (h *handlers) addNZB(w http.ResponseWriter, r *http.Request) {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	switch {
+	case err == nil && mediaType == "multipart/form-data":
+		h.addUploads(w, r)
+	case err == nil && mediaType == "application/json":
+		h.addFromURL(w, r)
+	default:
+		writeError(w, http.StatusUnsupportedMediaType,
+			"Send the NZB as multipart/form-data or a URL as JSON.")
+	}
+}
+
+// uploadedFile is one "files" part of an upload.
+type uploadedFile struct {
+	name string
+	data []byte
+}
+
+// addUploads handles the multipart form of POST /api/nzb. It reads every
+// part first because a browser may send the category and paused fields
+// after the files.
+func (h *handlers) addUploads(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "The upload is not a valid multipart form.")
+		return
+	}
+
+	var (
+		files    []uploadedFile
+		category string
+		paused   bool
+	)
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			h.badUpload(w, err)
+			return
+		}
+		switch part.FormName() {
+		case "files":
+			data, err := io.ReadAll(part)
+			if err != nil {
+				h.badUpload(w, err)
+				return
+			}
+			files = append(files, uploadedFile{name: part.FileName(), data: data})
+		case "category", "paused":
+			val, err := io.ReadAll(io.LimitReader(part, maxFieldBytes))
+			if err != nil {
+				h.badUpload(w, err)
+				return
+			}
+			if part.FormName() == "category" {
+				category = strings.TrimSpace(string(val))
+				break
+			}
+			if s := strings.TrimSpace(string(val)); s != "" {
+				paused, err = strconv.ParseBool(s)
+				if err != nil {
+					writeError(w, http.StatusBadRequest, "paused must be true or false.")
+					return
+				}
+			}
+		}
+	}
+	if len(files) == 0 {
+		writeError(w, http.StatusBadRequest, "No NZB file in the upload.")
+		return
+	}
+	cat, ok := h.category(w, r, category)
+	if !ok {
+		return
+	}
+
+	items := make([]addNZBItemDTO, 0, len(files))
+	for _, f := range files {
+		name := nzbName(f.name)
+		items = append(items, h.addOne(r.Context(), name, f.name, f.data, cat.Name, paused, store.SourceUpload))
+	}
+	writeJSON(w, http.StatusOK, addNZBResultDTO{Items: items})
+}
+
+// badUpload answers for a multipart read error.
+func (h *handlers) badUpload(w http.ResponseWriter, err error) {
+	if isTooLarge(err) {
+		writeError(w, http.StatusRequestEntityTooLarge, "The upload is too large.")
+		return
+	}
+	writeError(w, http.StatusBadRequest, "The upload is not a valid multipart form.")
+}
+
+// addOne queues one NZB and reports the outcome as an item. label names
+// the item when the job could not be created.
+func (h *handlers) addOne(ctx context.Context, name, label string, data []byte, category string, paused bool, src store.Source) addNZBItemDTO {
+	v, err := h.deps.Engine.AddNZB(ctx, engine.AddRequest{
+		Name:     name,
+		Data:     data,
+		Category: category,
+		Paused:   paused,
+		Source:   src,
+	})
+	switch {
+	case err == nil:
+		id := v.ID
+		return addNZBItemDTO{Name: v.Name, JobID: &id}
+	case errors.Is(err, nzb.ErrTooLarge):
+		return itemError(itemName(name, label), msgNZBLarge)
+	case errors.Is(err, nzb.ErrInvalid), errors.Is(err, nzb.ErrNoFiles):
+		return itemError(itemName(name, label), msgNotNZB)
+	default:
+		h.log.ErrorContext(ctx, "add nzb", "source", string(src), "name", name, "error", err)
+		return itemError(itemName(name, label), msgAddFail)
+	}
+}
+
+func itemName(name, label string) string {
+	if name != "" {
+		return name
+	}
+	return label
+}
+
+func itemError(name, msg string) addNZBItemDTO {
+	return addNZBItemDTO{Name: name, Error: &msg}
+}
+
+// trimNZBExt removes one trailing .nzb or .nzb.gz, in any case.
+func trimNZBExt(name string) string {
+	lower := strings.ToLower(name)
+	for _, ext := range []string{".nzb.gz", ".nzb"} {
+		if strings.HasSuffix(lower, ext) {
+			return name[:len(name)-len(ext)]
+		}
+	}
+	return name
+}
+
+// addFromURL handles the JSON form of POST /api/nzb.
+func (h *handlers) addFromURL(w http.ResponseWriter, r *http.Request) {
+	var req addNZBURLRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	u, err := url.Parse(strings.TrimSpace(req.URL))
+	// The parse error would quote the URL, so it is not passed on.
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		writeError(w, http.StatusBadRequest, "url must be an http or https link.")
+		return
+	}
+	cat, ok := h.category(w, r, req.Category)
+	if !ok {
+		return
+	}
+
+	ctx := r.Context()
+	fallback := urlName(u)
+	// Scheme, host and path only: the query often carries the indexer key.
+	safeURL := u.Scheme + "://" + u.Host + u.Path
+
+	data, header, item := h.fetch(ctx, u, safeURL)
+	if item != "" {
+		writeJSON(w, http.StatusOK, addNZBResultDTO{Items: []addNZBItemDTO{itemError(fallback, item)}})
+		return
+	}
+	name := fallback
+	if n := dispositionName(header.Get("Content-Disposition")); n != "" {
+		name = n
+	}
+	it := h.addOne(ctx, name, fallback, data, cat.Name, req.Paused, store.SourceURL)
+	writeJSON(w, http.StatusOK, addNZBResultDTO{Items: []addNZBItemDTO{it}})
+}
+
+// fetch downloads the NZB. A non-empty msg is the plain error for the
+// item; data and header are valid when msg is empty.
+func (h *handlers) fetch(ctx context.Context, u *url.URL, safeURL string) (data []byte, header http.Header, msg string) {
+	client := h.deps.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: fetchTimeout}
+	}
+	// No X-Api-Key and no other credentials: Downstream's own key must not
+	// reach a third party.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		h.log.WarnContext(ctx, "build nzb request", "url", safeURL)
+		return nil, nil, "The URL could not be used."
+	}
+	req.Header.Set("User-Agent", "Downstream")
+
+	h.log.DebugContext(ctx, "fetch nzb", "url", safeURL)
+	resp, err := client.Do(req)
+	if err != nil {
+		// url.Error quotes the whole URL, query included; log its cause.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		h.log.WarnContext(ctx, "fetch nzb failed", "url", safeURL, "error", err)
+		return nil, nil, "Could not reach the URL."
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		h.log.WarnContext(ctx, "fetch nzb: bad status", "url", safeURL, "status", resp.StatusCode)
+		return nil, nil, fmt.Sprintf("The URL answered with HTTP %s.", resp.Status)
+	}
+	if mt, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil && mt == "text/html" {
+		return nil, nil, msgWebPage
+	}
+	data, err = io.ReadAll(io.LimitReader(resp.Body, nzb.MaxSize+1))
+	if err != nil {
+		h.log.WarnContext(ctx, "read nzb body failed", "url", safeURL, "error", err)
+		return nil, nil, "The download was interrupted."
+	}
+	if len(data) > nzb.MaxSize {
+		return nil, nil, msgNZBLarge
+	}
+	if looksLikeHTML(data) {
+		return nil, nil, msgWebPage
+	}
+	return data, resp.Header, ""
+}
+
+// looksLikeHTML reports whether the start of body is an HTML document, as
+// served by hosts that answer a wrong key with a login page.
+func looksLikeHTML(body []byte) bool {
+	head := body[:min(len(body), sniffBytes)]
+	head = bytes.ToLower(head)
+	return bytes.Contains(head, []byte("<!doctype html")) || bytes.Contains(head, []byte("<html"))
+}
+
+// urlName is the job name taken from the last path element of u.
+func urlName(u *url.URL) string {
+	base := path.Base(u.Path)
+	if base == "/" || base == "." {
+		return u.Hostname()
+	}
+	return nzbName(base)
+}
+
+// dispositionName returns the job name from a Content-Disposition header,
+// or "" when it has no usable file name.
+func dispositionName(header string) string {
+	_, params, err := mime.ParseMediaType(header)
+	if err != nil {
+		return ""
+	}
+	return nzbName(params["filename"])
+}
+
+// nzbName reduces an untrusted file name to its last path element without
+// the .nzb or .nzb.gz extension.
+func nzbName(name string) string {
+	name = strings.ReplaceAll(name, `\`, "/")
+	name = trimNZBExt(path.Base(name))
+	if name == "/" || name == "." || name == ".." {
+		return ""
+	}
+	return strings.TrimSpace(nzb.SanitizeFileName(name))
+}
