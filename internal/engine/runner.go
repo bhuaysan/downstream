@@ -47,15 +47,18 @@ func (r *runner) stop() {
 	<-r.done
 }
 
+// maxRefusedProbes is the number of recovery probes in a row that get
+// 502 after which a server counts as refusing the account for good
+// (doc.go "Failover"): about 20 minutes with the probe pauses.
+const maxRefusedProbes = 6
+
 // run works until ctx ends. When the server becomes unreachable it probes
 // it with growing pauses and starts working again once it answers; when
 // the server fails it waits for ctx (ReloadServers replaces the runner of
 // a changed server).
 func (r *runner) run(ctx context.Context) {
-	pool := nntp.NewPool(r.e.poolConfig(r.srv), r.e.log.With("server", r.srv.Name))
-	defer func() { _ = pool.Close() }()
 	for {
-		rep, down := r.work(ctx, pool)
+		rep, down := r.work(ctx)
 		if ctx.Err() != nil || !down {
 			return
 		}
@@ -70,8 +73,13 @@ func (r *runner) run(ctx context.Context) {
 }
 
 // work runs connections × pipeline depth workers until ctx ends or one of
-// them reports the server down, and waits for all of them.
-func (r *runner) work(ctx context.Context, pool fetcher) (downReport, bool) {
+// them reports the server down, and waits for all of them. Each work
+// session has its own pool: a pool that saw a failed login or a 502
+// without open connections keeps failing, so a server that recovered
+// needs a new one.
+func (r *runner) work(ctx context.Context) (downReport, bool) {
+	pool := nntp.NewPool(r.e.poolConfig(r.srv), r.e.log.With("server", r.srv.Name))
+	defer func() { _ = pool.Close() }()
 	wctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	down := &downSignal{cancel: cancel}
@@ -87,9 +95,10 @@ func (r *runner) work(ctx context.Context, pool fetcher) (downReport, bool) {
 // recover waits and probes an unreachable server with nntp.TestConnection
 // (one connection, DATE, QUIT), with pauses from serverRetryMin doubling
 // to serverRetryMax. It returns true once the server answers, and false
-// when ctx ends or the probe finds that the login fails; the server is
-// then failed.
+// when ctx ends, when the probe finds that the login fails, or after
+// maxRefusedProbes 502 replies in a row; the server is then failed.
 func (r *runner) recover(ctx context.Context) bool {
+	refused := 0
 	for wait := serverRetryMin; ; wait = min(2*wait, serverRetryMax) {
 		timer := time.NewTimer(wait)
 		select {
@@ -107,6 +116,13 @@ func (r *runner) recover(ctx context.Context) bool {
 		case classifyFetch(ctx, err) == outcomeServerDown:
 			r.e.serverDown(ctx, r.srv, serverFailed, err)
 			return false
+		case errors.Is(err, nntp.ErrServiceUnavailable):
+			if refused++; refused >= maxRefusedProbes {
+				r.e.serverDown(ctx, r.srv, serverFailed, err)
+				return false
+			}
+		default:
+			refused = 0
 		}
 		r.e.log.DebugContext(ctx, "server still unreachable", "server", r.srv.Name, "err", err)
 	}
@@ -172,6 +188,15 @@ func downWarning(srv store.Server, state serverState, cause error) (store.Server
 		return store.ServerUnreachable, Warning{
 			Kind:     WarnServerUnreachable,
 			Message:  fmt.Sprintf("Downstream cannot reach %s and keeps trying.", srv.Name),
+			ServerID: srv.ID,
+		}
+	}
+	// The API has no separate warning kind for a refused account, and the
+	// stored status stays "unreachable": the login itself never failed.
+	if errors.Is(cause, nntp.ErrServiceUnavailable) {
+		return store.ServerUnreachable, Warning{
+			Kind:     WarnServerLoginFailed,
+			Message:  fmt.Sprintf("%s refused the service. Check that the account is active.", srv.Name),
 			ServerID: srv.ID,
 		}
 	}
