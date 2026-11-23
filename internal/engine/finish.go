@@ -57,6 +57,7 @@ func (e *Engine) accountLocked(t task, r result, d *delivery) booking {
 	f := j.files[t.File]
 	if d != nil {
 		f.doneBytes += f.segments[t.Seg].Bytes
+		f.doneSegs++
 		j.rec.DoneBytes += f.segments[t.Seg].Bytes
 		if d.damaged {
 			f.damaged++
@@ -209,8 +210,9 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 func (e *Engine) finishLocked(ctx context.Context, j *job) {
 	if j.failure == "" && e.lostOnDisk(j) {
 		// Downloaded data vanished: recheck the job and download it
-		// again before it can finish.
-		j.finishPending = false
+		// again before it can finish. JobDone was already reported, so
+		// the recheck's unhold finishes the job when nothing was reset.
+		j.finishPending, j.doneReported = false, true
 		e.markRecheck(j)
 		return
 	}

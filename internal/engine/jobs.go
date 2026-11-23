@@ -83,6 +83,7 @@ type jobFile struct {
 	complete  bool
 	damaged   int
 	doneBytes int64 // NZB bytes of the done segments
+	doneSegs  int   // done segments
 	// writer is created on the first write.
 	writer *fileWriter
 }
@@ -207,6 +208,7 @@ func buildJob(ctx context.Context, rec store.Job, doc *nzb.NZB, files []store.Jo
 		for seg, s := range df.Segments {
 			if sf.Done.Has(seg) {
 				f.doneBytes += s.Bytes
+				f.doneSegs++
 			}
 			if sf.Missing.Has(seg) {
 				j.rec.MissingArticles++

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"downstream/internal/store"
 )
@@ -121,43 +122,47 @@ func (e *Engine) recheck(ctx context.Context, j *job) {
 
 // resetLost closes the files of a quiesced job, so the next write opens
 // them again (and creates the directory), and clears the done bits and
-// counters of every file that is gone or has the wrong size. It returns
-// the errors of closing. The caller holds e.ckMu and e.mu.
+// counters of every file that lost its data (lost). It returns the
+// errors of closing. The caller holds e.ckMu and e.mu.
 func (e *Engine) resetLost(j *job) error {
 	closeErr := e.closeFiles(j)
-	dir, err := jobPath(e.paths.Incomplete, j.rec.Dir)
-	if err != nil {
-		return closeErr
-	}
 	for i, f := range j.files {
-		if !fileGone(filepath.Join(dir, f.name), f.knownSize) || e.sched.resetFile(j.rec.ID, i) == 0 {
+		if !e.lost(j, f) {
 			continue
 		}
+		e.sched.resetFile(j.rec.ID, i)
 		j.rec.DoneBytes -= f.doneBytes
-		f.doneBytes, f.damaged, f.complete = 0, 0, false
+		f.doneBytes, f.doneSegs, f.damaged, f.knownSize, f.complete = 0, 0, 0, 0, false
 		e.log.Warn("file removed during the download, downloading it again", "job", j.rec.ID, "file", f.name)
 	}
 	return closeErr
 }
 
-// lostOnDisk reports whether a file of the job that is not held back and
-// has data is gone from disk or has the wrong size: checked before a job
-// finishes. The caller holds e.mu.
+// lostOnDisk reports whether a file of the job lost its data (lost):
+// checked before a job finishes. The caller holds e.mu.
 func (e *Engine) lostOnDisk(j *job) bool {
+	return slices.ContainsFunc(j.files, func(f *jobFile) bool { return e.lost(j, f) })
+}
+
+// lost reports whether a file that has done segments and a known size is
+// gone from disk or has the wrong size. Every write makes the size known
+// (and a start clears the bits of a file without a saved size), so a file
+// with done segments but no size has nothing on disk to lose. lostOnDisk
+// and resetLost judge by it, so a recheck resets exactly the files that
+// made a job not finish. The caller holds e.mu.
+func (e *Engine) lost(j *job, f *jobFile) bool {
+	size := f.knownSize
+	if f.writer != nil {
+		size = max(size, f.writer.size())
+	}
+	if f.doneSegs == 0 || size == 0 {
+		return false
+	}
 	dir, err := jobPath(e.paths.Incomplete, j.rec.Dir)
 	if err != nil {
 		return false
 	}
-	for _, f := range j.files {
-		size := f.knownSize
-		if f.writer != nil {
-			size = max(size, f.writer.size())
-		}
-		if !f.heldBack && size > 0 && fileGone(filepath.Join(dir, f.name), size) {
-			return true
-		}
-	}
-	return false
+	return fileGone(filepath.Join(dir, f.name), size)
 }
 
 // flagUnlinked flags the jobs of a snapshot whose open files are no longer
