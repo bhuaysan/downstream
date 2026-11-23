@@ -302,50 +302,92 @@ func TestE2EMissingEverywhere(t *testing.T) {
 	}
 }
 
-// doc.go "Failover": a server that is down (login rejected, unreachable)
-// is not usable and does not count; with no usable server the engine waits
-// instead of marking segments missing. views.go: status warnings.
+// engine.go Deps.TLSConfig: the base TLS config for servers with TLS on,
+// cloned per server with ServerName = host. A correct login over TLS
+// downloads normally.
+func TestE2ETLSLogin(t *testing.T) {
+	env := e2eNewEnv(t)
+	a := e2eNewFile("data.bin", 150_000, 10_000, 40)
+	srv := e2eFakeServer(t, nntptest.Config{TLS: true, Username: "user", Password: "right"}, a)
+	sv, _ := env.addTLSServer(t, srv, "Secure", 0, 2, "user", "right")
+
+	r := env.start(t)
+	added := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "tls", a)})
+	job := env.waitCompleted(t, r, added.ID)
+
+	env.assertFile(t, added.ID, a)
+	if job.MissingArticles != 0 {
+		t.Errorf("MissingArticles = %d, want 0", job.MissingArticles)
+	}
+	if got := srv.Stats().Commands["AUTHINFO"]; got == 0 {
+		t.Error("server received no AUTHINFO: the stored login was not used")
+	}
+	if got := e2eBodies(srv); got != a.segments() {
+		t.Errorf("server received %d BODY commands, want %d", got, a.segments())
+	}
+	for _, w := range r.eng.Status().Warnings {
+		if w.ServerID == sv.ID {
+			t.Errorf("unexpected warning for a working server: %+v", w)
+		}
+	}
+}
+
+// doc.go "Failover" (server states as decided for M2): a server whose
+// login is rejected is failed and not a candidate; an unreachable server
+// stays a candidate; with no server usable or unreachable nothing is
+// marked missing and the engine waits. views.go: status warnings.
+// ErrInsecureAuth (credentials on plain text) shows as login failed.
 func TestE2EServerDown(t *testing.T) {
-	t.Run("login rejected, backup takes over", func(t *testing.T) {
-		env := e2eNewEnv(t)
-		a := e2eNewFile("data.bin", 120_000, 10_000, 41)
-		primary := e2eFakeServer(t, nntptest.Config{Username: "user", Password: "right"}, a)
-		backup := e2eFakeServer(t, nntptest.Config{}, a)
-		wrong := "wrong"
-		pv := env.addServerInput(t, store.ServerInput{
-			Name: "Primary", Host: primary.Host(), Port: primary.Port(),
-			Username: "user", Password: &wrong, Connections: 2, Priority: 0, Enabled: true,
+	loginRejected := []struct {
+		name string
+		tls  bool
+	}{
+		{name: "wrong password over TLS", tls: true},
+		{name: "credentials on plain text", tls: false},
+	}
+	for _, tc := range loginRejected {
+		t.Run("login rejected, backup takes over: "+tc.name, func(t *testing.T) {
+			env := e2eNewEnv(t)
+			a := e2eNewFile("data.bin", 120_000, 10_000, 41)
+			primary := e2eFakeServer(t, nntptest.Config{TLS: tc.tls, Username: "user", Password: "right"}, a)
+			backup := e2eFakeServer(t, nntptest.Config{}, a)
+			var pv store.Server
+			if tc.tls {
+				pv, _ = env.addTLSServer(t, primary, "Primary", 0, 2, "user", "wrong")
+			} else {
+				wrong := "wrong"
+				pv = env.addServerInput(t, store.ServerInput{
+					Name: "Primary", Host: primary.Host(), Port: primary.Port(),
+					Username: "user", Password: &wrong, Connections: 2, Priority: 0, Enabled: true,
+				})
+			}
+			env.addServer(t, backup, "Backup", 1, 2)
+
+			r := env.start(t)
+			added := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "login", a)})
+			job := env.waitCompleted(t, r, added.ID)
+
+			env.assertFile(t, added.ID, a)
+			if job.MissingArticles != 0 {
+				t.Errorf("MissingArticles = %d, want 0 (a server that is down does not count)", job.MissingArticles)
+			}
+			if got := e2eBodies(primary); got != 0 {
+				t.Errorf("primary answered %d BODY commands without a login", got)
+			}
+			if st := r.eng.Status(); !e2eHasWarning(st, engine.WarnServerLoginFailed, pv.ID) {
+				t.Errorf("Status().Warnings = %+v, want %q for server %s", st.Warnings, engine.WarnServerLoginFailed, pv.ID)
+			}
 		})
-		env.addServer(t, backup, "Backup", 1, 2)
+	}
 
-		r := env.start(t)
-		added := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "login", a)})
-		job := env.waitCompleted(t, r, added.ID)
-
-		env.assertFile(t, added.ID, a)
-		if job.MissingArticles != 0 {
-			t.Errorf("MissingArticles = %d, want 0 (a server that is down does not count)", job.MissingArticles)
-		}
-		if got := e2eBodies(primary); got != 0 {
-			t.Errorf("primary answered %d BODY commands without a login", got)
-		}
-		if st := r.eng.Status(); !e2eHasWarning(st, engine.WarnServerLoginFailed, pv.ID) {
-			t.Errorf("Status().Warnings = %+v, want %q for server %s", st.Warnings, engine.WarnServerLoginFailed, pv.ID)
-		}
-	})
-
-	t.Run("only server rejects login, job waits", func(t *testing.T) {
+	t.Run("only server rejects login, job waits until the password is fixed", func(t *testing.T) {
 		if testing.Short() {
 			t.Skip("waits 2.5 s")
 		}
 		env := e2eNewEnv(t)
 		a := e2eNewFile("data.bin", 60_000, 10_000, 42)
-		srv := e2eFakeServer(t, nntptest.Config{Username: "user", Password: "right"}, a)
-		wrong := "wrong"
-		sv := env.addServerInput(t, store.ServerInput{
-			Name: "Only", Host: srv.Host(), Port: srv.Port(),
-			Username: "user", Password: &wrong, Connections: 2, Priority: 0, Enabled: true,
-		})
+		srv := e2eFakeServer(t, nntptest.Config{TLS: true, Username: "user", Password: "right"}, a)
+		sv, in := env.addTLSServer(t, srv, "Only", 0, 2, "user", "wrong")
 
 		r := env.start(t)
 		added := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "login", a)})
@@ -358,7 +400,8 @@ func TestE2EServerDown(t *testing.T) {
 
 		job := env.job(t, added.ID)
 		if e2eTerminal(job.State) || job.MissingArticles != 0 {
-			t.Errorf("job state %q with %d missing articles, want it still waiting with 0 missing", job.State, job.MissingArticles)
+			t.Fatalf("job state %q with %d missing articles, want it still waiting with 0 missing (no server is usable or unreachable)",
+				job.State, job.MissingArticles)
 		}
 		// nntp.ErrAuthFailed: never retry it in a loop.
 		if got := srv.Stats().Commands["AUTHINFO"]; got != auth {
@@ -366,6 +409,23 @@ func TestE2EServerDown(t *testing.T) {
 		}
 		if st := r.eng.Status(); !e2eHasWarning(st, engine.WarnServerLoginFailed, sv.ID) {
 			t.Errorf("Status().Warnings = %+v, want %q for server %s", st.Warnings, engine.WarnServerLoginFailed, sv.ID)
+		}
+
+		// commands.go ReloadServers: a changed server is restarted and its
+		// down state cleared.
+		right := "right"
+		in.Password = &right
+		if _, err := env.st.UpdateServer(t.Context(), sv.ID, in); err != nil {
+			t.Fatalf("store.UpdateServer: %v", err)
+		}
+		e2eMust(t, r, "ReloadServers", func() error { return r.eng.ReloadServers(t.Context()) })
+		job = env.waitCompleted(t, r, added.ID)
+		env.assertFile(t, added.ID, a)
+		if job.MissingArticles != 0 {
+			t.Errorf("MissingArticles = %d, want 0", job.MissingArticles)
+		}
+		if st := r.eng.Status(); e2eHasWarning(st, engine.WarnServerLoginFailed, sv.ID) {
+			t.Errorf("Status().Warnings = %+v still reports the fixed login as failed", st.Warnings)
 		}
 	})
 
@@ -412,6 +472,161 @@ func TestE2EServerDown(t *testing.T) {
 			t.Errorf("Status().Warnings = %+v still reports the fixed server as unreachable", st.Warnings)
 		}
 	})
+}
+
+// e2eLackOne starts a plain primary that holds every article of f except
+// segment gone, and stores it with priority 0.
+func e2eLackOne(t *testing.T, env *e2eEnv, f e2eFile, gone int) *nntptest.Server {
+	t.Helper()
+	primary := nntptest.Start(t, nntptest.Config{})
+	for i, art := range f.Post.Articles {
+		if i != gone {
+			primary.AddArticle(art.MessageID, art.Body)
+		}
+	}
+	env.addServer(t, primary, "Primary", 0, 2)
+	return primary
+}
+
+// doc.go "Failover" (server states as decided for M2): an unreachable
+// server stays a candidate, so segments wait for it; a failed (login
+// rejected), disabled or removed server is not a candidate, and segments
+// waiting for it become missing at that moment.
+func TestE2EServerStates(t *testing.T) {
+	const gone = 2
+
+	t.Run("unreachable backup keeps the segment waiting until it is repointed", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("waits for the unreachable state")
+		}
+		env := e2eNewEnv(t)
+		a := e2eNewFile("data.bin", 100_000, 10_000, 45)
+		primary := e2eLackOne(t, env, a, gone)
+		good := e2eFakeServer(t, nntptest.Config{}, a)
+		in := store.ServerInput{
+			Name: "Backup", Host: "127.0.0.1", Port: e2eClosedPort(t),
+			Connections: 2, Priority: 1, Enabled: true,
+		}
+		bv := env.addServerInput(t, in)
+
+		r := env.start(t)
+		added := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "waiting", a)})
+		e2eWaitBodies(t, r, primary, a.segments())
+		e2eWait(t, r, 15*time.Second, "a server-unreachable warning for the backup", func() (bool, string) {
+			st := r.eng.Status()
+			return e2eHasWarning(st, engine.WarnServerUnreachable, bv.ID), fmt.Sprintf("warnings %+v", st.Warnings)
+		})
+		time.Sleep(500 * time.Millisecond)
+		job := env.job(t, added.ID)
+		if e2eTerminal(job.State) || job.MissingArticles != 0 {
+			t.Fatalf("job state %q with %d missing articles while the backup is unreachable, want it waiting with 0 missing",
+				job.State, job.MissingArticles)
+		}
+
+		in.Port = good.Port()
+		if _, err := env.st.UpdateServer(t.Context(), bv.ID, in); err != nil {
+			t.Fatalf("store.UpdateServer: %v", err)
+		}
+		e2eMust(t, r, "ReloadServers", func() error { return r.eng.ReloadServers(t.Context()) })
+		job = env.waitCompleted(t, r, added.ID)
+		env.assertFile(t, added.ID, a)
+		if job.MissingArticles != 0 {
+			t.Errorf("MissingArticles = %d, want 0", job.MissingArticles)
+		}
+		if got := e2eBodies(good); got != 1 {
+			t.Errorf("repointed backup received %d BODY commands, want 1 (the segment the primary lacked)", got)
+		}
+	})
+
+	t.Run("unreachable backup removed: the waiting segment becomes missing", func(t *testing.T) {
+		if testing.Short() {
+			t.Skip("waits for the unreachable state")
+		}
+		env := e2eNewEnv(t)
+		a := e2eNewFile("data.bin", 100_000, 10_000, 46)
+		primary := e2eLackOne(t, env, a, gone)
+		bv := env.addServerInput(t, store.ServerInput{
+			Name: "Backup", Host: "127.0.0.1", Port: e2eClosedPort(t),
+			Connections: 2, Priority: 1, Enabled: true,
+		})
+
+		r := env.start(t)
+		added := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "removed", a)})
+		e2eWaitBodies(t, r, primary, a.segments())
+		e2eWait(t, r, 15*time.Second, "a server-unreachable warning for the backup", func() (bool, string) {
+			st := r.eng.Status()
+			return e2eHasWarning(st, engine.WarnServerUnreachable, bv.ID), fmt.Sprintf("warnings %+v", st.Warnings)
+		})
+		if j := env.job(t, added.ID); e2eTerminal(j.State) {
+			t.Fatalf("job ended %q while the backup was only unreachable", j.State)
+		}
+
+		if err := env.st.DeleteServer(t.Context(), bv.ID); err != nil {
+			t.Fatalf("store.DeleteServer: %v", err)
+		}
+		e2eMust(t, r, "ReloadServers", func() error { return r.eng.ReloadServers(t.Context()) })
+		job := env.waitState(t, r, added.ID, store.StateFailed, 10*time.Second)
+		if job.MissingArticles != 1 {
+			t.Errorf("MissingArticles = %d, want 1", job.MissingArticles)
+		}
+	})
+
+	notCandidates := []struct {
+		name string
+		// add stores the backup, which holds every article.
+		add func(t *testing.T, env *e2eEnv, backup *nntptest.Server) store.Server
+		// tls makes the backup a TLS fake with a login.
+		tls      bool
+		wantWarn engine.WarningKind
+	}{
+		{
+			name: "backup rejects the login",
+			tls:  true,
+			add: func(t *testing.T, env *e2eEnv, backup *nntptest.Server) store.Server {
+				sv, _ := env.addTLSServer(t, backup, "Backup", 1, 2, "user", "wrong")
+				return sv
+			},
+			wantWarn: engine.WarnServerLoginFailed,
+		},
+		{
+			name: "backup disabled",
+			add: func(t *testing.T, env *e2eEnv, backup *nntptest.Server) store.Server {
+				return env.addServerInput(t, store.ServerInput{
+					Name: "Backup", Host: backup.Host(), Port: backup.Port(),
+					Connections: 2, Priority: 1, Enabled: false,
+				})
+			},
+		},
+	}
+	for _, tc := range notCandidates {
+		t.Run(tc.name+": the segment becomes missing", func(t *testing.T) {
+			env := e2eNewEnv(t)
+			a := e2eNewFile("data.bin", 100_000, 10_000, 47)
+			e2eLackOne(t, env, a, gone)
+			cfg := nntptest.Config{}
+			if tc.tls {
+				cfg = nntptest.Config{TLS: true, Username: "user", Password: "right"}
+			}
+			backup := e2eFakeServer(t, cfg, a)
+			bv := tc.add(t, env, backup)
+
+			r := env.start(t)
+			added := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "missing", a)})
+			// doc.go "End of a download": no par2 index, so failed.
+			job := env.waitState(t, r, added.ID, store.StateFailed, e2eWaitTimeout)
+			if job.MissingArticles != 1 {
+				t.Errorf("MissingArticles = %d, want 1", job.MissingArticles)
+			}
+			if got := e2eBodies(backup); got != 0 {
+				t.Errorf("backup answered %d BODY commands, want 0", got)
+			}
+			if tc.wantWarn != "" {
+				if st := r.eng.Status(); !e2eHasWarning(st, tc.wantWarn, bv.ID) {
+					t.Errorf("Status().Warnings = %+v, want %q for the backup", st.Warnings, tc.wantWarn)
+				}
+			}
+		})
+	}
 }
 
 // e2eBreakCRC replaces the pcrc32 value of a yEnc body with a wrong one.

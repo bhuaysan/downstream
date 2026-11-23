@@ -17,6 +17,92 @@ import (
 	"downstream/internal/store"
 )
 
+// e2eNeedsRun lists the commands that need a running engine.
+func e2eNeedsRun(eng *engine.Engine, id string) []struct {
+	name string
+	call func(ctx context.Context) error
+} {
+	return []struct {
+		name string
+		call func(ctx context.Context) error
+	}{
+		{"PauseJob", func(ctx context.Context) error { return eng.PauseJob(ctx, id) }},
+		{"ResumeJob", func(ctx context.Context) error { return eng.ResumeJob(ctx, id) }},
+		{"MoveJob", func(ctx context.Context) error { return eng.MoveJob(ctx, id, 0) }},
+		{"SetJobCategory", func(ctx context.Context) error { return eng.SetJobCategory(ctx, id, "Default") }},
+		{"DeleteJob", func(ctx context.Context) error { return eng.DeleteJob(ctx, id, false) }},
+		{"SetPaused", func(ctx context.Context) error { return eng.SetPaused(ctx, true) }},
+		{"SetSpeedLimit", func(ctx context.Context) error { return eng.SetSpeedLimit(ctx, 1000) }},
+		{"ReloadServers", func(ctx context.Context) error { return eng.ReloadServers(ctx) }},
+		{"ReleaseRecovery", func(ctx context.Context) error { _, err := eng.ReleaseRecovery(ctx, id, 1); return err }},
+	}
+}
+
+// engine.go ErrNotRunning: AddNZB, Queue, Job, Status and Subscribe work
+// without a running engine; every other command returns ErrNotRunning
+// before Run and after Run returned. events.go Subscribe: works before Run
+// starts, ends when Run returns, and the returned function is safe to call
+// more than once and after the channel was closed.
+func TestE2ECommandsWithoutRun(t *testing.T) {
+	env := e2eNewEnv(t)
+	tiny := e2eNewFile("tiny.bin", 1_000, 10_000, 219)
+	eng := env.newEngine(nil)
+
+	early, unsubEarly := eng.Subscribe()
+	if early == nil {
+		t.Fatal("Subscribe before Run returned a nil channel")
+	}
+	v := e2eAdd(t, eng, engine.AddRequest{Data: e2eNZB(t, "before", tiny), Paused: true})
+	q, err := eng.Queue(t.Context())
+	if err != nil || len(q.Jobs) != 1 || q.Jobs[0].ID != v.ID {
+		t.Errorf("Queue before Run = %+v, %v; want the added job", q.Jobs, err)
+	}
+	if d, err := eng.Job(t.Context(), v.ID); err != nil || d.Job.ID != v.ID {
+		t.Errorf("Job before Run = %+v, %v; want the added job", d.Job, err)
+	}
+	_ = eng.Status() // must not panic or block
+
+	for _, c := range e2eNeedsRun(eng, v.ID) {
+		if err := c.call(t.Context()); !errors.Is(err, engine.ErrNotRunning) {
+			t.Errorf("%s before Run = %v, want ErrNotRunning", c.name, err)
+		}
+	}
+
+	r := e2eRunEngine(t, eng)
+	// The early subscription is live once Run runs.
+	e2eMust(t, r, "ResumeJob", func() error { return eng.ResumeJob(t.Context(), v.ID) })
+	select {
+	case _, ok := <-early:
+		if !ok {
+			t.Fatal("subscription made before Run was closed when Run started")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event on the subscription made before Run")
+	}
+	r.stop(t)
+
+	closed := time.After(5 * time.Second)
+	for open := true; open; {
+		select {
+		case _, ok := <-early:
+			open = ok
+		case <-closed:
+			t.Fatal("subscription made before Run still open after Run returned")
+		}
+	}
+	unsubEarly()
+	unsubEarly()
+
+	for _, c := range e2eNeedsRun(eng, v.ID) {
+		if err := c.call(t.Context()); !errors.Is(err, engine.ErrNotRunning) {
+			t.Errorf("%s after Run returned = %v, want ErrNotRunning", c.name, err)
+		}
+	}
+	if _, err := eng.Queue(t.Context()); err != nil {
+		t.Errorf("Queue after Run returned: %v, want it to work", err)
+	}
+}
+
 // commands.go AddNZB: "AddNZB works before Run: the job is then picked up
 // when Run starts."
 func TestE2EQueueAddBeforeRun(t *testing.T) {

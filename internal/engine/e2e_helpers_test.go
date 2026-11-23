@@ -12,6 +12,8 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/xml"
 	"errors"
@@ -56,6 +58,8 @@ type e2eEnv struct {
 	dataDir string
 	paths   store.Paths
 	log     *slog.Logger
+	// tlsServers are the TLS fakes that engines of this env must trust.
+	tlsServers []*nntptest.Server
 }
 
 // e2eNewEnv opens a store in a temp dir and stores incomplete and complete
@@ -145,6 +149,9 @@ func (env *e2eEnv) newEngine(mod func(*engine.Deps)) *engine.Engine {
 		Logger:        env.log,
 		DataDir:       env.dataDir,
 		FlushInterval: e2eFlushInterval,
+	}
+	if len(env.tlsServers) > 0 {
+		d.TLSConfig = e2eTrust(env.tlsServers...)
 	}
 	if mod != nil {
 		mod(&d)
@@ -542,6 +549,67 @@ func (env *e2eEnv) addServerInput(t *testing.T, in store.ServerInput) store.Serv
 		t.Fatalf("store.CreateServer(%s): %v", in.Name, err)
 	}
 	return s
+}
+
+// addTLSServer stores an enabled TLS server pointing at srv with the given
+// login and makes engines created afterwards trust srv's certificate. It
+// also returns the input, for store.UpdateServer.
+func (env *e2eEnv) addTLSServer(t *testing.T, srv *nntptest.Server, name string, priority, conns int, user, pass string) (store.Server, store.ServerInput) {
+	t.Helper()
+	if srv.ClientTLSConfig() == nil {
+		t.Fatalf("server %s is not a TLS fake", name)
+	}
+	env.tlsServers = append(env.tlsServers, srv)
+	in := store.ServerInput{
+		Name:        name,
+		Host:        srv.Host(),
+		Port:        srv.Port(),
+		TLS:         true,
+		Username:    user,
+		Password:    &pass,
+		Connections: conns,
+		Priority:    priority,
+		Enabled:     true,
+	}
+	return env.addServerInput(t, in), in
+}
+
+// e2eTrust returns a base client TLS config (engine.Deps.TLSConfig) that
+// trusts the self-signed certificates of the given nntptest servers. Each
+// fake has its own certificate and an x509.CertPool cannot be listed or
+// merged, so with several servers VerifyConnection checks the chain and the
+// host name against each server's pool in turn.
+func e2eTrust(servers ...*nntptest.Server) *tls.Config {
+	if len(servers) == 1 {
+		return servers[0].ClientTLSConfig()
+	}
+	var pools []*x509.CertPool
+	for _, s := range servers {
+		pools = append(pools, s.ClientTLSConfig().RootCAs)
+	}
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		// The standard verification is replaced by VerifyConnection, which
+		// does the same checks against every pool.
+		InsecureSkipVerify: true,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return errors.New("e2e: server sent no certificate")
+			}
+			inter := x509.NewCertPool()
+			for _, c := range cs.PeerCertificates[1:] {
+				inter.AddCert(c)
+			}
+			err := errors.New("e2e: no certificate pool")
+			for _, p := range pools {
+				opts := x509.VerifyOptions{Roots: p, Intermediates: inter, DNSName: cs.ServerName}
+				if _, err = cs.PeerCertificates[0].Verify(opts); err == nil {
+					return nil
+				}
+			}
+			return fmt.Errorf("e2e: verify nntptest certificate: %w", err)
+		},
+	}
 }
 
 // e2eClosedPort returns a local port nothing listens on.
