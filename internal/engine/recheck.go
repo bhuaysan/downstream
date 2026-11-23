@@ -131,13 +131,21 @@ func (e *Engine) resetAndSave(ctx context.Context, j *job) (finish bool) {
 		e.diskProblem(ctx, closeErr)
 	}
 	if err := e.checkpointLocked(ctx, j); err != nil {
-		e.log.WarnContext(ctx, "save a rechecked job, retrying", "job", j.rec.ID, "err", err)
+		e.mu.Lock()
+		first := !j.recheckSaveFailed
+		j.recheckSaveFailed = true
+		e.mu.Unlock()
+		if first {
+			e.log.WarnContext(ctx, "save a rechecked job, retrying", "job", j.rec.ID, "err", err)
+		} else {
+			e.log.DebugContext(ctx, "save a rechecked job, retrying", "job", j.rec.ID, "err", err)
+		}
 		return false
 	}
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	j.rechecking = false
+	j.rechecking, j.recheckSaveFailed = false, false
 	return e.unhold(ctx, j)
 }
 

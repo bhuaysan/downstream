@@ -64,6 +64,9 @@ type job struct {
 	// rechecking: data of the job may have vanished; the job is held
 	// until the flusher has rechecked it (markRecheck).
 	rechecking bool
+	// recheckSaveFailed: saving the recheck failed at least once; later
+	// failures are logged at debug level.
+	recheckSaveFailed bool
 }
 
 // progressMark is the progress a job.updated event showed.
