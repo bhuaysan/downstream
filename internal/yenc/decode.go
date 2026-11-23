@@ -76,16 +76,15 @@ type Part struct {
 // On ErrTruncated, ErrSizeMismatch and ErrCRCMismatch the returned Part is
 // fully populated, including Data. On other errors it is the zero Part.
 //
-// '=' at the end of a line escapes the first byte of the next line, in CRLF
-// and in LF-only articles. An escape is accepted on any byte.
+// CR and LF are always line breaks. '=' at the end of a line escapes the
+// first byte of the next line, whatever the line ending. An escape is
+// accepted on any byte.
 func Decode(dst, src []byte) (Part, error) {
 	var p Part
-	pos, line, next := findBegin(src)
+	_, line, next := findBegin(src)
 	if line == nil {
 		return Part{}, ErrNoHeader
 	}
-	// A CRLF article is recognised by its =ybegin line.
-	crlf := next-pos-len(line) == 2
 	if err := parseBegin(&p, line[len("=ybegin "):]); err != nil {
 		return Part{}, err
 	}
@@ -107,7 +106,7 @@ func Decode(dst, src []byte) (Part, error) {
 		p.End = p.FileSize
 	}
 
-	w, trailer, err := decodeBody(dst, src, next, crlf)
+	w, trailer, err := decodeBody(dst, src, next)
 	if err != nil {
 		return Part{}, err
 	}
@@ -120,7 +119,7 @@ func Decode(dst, src []byte) (Part, error) {
 	if err := parseEnd(&p, l[len("=yend"):], multi); err != nil {
 		return Part{}, err
 	}
-	if int64(w) != p.Size || (multi && int64(w) != p.End-p.Begin) {
+	if int64(w) != p.Size || int64(w) != p.End-p.Begin {
 		return p, ErrSizeMismatch
 	}
 	if p.HasPartCRC && p.PartCRC != p.CRC {
@@ -359,35 +358,27 @@ func parseEnd(p *Part, s []byte, multi bool) error {
 // or -1 if there is none.
 //
 // An '=' at the end of a line escapes the first byte of the next line
-// (yenc.md "Decoding rule"). In a CRLF article a bare LF directly after '='
-// is the escaped byte itself, not a line break.
-func decodeBody(dst, src []byte, pos int, crlf bool) (w, trailer int, err error) {
+// (yenc.md "Decoding rule"). CR and LF are always line breaks.
+func decodeBody(dst, src []byte, pos int) (w, trailer int, err error) {
 	pending := false
-	// midLine is set when the physical line continues a logical line after
-	// an escaped LF, so it cannot be a keyword line.
-	midLine := false
 	for pos < len(src) {
 		line := src[pos:]
 		next := len(src)
-		hasCR, hasLF := false, false
 		if i := bytes.IndexByte(line, '\n'); i >= 0 {
 			next = pos + i + 1
 			line = line[:i]
-			hasLF = true
 			if i > 0 && line[i-1] == '\r' {
 				line = line[:i-1]
-				hasCR = true
 			}
 		}
 
-		if !pending && !midLine && len(line) >= 2 && line[0] == '=' && line[1] == 'y' {
+		if !pending && len(line) >= 2 && line[0] == '=' && line[1] == 'y' {
 			if hasPrefix(line, "=yend") {
 				return w, pos, nil
 			}
 			pos = next
 			continue
 		}
-		midLine = false
 
 		if pending && len(line) > 0 {
 			if w >= len(dst) {
@@ -401,16 +392,6 @@ func decodeBody(dst, src []byte, pos int, crlf bool) (w, trailer int, err error)
 		w, pending, ok = decodeLine(dst, w, line)
 		if !ok {
 			return 0, 0, ErrShortBuffer
-		}
-		if pending && hasLF && !hasCR && crlf {
-			// "=\n" in a CRLF article: the LF is the escaped byte.
-			if w >= len(dst) {
-				return 0, 0, ErrShortBuffer
-			}
-			dst[w] = 0xA0 // ('\n' - 64 - 42) mod 256
-			w++
-			pending = false
-			midLine = true
 		}
 		pos = next
 	}
