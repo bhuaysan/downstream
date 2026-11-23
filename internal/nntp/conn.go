@@ -123,7 +123,8 @@ type GroupInfo struct {
 // error matching ErrAuthFailed before anything is sent, so it cannot split
 // the AUTHINFO line.
 //
-// Message-ids longer than 250 octets (RFC 3977 §3.6) or containing
+// Message-ids longer than 248 octets without brackets (250 with them,
+// RFC 3977 §3.6 and the msg-id grammar in §9.8) or containing
 // control characters, spaces or angle brackets are rejected by Body and
 // Stat before anything is sent.
 func Dial(ctx context.Context, cfg Config) (*Conn, error) {

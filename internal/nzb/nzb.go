@@ -90,7 +90,8 @@ type Segment struct {
 	// estimates.
 	Bytes int64
 	// MessageID is trimmed and has no angle brackets. Segments whose id is
-	// longer than 250 octets (RFC 3977 §3.6) or contains control
-	// characters, spaces or angle brackets are dropped with a warning.
+	// longer than 248 octets without brackets (250 with them, RFC 3977
+	// §3.6) or contains control characters, spaces or angle brackets are
+	// dropped with a warning.
 	MessageID string
 }
