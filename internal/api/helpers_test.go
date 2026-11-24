@@ -31,6 +31,7 @@ import (
 
 	"downstream/internal/engine"
 	"downstream/internal/nntp/nntptest"
+	"downstream/internal/postproc"
 	"downstream/internal/store"
 )
 
@@ -73,6 +74,10 @@ type envOpts struct {
 	notRunning bool
 	// tlsConfig is engine.Deps.TLSConfig and Deps.TLSConfig of the router.
 	tlsConfig *tls.Config
+	// postProc is engine.Deps.PostProc. Nil keeps the M2 end of a job.
+	postProc engine.PostProcessor
+	// tools is Deps.Tools of the router.
+	tools []postproc.ToolStatus
 }
 
 // testEnv is one daemon: store, engine and router.
@@ -133,6 +138,7 @@ func newEnv(t *testing.T, opts envOpts) *testEnv {
 		DataDir:       dataDir,
 		FlushInterval: 100 * time.Millisecond,
 		TLSConfig:     opts.tlsConfig,
+		PostProc:      opts.postProc,
 	})
 	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "ui:"+r.URL.Path)
@@ -150,6 +156,7 @@ func newEnv(t *testing.T, opts envOpts) *testEnv {
 			Engine:    eng,
 			Store:     st,
 			TLSConfig: opts.tlsConfig,
+			Tools:     opts.tools,
 		}),
 		runExited: make(chan struct{}),
 	}
