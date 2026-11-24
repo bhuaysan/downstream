@@ -56,7 +56,7 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	if err != nil {
 		return JobView{}, fmt.Errorf("add nzb: %w", err)
 	}
-	name := jobName(req.Name, doc)
+	name := jobName(req, doc)
 	nj := store.NewJob{
 		ID:       id,
 		Name:     name,

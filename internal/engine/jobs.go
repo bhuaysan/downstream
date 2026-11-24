@@ -106,11 +106,18 @@ func newJobID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-// jobName picks the job name: the requested one, the NZB title, or the
-// first file name.
-func jobName(requested string, doc *nzb.NZB) string {
-	if requested != "" {
-		return requested
+// jobName picks the job name: the requested one, the NZB's name meta,
+// the caller's file name, the NZB's title meta, or the first file name
+// (docs/api.md, Queue).
+func jobName(req AddRequest, doc *nzb.NZB) string {
+	if req.Name != "" {
+		return req.Name
+	}
+	if v := doc.Meta["name"]; len(v) > 0 && strings.TrimSpace(v[0]) != "" {
+		return strings.TrimSpace(v[0])
+	}
+	if n := strings.TrimSpace(req.FileName); n != "" {
+		return n
 	}
 	if title := strings.TrimSpace(doc.Title()); title != "" {
 		return title
