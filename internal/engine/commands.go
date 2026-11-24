@@ -228,9 +228,11 @@ func (e *Engine) Job(ctx context.Context, id string) (JobDetailView, error) {
 	return d, nil
 }
 
-// PauseJob pauses a queued or downloading job; a job that is failing or
-// waiting for its finish to be saved gives ErrInvalidState, as does
-// ResumeJob. A failing checkpoint after
+// PauseJob pauses a queued or downloading job, or one in post-processing
+// up to extracting: its Process is cancelled, and it starts again at
+// verifying when resumed. A job that is cleaning, failing or waiting for
+// its finish to be saved gives ErrInvalidState, as does ResumeJob for the
+// latter two. A failing checkpoint after
 // the pause is logged, not returned: the pause itself is saved. No new segments are handed
 // out for it, fetches in flight finish and are written, its failover
 // segments are dropped from the scheduler, and a checkpoint is saved.
@@ -358,7 +360,8 @@ func (e *Engine) SetJobCategory(ctx context.Context, id, category string) error 
 }
 
 // DeleteJob removes a job from the queue. It cancels the job's fetches in
-// flight, waits until no worker writes to its files and closes them, then
+// flight and its post-processing, waits until no worker writes to its
+// files and Process returned, closes the files, then
 // deletes the job from the store and publishes job.removed, using a
 // context detached from ctx so a client that goes away cannot leave a
 // half-deleted job. Only after that, when deleteFiles is set, it removes
@@ -376,11 +379,15 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 	}
 	dir, dirErr := jobPath(e.paths.Incomplete, j.rec.Dir)
 	e.hold(j)
+	postDone := j.postDone
 	e.mu.Unlock()
 	// The job is being removed: the rest must not stop half-way.
 	ctx, cancel := detached(ctx)
 	defer cancel()
 
+	if postDone != nil {
+		<-postDone // hold cancelled it
+	}
 	j.writers.Wait()
 	if err := e.forget(ctx, j); err != nil {
 		return err
@@ -549,9 +556,24 @@ func (e *Engine) ReleaseRecovery(ctx context.Context, jobID string, blocks int) 
 	if err != nil {
 		return 0, err
 	}
-	if j.ending() {
-		return 0, fmt.Errorf("job %s is ending: %w", jobID, ErrInvalidState)
+	if j.ending() || j.postStart != "" {
+		return 0, fmt.Errorf("job %s is ending or in post-processing: %w", jobID, ErrInvalidState)
 	}
+	// The job is queued, downloading or paused, so its state stays; the
+	// scheduler hands out the released files at once.
+	released, _, err := e.releaseRecoveryLocked(ctx, j, blocks)
+	if err != nil {
+		return released, err
+	}
+	e.publishStatus()
+	return released, nil
+}
+
+// releaseRecoveryLocked releases the held-back recovery volumes that
+// pickRecovery chooses for blocks recovery blocks. It returns the blocks
+// and the number of files released, also when saving one fails. The
+// caller holds e.mu.
+func (e *Engine) releaseRecoveryLocked(ctx context.Context, j *job, blocks int) (released, files int, err error) {
 	var held, counts []int
 	for i, f := range j.files {
 		if f.heldBack && f.kind == nzb.KindPar2Volume {
@@ -559,20 +581,17 @@ func (e *Engine) ReleaseRecovery(ctx context.Context, jobID string, blocks int) 
 			held, counts = append(held, i), append(counts, n)
 		}
 	}
-	// A job in the M2 queue is queued, downloading or paused, so its
-	// state stays; the scheduler hands out the released files at once.
-	released := 0
 	for _, k := range pickRecovery(counts, blocks) {
 		f := j.files[held[k]]
 		if err := e.deps.Store.SetFileHeldBack(ctx, f.id, false); err != nil {
-			return released, fmt.Errorf("release recovery of job %s: %w", jobID, err)
+			return released, files, fmt.Errorf("release recovery of job %s: %w", j.rec.ID, err)
 		}
 		f.heldBack = false
-		e.sched.release(jobID, held[k])
+		e.sched.release(j.rec.ID, held[k])
 		released += counts[k]
+		files++
 	}
-	e.publishStatus()
-	return released, nil
+	return released, files, nil
 }
 
 // Status returns the current global status.
@@ -637,6 +656,10 @@ func (e *Engine) setJobPausedLocked(ctx context.Context, j *job, paused bool) er
 	if j.ending() {
 		return fmt.Errorf("job %s is ending: %w", id, ErrInvalidState)
 	}
+	if paused && j.rec.State == store.StateCleaning {
+		// Cleaning deletes par2 files, so it cannot start again at verify.
+		return fmt.Errorf("job %s is cleaning up: %w", id, ErrInvalidState)
+	}
 	if (j.rec.State == store.StatePaused) == paused {
 		return nil
 	}
@@ -650,6 +673,19 @@ func (e *Engine) setJobPausedLocked(ctx context.Context, j *job, paused bool) er
 	j.rec.State = state
 	if j.holds == 0 { // a held job gets its pause state at the last unhold
 		e.sched.setJobPaused(id, paused)
+	}
+	if j.postStart != "" {
+		if paused {
+			// Every stage before cleaning is safe to start again
+			// (docs/postproc.md, "Pause"); Process removes its partial
+			// output.
+			j.postStart = store.StateVerifying
+			if j.postCancel != nil {
+				j.postCancel()
+			}
+		} else {
+			e.wakePost()
+		}
 	}
 	e.publishJob(j)
 	e.publishStatus()

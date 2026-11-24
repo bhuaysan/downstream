@@ -142,11 +142,12 @@ func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile, w *fileWriter
 	}
 }
 
-// finishDownload ends a job whose download is finished (doc.go "End of a
-// download"): completed when no segment is missing or a par2 index can
-// repair, failed otherwise. When a segment is missing or damaged and
-// recovery volumes are still held back, it releases all of them instead
-// and the job goes on. It saves a checkpoint first.
+// finishDownload ends the download of a job (doc.go "End of a
+// download"): with Deps.PostProc it hands the job to post-processing;
+// without, the job is completed when no segment is missing or a par2
+// index can repair, and failed otherwise, but when a segment is missing
+// or damaged and recovery volumes are still held back, it releases all
+// of them instead and the job goes on. It saves a checkpoint first.
 func (e *Engine) finishDownload(ctx context.Context, j *job) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
@@ -156,8 +157,8 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.jobs[j.rec.ID] != j || j.ending() {
-		return // deleted, failing or already finishing meanwhile
+	if e.jobs[j.rec.ID] != j || j.ending() || j.postStart != "" {
+		return // deleted, failing, already finishing or handed off meanwhile
 	}
 	if j.holds > 0 || j.untrusted {
 		j.doneReported = true // the last unhold (after ResumeJob's reset) finishes it
@@ -169,7 +170,7 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 		j.doneReported = true
 		return
 	}
-	if e.releaseAllRecovery(ctx, j) {
+	if e.deps.PostProc == nil && e.releaseAllRecovery(ctx, j) {
 		return
 	}
 	e.finishLocked(ctx, j)
@@ -204,17 +205,25 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 
 // finishLocked saves the end of a job with store.FinishJob, removes it
 // from the queue and publishes job.removed and history.added. No worker
-// may write to the job's files. A job that is not failing closes its
-// files first and finishes only when they are intact (verifyFiles);
-// otherwise it is paused for ResumeJob, whose unhold finishes it when
-// nothing had to be downloaded again. When FinishJob fails the job stays
+// may write to the job's files. A job whose download ends (not failing,
+// no post-processing outcome yet) closes its files first and goes on
+// only when they are intact (verifyFiles); otherwise it is paused for
+// ResumeJob, whose unhold finishes it when nothing had to be downloaded
+// again. With Deps.PostProc such a job is handed to post-processing
+// (handOff) and comes back here with its outcome. When FinishJob fails the job stays
 // in the queue and the scheduler with finishPending set until the
 // flusher's retry succeeds: it has no segments left to hand out, and its
 // unsaved bits still reach the next checkpoint. The caller holds e.mu.
 func (e *Engine) finishLocked(ctx context.Context, j *job) {
-	if j.failure == "" && !e.verifyFiles(ctx, j) {
-		j.finishPending, j.doneReported = false, true
-		return
+	if j.failure == "" && j.outcome == nil {
+		if !e.verifyFiles(ctx, j) {
+			j.finishPending, j.doneReported = false, true
+			return
+		}
+		if e.deps.PostProc != nil {
+			e.handOff(j)
+			return
+		}
 	}
 	h := e.historyOf(j, time.Now())
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
@@ -283,10 +292,23 @@ func (e *Engine) releaseAllRecovery(ctx context.Context, j *job) bool {
 	return released
 }
 
-// historyOf returns the history entry of a job that ends at now: failed
-// when the job is failing or segments are missing that no par2 index can
-// repair, completed otherwise. The caller holds e.mu.
+// historyOf returns the history entry of a job that ends at now: from
+// the post-processing outcome when there is one; otherwise failed when
+// the job is failing or segments are missing that no par2 index can
+// repair, completed otherwise. Its Status is always completed or failed.
+// The caller holds e.mu.
 func (e *Engine) historyOf(j *job, now time.Time) store.HistoryEntry {
+	if o := j.outcome; o != nil && j.failure == "" {
+		h := historyEntry(j.rec, e.paths.Incomplete, now, "")
+		if o.Status == store.StateCompleted {
+			h.OutputPath = o.OutputPath
+			return h
+		}
+		// postEnded made every other outcome a failure with a reason.
+		h.Status, h.FailedStage = store.StateFailed, o.FailedStage
+		h.FailureReason, h.FailureOutput = o.FailureReason, o.FailureOutput
+		return h
+	}
 	failure := j.failure
 	if failure == "" && j.rec.MissingArticles > 0 && !j.hasIndex {
 		failure = fmt.Sprintf("%d of %d articles are missing on every server, and there is no par2 file to repair them.",

@@ -85,7 +85,8 @@ func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job)
 	out := func(j *job) bool { return (j.holds > 0 || j.untrusted) && j != include }
 	for _, fp := range snap {
 		j, ok := e.jobs[fp.Job]
-		if !ok || out(j) {
+		// A job in post-processing is not rechecked: repair renames files.
+		if !ok || out(j) || j.postStart != "" {
 			continue
 		}
 		if f := j.files[fp.File]; f.writer != nil && !e.intact(j, f) {
@@ -168,6 +169,7 @@ func (e *Engine) flusher(ctx context.Context) {
 		}
 		e.retryFinishes(ctx)
 		e.retryRollbacks(ctx)
+		e.retryStalledPost()
 	}
 }
 
@@ -179,6 +181,9 @@ type loadedJob struct {
 	// cleared because the file on disk is gone or has the wrong size;
 	// start saves it before any download begins.
 	cleared store.Progress
+	// post is the stage post-processing starts at for a job whose
+	// download is finished and that was in post-processing; "" otherwise.
+	post store.JobState
 }
 
 // errUnloadable marks a job whose stored NZB cannot be parsed or whose
@@ -249,9 +254,15 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	if err != nil {
 		return loadedJob{}, fmt.Errorf("read files: %w", err)
 	}
+	post, err := e.postStageOf(ctx, rec)
+	if err != nil {
+		return loadedJob{}, err
+	}
 	var cleared []int
 	for i, f := range files {
-		if f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
+		// par2 repair renames and rewrites files, so a job in
+		// post-processing no longer matches its NZB on disk.
+		if post != "" || f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
 			continue
 		}
 		e.log.WarnContext(ctx, "file changed on disk, downloading it again", "job", rec.ID, "file", f.Name)
@@ -269,7 +280,25 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	if err != nil {
 		return loadedJob{}, fmt.Errorf("%w: %w", errUnloadable, err)
 	}
-	l := loadedJob{job: j, sched: sj}
+	if post != "" && !j.downloaded() {
+		// Its bitmaps say the download is not finished: download first.
+		e.log.WarnContext(ctx, "job in post-processing has files left to download", "job", rec.ID)
+		post = ""
+		if rec.State != store.StatePaused {
+			if err := e.deps.Store.SetJobState(ctx, rec.ID, store.StateQueued, ""); err != nil {
+				j.cancel()
+				return loadedJob{}, fmt.Errorf("reset state: %w", err)
+			}
+			j.rec.State = store.StateQueued
+		}
+		// The last stage row must say downloading, or the next start
+		// takes the job for one waiting for post-processing again.
+		if err := e.deps.Store.StartStage(ctx, rec.ID, store.StateDownloading, time.Now()); err != nil {
+			j.cancel()
+			return loadedJob{}, fmt.Errorf("save stage: %w", err)
+		}
+	}
+	l := loadedJob{job: j, sched: sj, post: post}
 	for _, i := range cleared {
 		l.cleared.Files = append(l.cleared.Files, store.FileProgress{
 			FileID: files[i].ID, Done: files[i].Done, Missing: files[i].Missing, Complete: j.files[i].complete,

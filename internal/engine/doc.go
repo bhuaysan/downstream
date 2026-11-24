@@ -13,7 +13,9 @@
 //     is synchronous, so the workers are what fills the pipeline),
 //   - the flusher, which saves a resume checkpoint every FlushInterval,
 //   - the reporter, which publishes status and job progress once a second,
-//   - the watcher, which polls the watch folder when one is set.
+//   - the watcher, which polls the watch folder when one is set,
+//   - the post-processing goroutine when Deps.PostProc is set (see
+//     "Post-processing").
 //
 // Commands (AddNZB, PauseJob, ...) run in the caller's goroutine. They save
 // every state change to the store before they publish it.
@@ -100,14 +102,15 @@
 // # End of a download
 //
 // A job's download is finished when every file that is not held back is
-// complete (each segment done or missing) and nothing is in flight. If a
-// segment is missing or damaged and recovery volumes are still held back,
-// all of them are released first and the job keeps downloading, so a
-// later repair finds every block on disk (M3 replaces this with the exact
-// block count from par2 verify). Until M3 adds post-processing, the job
-// then ends as "completed" when no segment is missing or the job has a
-// par2 index file (par2 can repair), and as "failed" otherwise. Damaged
-// segments count as done. The files stay in the job directory.
+// complete (each segment done or missing) and nothing is in flight. With
+// Deps.PostProc the job then goes to post-processing (below), which asks
+// for exactly the recovery blocks par2 verify is missing. Without it (the
+// M2 end, kept for tests): if a segment is missing or damaged and
+// recovery volumes are still held back, all of them are released first
+// and the job keeps downloading; the job then ends as "completed" when no
+// segment is missing or the job has a par2 index file (par2 can repair),
+// and as "failed" otherwise, with its files in the job directory. Damaged
+// segments count as done.
 //
 // A job whose stored NZB is missing, empty or cannot be parsed, or whose
 // stored files no longer match it, is saved as "failed" with the reason at
@@ -165,11 +168,41 @@
 // When it runs for a job that is not failing, no worker writes to the
 // job, every file that is not held back is complete, and verifyFiles has
 // closed every file, so its data is fsynced, and found it intact on disk.
-// Until M3, finishLocked then saves the job as completed or failed with
-// store.FinishJob, which also drops its bitmaps. Post-processing (verify,
-// repair, extract, clean) hangs off this point instead of FinishJob: a job
-// that is not failing goes from "downloading" to "verifying" there, and
-// its files are in the job directory under the incomplete folder.
+// Without Deps.PostProc, finishLocked then saves the job as completed or
+// failed with store.FinishJob. With it, finishLocked hands the job off
+// (handOff): it sets job.postStart and wakes the post-processing
+// goroutine. The job comes back to finishLocked with its outcome, which
+// FinishJob saves (a failed FinishJob is retried as above).
+//
+// # Post-processing
+//
+// Run owns one post-processing goroutine (postLoop). It runs
+// Deps.PostProc.Process for the jobs with postStart set, in queue order,
+// one at a time, skipping paused and held ones; the global pause does not
+// stop it. Each call gets a context derived from Run's, cancelled by a
+// pause (verifying to extracting), by DeleteJob's hold and by shutdown,
+// so the running tool is killed. The job keeps its state until Process
+// enters a stage through the engine's Reporter, which saves the state
+// and the stage timing, then publishes job.updated; it refuses once the
+// call was cancelled, so a pause or delete is never overwritten. Progress
+// is kept in an atomic and published by the reporter goroutine. A job in
+// post-processing has no bytes left, gets no segments and is left out of
+// the checkpoints' on-disk rechecks: repair renames files. Its bits still
+// reach a checkpoint, in case the one before the hand-off failed. A
+// restart tells a queued or paused job that waits for post-processing by
+// its last stage row: a pause or resume records none, RetryJob records
+// the stage it starts at, and a request for more blocks records
+// downloading.
+//
+// The Outcome decides what follows (postEnded): completed and failed
+// finish the job; NeedBlocks releases the volumes pickRecovery chooses
+// and sends the job back to downloading, after which the next finish
+// hands it off again at verifying; no status (cancelled) leaves the
+// state, and the job starts again at restartStage: verifying, or cleaning
+// when cleaning was interrupted. A job that is cleaning cannot be paused.
+// DeleteJob waits for Process to return before it deletes. At startup a
+// job saved in a post-processing state, or paused after one, skips the
+// on-disk check and waits for post-processing at its restart stage.
 //
 // # Resume
 //

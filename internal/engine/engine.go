@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"downstream/internal/postproc"
 	"downstream/internal/store"
 )
 
@@ -61,6 +62,17 @@ type Deps struct {
 	// Nil uses the system defaults. Tests use it to trust nntptest's
 	// self-signed certificate.
 	TLSConfig *tls.Config
+	// PostProc verifies, repairs, extracts and moves a job whose download
+	// is finished (docs/postproc.md). Nil keeps the M2 end of a job: it is
+	// saved as completed or failed in the job directory.
+	PostProc PostProcessor
+}
+
+// PostProcessor runs post-processing for one job; *postproc.Processor
+// implements it. The engine calls it from one goroutine, one job at a
+// time, and cancels ctx to pause or delete the job or to stop.
+type PostProcessor interface {
+	Process(ctx context.Context, j postproc.Job, r postproc.Reporter) postproc.Outcome
 }
 
 // Engine is the download engine. Create it with New and start it with Run.
@@ -103,6 +115,10 @@ type Engine struct {
 	// rollbacks holds the ids of jobs AddNZB stored but could not queue
 	// and could not delete; the flusher retries deleting them.
 	rollbacks []string
+
+	// postWake wakes the post-processing goroutine (buffer 1, never
+	// blocks the sender).
+	postWake chan struct{}
 }
 
 // runState is what one Run call owns.
@@ -135,6 +151,7 @@ func New(d Deps) *Engine {
 		meter:          newMeter(historyLen),
 		freeBytes:      -1,
 		serverWarnings: map[string]Warning{},
+		postWake:       make(chan struct{}, 1),
 	}
 }
 
@@ -208,7 +225,10 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	e.sched.setServers(schedServers(servers))
 	var finished []*job
 	for _, l := range loaded {
-		if l.job.downloaded() {
+		switch {
+		case l.post != "":
+			l.job.postStart = l.post
+		case l.job.downloaded():
 			finished = append(finished, l.job)
 		}
 		e.enqueue(l.job, l.sched)
@@ -221,6 +241,10 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	}
 	rs.group.Go(func() error { e.flusher(ctx); return nil })
 	rs.group.Go(func() error { e.reporter(ctx); return nil })
+	if e.deps.PostProc != nil {
+		rs.group.Go(func() error { e.postLoop(ctx); return nil })
+		e.wakePost()
+	}
 	if paths.Watch != "" {
 		w := &watcher{e: e, dir: paths.Watch, interval: e.deps.WatchInterval}
 		rs.group.Go(func() error { w.run(ctx); return nil })

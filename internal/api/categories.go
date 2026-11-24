@@ -81,6 +81,7 @@ func (h *handlers) updateCategory(w http.ResponseWriter, r *http.Request) {
 		h.failConflict(w, r, err, msgCategoryTaken, fmt.Errorf("update category: %w", err))
 		return
 	}
+	h.categoriesChanged(r)
 	writeJSON(w, http.StatusOK, categoryToDTO(c))
 }
 
@@ -92,5 +93,16 @@ func (h *handlers) deleteCategory(w http.ResponseWriter, r *http.Request) {
 		h.failConflict(w, r, err, msgDefaultCategory, fmt.Errorf("delete category: %w", err))
 		return
 	}
+	h.categoriesChanged(r)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// categoriesChanged tells the engine that category names changed, so the
+// jobs in the queue show the new ones. The change is saved already; when
+// the engine cannot reload the names, the queue shows the old ones until
+// the next restart, which is logged and not an error of the request.
+func (h *handlers) categoriesChanged(r *http.Request) {
+	if err := h.deps.Engine.CategoriesChanged(r.Context()); err != nil {
+		h.log.WarnContext(r.Context(), "reload category names of queued jobs", "err", err)
+	}
 }

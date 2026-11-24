@@ -21,7 +21,7 @@ import (
 // affected files again (doc.go "End of a download").
 
 // hold stops a job from working: no new leases, its scheduler entry
-// paused, its fetches cancelled. Pausing drops the job's pending failover
+// paused, its fetches and its post-processing cancelled. Pausing drops the job's pending failover
 // segments with their tried sets; they are handed out fresh again. Holds
 // nest (DeleteJob and ResumeJob can overlap); the caller waits for
 // j.writers before it touches the files. A held job stays out of
@@ -33,6 +33,9 @@ func (e *Engine) hold(j *job) {
 	}
 	e.sched.setJobPaused(j.rec.ID, true)
 	j.cancel()
+	if j.postCancel != nil {
+		j.postCancel() // the holder waits for j.postDone
+	}
 }
 
 // unhold ends a hold. The last one resumes the job with a new context and
@@ -46,6 +49,9 @@ func (e *Engine) unhold(ctx context.Context, j *job) (finish bool) {
 	}
 	j.ctx, j.cancel = jobContext(ctx)
 	e.sched.setJobPaused(j.rec.ID, j.rec.State == store.StatePaused)
+	if j.postStart != "" {
+		e.wakePost()
+	}
 	if j.failure != "" {
 		return true
 	}

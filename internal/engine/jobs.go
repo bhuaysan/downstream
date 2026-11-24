@@ -12,11 +12,13 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"downstream/internal/nntp"
 	"downstream/internal/nzb"
+	"downstream/internal/postproc"
 	"downstream/internal/store"
 )
 
@@ -65,6 +67,28 @@ type job struct {
 	// job is paused and stays out of checkpoints until ResumeJob has reset
 	// its files (distrust).
 	untrusted bool
+
+	// postStart is set once the job's download is finished and its files
+	// were found intact: the stage Process starts at. From then on the
+	// job waits for or is in post-processing, has no bytes left, and is
+	// not rechecked on disk; it leaves the queue through finishLocked
+	// with its outcome (doc.go "Post-processing").
+	postStart store.JobState
+	// postCancel cancels the running Process of the job, and postDone is
+	// closed when it returned; both are set only while it runs.
+	postCancel context.CancelFunc
+	postDone   chan struct{}
+	// postStalled: Process ended without an outcome although it was not
+	// cancelled, or could not be prepared; the flusher's next tick lets
+	// the post-processing goroutine try again.
+	postStalled bool
+	// postStalls counts the stalls in a row, for logging.
+	postStalls int
+	// outcome is how post-processing ended; finishLocked saves it.
+	outcome *postproc.Outcome
+	// stageProgress holds the progress of the running stage as
+	// math.Float64bits. Reporter.Progress sets it without Engine.mu.
+	stageProgress atomic.Uint64
 }
 
 // progressMark is the progress a job.updated event showed.
@@ -72,6 +96,7 @@ type progressMark struct {
 	done    int64
 	missing int
 	speed   int64
+	stage   float64
 }
 
 // jobFile is one file of a job.
@@ -284,8 +309,11 @@ func (j *job) damaged() bool {
 }
 
 // leftBytes returns the NZB bytes still to download, held-back files
-// excluded.
+// excluded; 0 once the job is in post-processing.
 func (j *job) leftBytes() int64 {
+	if j.postStart != "" {
+		return 0
+	}
 	var n int64
 	for _, f := range j.files {
 		if !f.heldBack {

@@ -82,8 +82,9 @@ func (e *Engine) reporter(ctx context.Context) {
 	}
 }
 
-// report takes one speed sample and publishes job.updated for downloading
-// jobs whose progress changed, and the status while anything is active.
+// report takes one speed sample and publishes job.updated for
+// downloading and post-processing jobs whose progress changed, and the
+// status while anything is active.
 func (e *Engine) report() {
 	e.mu.Lock()
 	path := e.paths.Incomplete
@@ -98,7 +99,7 @@ func (e *Engine) report() {
 	active := before > 0 || e.meter.rate() > 0
 	for _, j := range e.queue {
 		j.meter.sample(j.received)
-		if j.rec.State != store.StateDownloading {
+		if j.rec.State != store.StateDownloading && !isPostState(j.rec.State) {
 			continue
 		}
 		active = true
@@ -114,7 +115,11 @@ func (e *Engine) report() {
 // progress returns what a job.updated would show now. The caller holds
 // Engine.mu.
 func (j *job) progress() progressMark {
-	return progressMark{done: j.rec.DoneBytes, missing: j.rec.MissingArticles, speed: j.speed()}
+	m := progressMark{done: j.rec.DoneBytes, missing: j.rec.MissingArticles, speed: j.speed()}
+	if p := j.stage(); p != nil {
+		m.stage = *p
+	}
+	return m
 }
 
 // speed returns the job's download speed; 0 when it is not downloading.
