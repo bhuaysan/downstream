@@ -34,7 +34,10 @@
 //     warnings. Events are published while it is held, so they come out
 //     in the order of the changes, each one after it was saved. AddNZB
 //     stores a new job before it takes the mutex: creating a job does not
-//     hold up the workers.
+//     hold up the workers. ReloadServers reads the stored servers while
+//     it holds the mutex: a runner saves its failure before it marks
+//     itself failed under the mutex, so a stale status is never compared
+//     with a failed runner.
 //
 // The scheduler and the event broker have their own mutexes, taken after
 // the engine mutex and never the other way round: workers never take the

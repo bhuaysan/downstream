@@ -433,19 +433,23 @@ func (e *Engine) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error 
 func (e *Engine) ReloadServers(ctx context.Context) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
-	if !e.isRunning() {
-		return ErrNotRunning
+	// The servers are read with e.mu held: a runner saves its failure
+	// (serverDown) before it marks itself failed under e.mu, so a failed
+	// runner is never compared with a status read before its failure.
+	e.mu.Lock()
+	if _, err := e.running(); err != nil {
+		e.mu.Unlock()
+		return err
 	}
 	servers, err := e.enabledServers(ctx)
 	if err != nil {
+		e.mu.Unlock()
 		return fmt.Errorf("reload servers: %w", err)
 	}
 	want := make(map[string]store.Server, len(servers))
 	for _, s := range servers {
 		want[s.ID] = s
 	}
-
-	e.mu.Lock()
 	var stale []*runner
 	var changed []string
 	for id, r := range e.runners {
