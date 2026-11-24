@@ -1,11 +1,15 @@
 package engine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"downstream/internal/nntp"
+	"downstream/internal/nntp/nntptest"
+	"downstream/internal/store"
 )
 
 // doc.go "Failover": a 502 counts toward failing a server whether it came
@@ -62,5 +66,54 @@ func TestRefusals(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// runner.go run: a work session that ends unreachable because of 502
+// replies counts toward refusing the account. With five 502 replies
+// already counted, one session of BODY commands answered with 502 makes
+// the server failed ("refused the service") instead of unreachable.
+func TestRunnerFailsServerAfter502Session(t *testing.T) {
+	e, st := unitEngineWith(t, time.Hour)
+	ctx := t.Context()
+	fake := nntptest.Start(t, nntptest.Config{Greeting: 502})
+	pass := ""
+	sv, err := st.CreateServer(ctx, store.ServerInput{
+		Name: "Refusing", Host: "127.0.0.1", Port: fake.Port(), Password: &pass, Connections: 1, Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("store.CreateServer: %v", err)
+	}
+	if _, err := e.AddNZB(ctx, AddRequest{Data: []byte(twoFileNZB)}); err != nil {
+		t.Fatalf("AddNZB: %v", err)
+	}
+
+	rctx, cancel := context.WithCancel(ctx)
+	r := &runner{e: e, srv: sv, cancel: cancel, done: make(chan struct{})}
+	r.refused.n.Store(maxRefusedProbes - 1)
+	e.mu.Lock()
+	e.runners[sv.ID] = r
+	e.mu.Unlock()
+	e.sched.setServers([]schedServer{{ID: sv.ID, Priority: 0}})
+	go func() {
+		defer close(r.done)
+		r.run(rctx)
+	}()
+	defer r.stop()
+
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		s := e.Status()
+		for _, w := range s.Warnings {
+			switch {
+			case w.ServerID != sv.ID:
+			case w.Kind == WarnServerLoginFailed:
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server not failed after a 502 session; warnings %+v", s.Warnings)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

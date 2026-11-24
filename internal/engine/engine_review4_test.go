@@ -180,7 +180,23 @@ func TestE2EJobDirRemovedDuringDownload(t *testing.T) {
 		t.Errorf("the whole queue paused after the job directory was removed: warnings %+v", st.Warnings)
 	}
 	e2eResume(t, r, added.ID)
-	env.waitCompleted(t, r, added.ID)
+	var pausedSince time.Time
+	e2eWait(t, r, e2eWaitTimeout, "the job to complete after its directory was removed", func() (bool, string) {
+		st := r.eng.Status()
+		switch {
+		case !st.Paused:
+			pausedSince = time.Time{}
+		case pausedSince.IsZero():
+			pausedSince = time.Now()
+		case time.Since(pausedSince) > 3*time.Second:
+			t.Fatalf("the queue stays paused after the job was resumed: warnings %+v", st.Warnings)
+		}
+		j := env.job(t, added.ID)
+		if e2eTerminal(j.State) && j.State != store.StateCompleted {
+			t.Fatalf("job ended %q (reason %q), want completed", j.State, j.FailureReason)
+		}
+		return j.State == store.StateCompleted, fmt.Sprintf("state %q, paused %v", j.State, st.Paused)
+	})
 	env.assertFile(t, added.ID, first)
 	env.assertFile(t, added.ID, second)
 }
