@@ -82,10 +82,10 @@ func (t *Tools) runPar2(ctx context.Context, verb, dir, index string, extra []st
 	}
 	res := Par2Result{Code: Par2Code(code), NeedBlocks: -1, Output: tail(out, MaxOutput)}
 	// par2cmdline rewrites a file name that starts with "/" or contains
-	// "../" and says so (docs/specs/external-tools.md, "Local checks").
-	// Such a name is only in a hostile set, so the set is not trusted
-	// further.
-	if bytes.Contains(out, []byte("Found attempt to write")) {
+	// "../" and says so, also with -q (docs/specs/external-tools.md,
+	// "Local checks"). Such a name is only in a hostile set, so the set is
+	// not trusted further.
+	if rewroteTargetName(out) {
 		return res, fmt.Errorf("par2 %s: %w", verb, ErrUnsafePar2)
 	}
 	if res.Code == Par2RepairNotPossible {
@@ -149,4 +149,19 @@ func parseNeedBlocks(out []byte) (int, bool) {
 		return 0, false
 	}
 	return n, true
+}
+
+// rewroteTargetName reports whether par2 printed that it changed a target
+// name that tried to leave the folder. The text must start a line (newer
+// builds put "INFO: " in front), so a file name in other output cannot
+// trigger it.
+func rewroteTargetName(out []byte) bool {
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		line = bytes.TrimPrefix(line, []byte("INFO: "))
+		if bytes.HasPrefix(line, []byte("Found attempt to write")) {
+			return true
+		}
+	}
+	return false
 }

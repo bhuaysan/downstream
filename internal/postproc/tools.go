@@ -249,3 +249,15 @@ func checkArg(name string) error {
 	}
 	return nil
 }
+
+// checkArchiveName is checkArg plus what 7z and unrar read as more than a
+// name: wildcards and a leading "@" (a list file).
+func checkArchiveName(name string) error {
+	if err := checkArg(name); err != nil {
+		return err
+	}
+	if strings.ContainsAny(name, "*?[") || strings.HasPrefix(name, "@") {
+		return fmt.Errorf("file name %q has a wildcard or list-file character", name)
+	}
+	return nil
+}

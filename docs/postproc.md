@@ -62,7 +62,7 @@ If the released volumes themselves have missing articles, the next verify asks a
 - `7z x -y -bd -p -o<job>/_unpack <first volume>`; with a password `-p<password>`.
 - Log lines show the command with every `-p…` argument replaced by `-p***`.
 
-**Results.** unrar 0 and 7z 0 are success. unrar 1 and 7z 1 are success with a warning line (unrar uses 1 for skipped unsafe links). A password failure (unrar 11, or "Wrong password" in the output, or exit 255) fails with "The archive needs a password." Every other code fails with the tool's last error line, cleaned up.
+**Results.** unrar 0 and 7z 0 are success. unrar 1 and 7z 1 are success with a warning line (unrar uses 1 for skipped unsafe links). A password failure (unrar 11 or 255, or an unrar output line that starts with "Wrong password"; for 7z, exit 2 with an `ERROR:` line that contains "Wrong password?", for example "ERROR: Data Error in encrypted file. Wrong password? : a.txt", or the line "Can not open encrypted archive. Wrong password?"; the text must start a line, so a file called "Wrong password.txt" does not count) fails with "The archive needs a password." Every other code fails with the tool's last error line, cleaned up.
 
 **Security.** The tools already strip `..` and leading `/`, and unrar skips unsafe links (local checks in the spec). 7z still creates symlinks. So after every extraction pass, postproc checks `_unpack` itself; the tools are not trusted:
 - Walk `_unpack` with `os.Lstat` (never following links), through an `os.Root` opened on the job directory, so no later file operation can leave it.
