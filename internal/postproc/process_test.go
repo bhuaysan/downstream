@@ -2799,7 +2799,9 @@ func (e *procEnv) setBad(bad map[string]int) {
 
 func TestProcess_BadArticlesOutsideEveryPar2SetFail(t *testing.T) {
 	// a.bin and b.bin are in the par2 set, c.bin and d.bin are not. A bad
-	// article in an unprotected file fails the job, before any repair.
+	// article in an unprotected file fails the job. a.bin is damaged, so
+	// the check runs after the repair (only the repair names a target
+	// without any block left).
 	tests := []struct {
 		name   string
 		bad    map[string]int
@@ -2817,13 +2819,12 @@ func TestProcess_BadArticlesOutsideEveryPar2SetFail(t *testing.T) {
 			damageBlocks(t, filepath.Join(e.job.Dir, "a.bin"), 1, 1)
 			e.scan()
 			e.setBad(tt.bad)
-			before := e.before()
 
 			out := e.process()
 
-			e.wantStages(t, stVerify)
-			e.wantFailed(t, out, stVerify, tt.reason)
-			e.wantDirIs(t, before)
+			e.wantStages(t, stVerify, stRepair)
+			e.wantFailed(t, out, stRepair, tt.reason)
+			e.wantNothingMoved(t)
 		})
 	}
 }
@@ -2918,7 +2919,8 @@ func TestProcess_Par2OutputWithoutTargetLinesSkipsTheCheck(t *testing.T) {
 func TestProcess_ObfuscatedBadFileIsACopyOfAnIncompleteTarget(t *testing.T) {
 	// An obfuscated NZB name: par2 cannot tie the bad file to its target
 	// when no block of it is left, but a target of the set is missing.
-	// The repair decides; the bad copy is junk after it.
+	// The repair decides; the bad copy is kept (a wrong guess must not
+	// lose a file) with a warn line.
 	for _, onDisk := range []bool{false, true} {
 		t.Run(fmt.Sprintf("on disk=%v", onDisk), func(t *testing.T) {
 			e := newProcEnv(t, toolsWith(t, ToolPar2))
@@ -2938,7 +2940,12 @@ func TestProcess_ObfuscatedBadFileIsACopyOfAnIncompleteTarget(t *testing.T) {
 			out := e.process()
 
 			e.wantCompleted(t, out, e.dest())
-			assertFiles(t, e.dest(), orig)
+			want := orig
+			if onDisk {
+				want = merge(orig, map[string][]byte{"a8f7e6": make([]byte, len(orig["b.bin"]))})
+			}
+			assertFiles(t, e.dest(), want)
+			e.wantLog(t, stRepair, "warn", "a8f7e6")
 		})
 	}
 }
@@ -2957,7 +2964,7 @@ func TestProcess_MoreBadFilesThanIncompleteTargetsFail(t *testing.T) {
 
 	out := e.process()
 
-	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotectedMany, "x1", 1))
+	e.wantFailed(t, out, stRepair, fmt.Sprintf(reasonUnprotectedMany, "x1", 1))
 }
 
 func TestProcess_LooseMatchesAreNeitherProtectedNorJunk(t *testing.T) {
@@ -2986,5 +2993,39 @@ func TestProcess_LooseMatchesAreNeitherProtectedNorJunk(t *testing.T) {
 
 	out = e2.process()
 
-	e2.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "z.img"))
+	e2.wantFailed(t, out, stRepair, fmt.Sprintf(reasonUnprotected, "z.img"))
+}
+
+func TestProcess_ATargetWithoutAnyBlockLeftIsProtected(t *testing.T) {
+	// par2 v -q shows a target with no block left only as `File: "b.bin"
+	// - no data found.`; the repair names it ("Verifying repaired files:
+	// Target: "b.bin" - found."). The check after the repair passes.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	orig := makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 30, "a.bin", "b.bin")
+	writeTestFile(t, filepath.Join(e.job.Dir, "b.bin"), make([]byte, len(orig["b.bin"])))
+	e.scan()
+	e.setBad(map[string]int{"b.bin": 25})
+
+	out := e.process()
+
+	e.wantStages(t, stVerify, stRepair, stExtract, stClean)
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), orig)
+}
+
+func TestProcess_AnIntactFileTiedToATargetIsNotJunk(t *testing.T) {
+	// A file outside every set that par2 found a block of a target in
+	// (a sample cut from the movie) is content: only damaged copies are
+	// junk after the repair.
+	verify := `printf '%s\n' 'Target: "movie.mkv" - damaged. Found 9 of 10 data blocks.' 'File: "sample.mkv" - found 1 of 10 data blocks from "movie.mkv".' 'Repair is possible.'`
+	e := newProcEnv(t, fakePar2(t, `case "$1" in v) `+verify+`; exit 1;; r) echo 'Target: "movie.mkv" - found.'; exit 0;; esac`))
+	e.add("set.par2", []byte("index"))
+	e.add("movie.mkv", []byte("movie"))
+	e.add("sample.mkv", []byte("sample"))
+	e.setBad(map[string]int{"movie.mkv": 1})
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), map[string][]byte{"movie.mkv": []byte("movie"), "sample.mkv": []byte("sample")})
 }

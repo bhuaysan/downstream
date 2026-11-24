@@ -238,14 +238,15 @@ const (
 //     kind that exist and are not held back). A set without an index on
 //     disk is verified with its first recovery volume on disk instead.
 //     Each index is verified with all other top-level regular files as
-//     extra files. After the verify, a data file of j.Files with
-//     BadArticles > 0 that no verified set protects (not a par2 Target,
-//     not tied by par2 to one target: Par2Result.Matched) fails the job
-//     (reasonUnprotected, reasonUnprotectedMany) before any repair or
-//     block request, unless there are no more such files than incomplete
-//     targets no file accounts for (then they are taken for renamed
-//     copies and the repair decides). Without any per-file line from
-//     par2 the check is skipped with a warn line. With
+//     extra files. A data file of j.Files with BadArticles > 0 that no
+//     par2 set protects (not a par2 Target, not tied by par2 to one
+//     target: Par2Result.Matched) fails the job (reasonUnprotected,
+//     reasonUnprotectedMany): right after the verify when every set is
+//     complete, else after the repair (only the repair names a target
+//     without any block left), in repairing. While there are no more
+//     such files than incomplete targets no file accounts for, they are
+//     taken for renamed copies and kept, with a warn line. Without any
+//     per-file line from par2 the check is skipped with a warn line. With
 //     missing or damaged articles, a set that has
 //     held-back volumes but neither an index nor a volume on disk gets
 //     NeedBlocks of its smallest held-back volume (0 when no name has a
@@ -293,8 +294,8 @@ const (
 //     Name) claimed with claimDest and saved with SetOutputPath before
 //     anything moves. Junk is never moved: par2 backups (returned by
 //     Repair, or "<name>.N" where <name> is a file of j.Files and the
-//     name itself is not one), what is left of the copies of targets of a
-//     set repaired in this run (see the verify step), and, when post-processing is on and
+//     name itself is not one), what is left of damaged files (BadArticles >
+//     0) par2 tied to a target of a set repaired in this run, and, when post-processing is on and
 //     CleanupAfterSuccess is set, par2 files and the volumes of the
 //     extracted sets (the sets FindArchives finds at the top level when
 //     _unpack exists). The content is moved with moveEntry: the entries

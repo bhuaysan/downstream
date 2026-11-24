@@ -829,6 +829,7 @@ func TestParseProtected(t *testing.T) {
 		{"several targets is no match", "File: \"part\" - found 3 data blocks from several target files.\n", nil, nil, nil},
 		{"file without data", "File: \"c.bin\" - no data found.\n", nil, nil, nil},
 		{"not at the line start", "x Target: \"evil\" - found.\n", nil, nil, nil},
+		{"target with data of another target", "Target: \"a\" - found 3 of 10 data blocks from \"b\".\n", []string{"a"}, []string{"a"}, nil},
 		{"INFO prefix", "INFO: Target: \"i.bin\" - found.\n", []string{"i.bin"}, nil, nil},
 		{"quote in a name", "Target: \"a\"b.bin\" - found.\n", []string{"a\"b.bin"}, nil, nil},
 		{"CRLF", "Target: \"w.bin\" - found.\r\n", []string{"w.bin"}, nil, nil},

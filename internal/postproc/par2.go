@@ -187,7 +187,7 @@ type Par2Match struct {
 // `" - ` that the rest of the line fits. "found N data blocks from
 // several target files" ties a file to no target and is not matched.
 var (
-	par2TargetLine = regexp.MustCompile(`^Target: "(.*)" - (found|damaged|missing)\b`)
+	par2TargetLine = regexp.MustCompile(`^Target: "(.*)" - (.*)$`)
 	par2MatchLine  = regexp.MustCompile(`^File: "(.*)" - (?:is a match for|found [0-9]+ (?:of [0-9]+ )?data blocks from) "(.*)"\.$`)
 )
 
@@ -198,14 +198,16 @@ type par2Files struct {
 }
 
 // parseProtected parses the per-file lines of par2's output. The text
-// must start a line; newer builds put "INFO: " in front.
+// must start a line. An "INFO: " in front is tolerated: par2cmdline
+// master prints some quiet-level messages that way (docs/specs/
+// external-tools.md, "Local checks"); for these lines it was not seen.
 func parseProtected(out []byte) par2Files {
 	var f par2Files
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		line = bytes.TrimPrefix(bytes.TrimRight(line, "\r"), []byte("INFO: "))
 		if m := par2TargetLine.FindSubmatch(line); m != nil {
 			f.targets = append(f.targets, string(m[1]))
-			if string(m[2]) != "found" {
+			if string(m[2]) != "found." {
 				f.incomplete = append(f.incomplete, string(m[1]))
 			}
 		} else if m := par2MatchLine.FindSubmatch(line); m != nil {
