@@ -34,6 +34,8 @@ type Paths struct {
 const (
 	keySpeedLimit = "speed_limit"
 	keyPaths      = "paths"
+
+	keyCleanupAfterSuccess = "cleanup_after_success"
 )
 
 const categorySelect = `SELECT id, name, folder, indexer_categories, post_process, is_default FROM categories`
@@ -118,12 +120,19 @@ func (s *Store) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error {
 // after a successful unpack (DownloadSettings.cleanupAfterSuccess in
 // docs/api.md). It is true when never set.
 func (s *Store) CleanupAfterSuccess(ctx context.Context) (bool, error) {
-	return false, errNotImplemented
+	on := true
+	if err := s.getSetting(ctx, keyCleanupAfterSuccess, &on); err != nil {
+		return false, fmt.Errorf("get cleanup after success: %w", err)
+	}
+	return on, nil
 }
 
 // SetCleanupAfterSuccess stores the cleanup setting.
 func (s *Store) SetCleanupAfterSuccess(ctx context.Context, on bool) error {
-	return errNotImplemented
+	if err := s.putSetting(ctx, keyCleanupAfterSuccess, on); err != nil {
+		return fmt.Errorf("set cleanup after success: %w", err)
+	}
+	return nil
 }
 
 // Paths returns the stored download folders, or zero Paths when none were

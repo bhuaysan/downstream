@@ -237,6 +237,3 @@ func notFound(err error) error {
 	}
 	return err
 }
-
-// errNotImplemented marks API stubs until they are implemented.
-var errNotImplemented = errors.New("store: not implemented")
