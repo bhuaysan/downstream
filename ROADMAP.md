@@ -207,6 +207,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
   - [x] Known from the M2 merge (M2 was built against the first draft): download settings route, NZB item texts, URL job naming, server test connection count, paused-state and `job.updated` payload checks — aligned on `fix/m2-api-contract`.
   - [ ] Testing a saved server while the engine downloads from it opens the full configured count on top of the engine's connections; at the provider's limit the test reports too-many-connections (stored as unreachable) and the engine's pool backs off. Count the engine's open connections, test only the remainder, or keep the stored status on too-many-connections.
+- [ ] Show a job that the engine paused because its files changed on disk (folder removed, file replaced, failed fsync or close). Today the warning is only in its job log; the queue and status bar need a field or warning kind in `docs/api.md` (from the M3 engine rework).
 - [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 
@@ -225,6 +226,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 ---
 
 ## Later (not scheduled)
+- Detect a same-size file replaced while the daemon was stopped (startup checks only the size; M3 engine rework)
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
