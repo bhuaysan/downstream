@@ -79,8 +79,8 @@ func (e *Engine) save(ctx context.Context, p store.Progress, syncs []fileSync) e
 // deltas and returns the open files to fsync first. It first distrusts
 // the jobs whose open files are no longer intact (vanished or replaced
 // on disk). Held and untrusted jobs other than include stay out (their
-// data may be gone; ResumeJob saves them after its reset); their files
-// are marked dirty again. The caller holds e.mu.
+// data may be gone; ResumeJob saves them after its reset), and so do
+// untrusted files; they are marked dirty again. The caller holds e.mu.
 func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job) (store.Progress, []fileSync) {
 	out := func(j *job) bool { return (j.holds > 0 || j.untrusted) && j != include }
 	for _, fp := range snap {
@@ -102,11 +102,14 @@ func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job)
 		if !ok {
 			continue
 		}
-		if out(j) {
+		f := j.files[fp.File]
+		// An untrusted file of a trusted job is one distrust left alone
+		// because the job is failing: its data may not be on disk, so its
+		// bits are not saved (FinishJob keeps the saved ones).
+		if out(j) || (f.untrusted && j != include) {
 			later = append(later, fp)
 			continue
 		}
-		f := j.files[fp.File]
 		size := f.knownSize
 		if f.writer != nil {
 			size = f.writer.size()
@@ -258,11 +261,18 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	if err != nil {
 		return loadedJob{}, err
 	}
+	postRan, err := e.postRanOn(ctx, rec.ID)
+	if err != nil {
+		return loadedJob{}, err
+	}
 	var cleared []int
 	for i, f := range files {
 		// par2 repair renames and rewrites files, so a job in
-		// post-processing no longer matches its NZB on disk.
-		if post != "" || f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
+		// post-processing no longer matches its NZB on disk, nor do the
+		// complete files of a job that downloads more recovery blocks
+		// (intact).
+		complete := f.Done.Count()+f.Missing.Count() >= f.Segments
+		if post != "" || (postRan && complete) || f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
 			continue
 		}
 		e.log.WarnContext(ctx, "file changed on disk, downloading it again", "job", rec.ID, "file", f.Name)
@@ -298,6 +308,7 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 			return loadedJob{}, fmt.Errorf("save stage: %w", err)
 		}
 	}
+	j.postRan = postRan || post != ""
 	l := loadedJob{job: j, sched: sj, post: post}
 	for _, i := range cleared {
 		l.cleared.Files = append(l.cleared.Files, store.FileProgress{

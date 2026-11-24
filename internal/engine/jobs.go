@@ -67,6 +67,10 @@ type job struct {
 	// job is paused and stays out of checkpoints until ResumeJob has reset
 	// its files (distrust).
 	untrusted bool
+	// postRan: post-processing ran on the job's files (this run or an
+	// earlier one, see job_stages). Repair rewrites and renames complete
+	// files, so intact and loadJob leave complete files to it.
+	postRan bool
 
 	// postStart is set once the job's download is finished and its files
 	// were found intact: the stage Process starts at. From then on the

@@ -79,6 +79,20 @@ func (e *Engine) postStageOf(ctx context.Context, rec store.Job) (store.JobState
 	return "", nil
 }
 
+// postRanOn reports whether post-processing ever ran on a job loaded from
+// the store: a stage row of it exists. RequeueJob keeps the rows, so this
+// includes the runs before a retry.
+func (e *Engine) postRanOn(ctx context.Context, jobID string) (bool, error) {
+	if e.deps.PostProc == nil {
+		return false, nil
+	}
+	stages, err := e.deps.Store.JobStages(ctx, jobID)
+	if err != nil {
+		return false, fmt.Errorf("read stages: %w", err)
+	}
+	return slices.ContainsFunc(stages, func(s store.StageTiming) bool { return isPostState(s.Stage) }), nil
+}
+
 // wakePost tells the post-processing goroutine to look for work. It never
 // blocks.
 func (e *Engine) wakePost() {
@@ -294,7 +308,7 @@ func (e *Engine) needBlocks(ctx context.Context, j *job, stage store.JobState, n
 		return
 	}
 	e.appendLog(ctx, j, stage, "info", fmt.Sprintf("Fetching %d more recovery blocks (%d files).", n, files))
-	j.postStart, j.postStalls = "", 0
+	j.postStart, j.postStalls, j.postRan = "", 0, true
 	if j.rec.State != store.StatePaused {
 		// Even when saving fails, the job downloads now: a restart finds
 		// it in a post state with files left and downloads them first
@@ -457,6 +471,12 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	if err != nil {
 		e.undoRetry(ctx, failed, bits)
 		return JobView{}, fmt.Errorf("retry job %s: %w", id, err)
+	}
+	if state == store.StateQueued {
+		// A download retry downloads first, even when the last stage row
+		// is a post-processing one (saving the failed row failed); a
+		// job with nothing left to fetch is handed off below.
+		j.postStart = ""
 	}
 	if j.postStart != "" {
 		// The stage row tells a restart that the job waits for
