@@ -3049,3 +3049,76 @@ func TestProcess_UnprotectedFileFailsInVerifyingWhenTheSetIsComplete(t *testing.
 	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "c.bin"))
 	e.wantDirIs(t, before)
 }
+
+// ---- accepted renamed copies after a restart ------------------------------------------------
+
+// obfuscatedJob is a par2 set of a.bin and b.bin whose b.bin article was
+// missing everywhere under the obfuscated NZB name "a8f7e6": b.bin is not
+// on disk, a8f7e6 was never created.
+func obfuscatedJob(t *testing.T) (*procEnv, map[string][]byte) {
+	t.Helper()
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	orig := makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 30, "a.bin", "b.bin")
+	if err := os.Remove(filepath.Join(e.job.Dir, "b.bin")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan()
+	e.job.Files = append(e.job.Files, File{Name: "a8f7e6"})
+	e.setBad(map[string]int{"a8f7e6": 25})
+	return e, orig
+}
+
+func TestProcess_AcceptedCopySurvivesARestartAfterTheRepair(t *testing.T) {
+	// The first run repairs b.bin and takes a8f7e6 for its renamed copy;
+	// it is stopped before extracting. The restart verifies again: b.bin
+	// is complete now and par2 ties nothing to a8f7e6, but the accepted
+	// copy was recorded, so the job completes.
+	e, orig := obfuscatedJob(t)
+	e.rep.failStage = stExtract
+
+	out := e.process()
+
+	e.wantNoOutcome(t, out)
+	e.wantStages(t, stVerify, stRepair, stExtract) // extracting is refused
+
+	e.rep = &fakeReporter{}
+	e.job.Start = stVerify
+	out = e.process()
+
+	e.wantStages(t, stVerify, stExtract, stClean)
+	e.wantCompleted(t, out, e.dest())
+	// The record is not content.
+	assertFiles(t, e.dest(), orig)
+}
+
+func TestProcess_RebuiltLookingTargetWithoutARecordIsNoProof(t *testing.T) {
+	// The same state on disk without a recorded acceptance (b.bin complete
+	// under a name that is not in the NZB, as after a repair that renamed
+	// it into place and was stopped): a8f7e6, never created, is not
+	// protected, and the job fails.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 30, "a.bin", "b.bin")
+	e.scan()
+	e.job.Files = slices.DeleteFunc(e.job.Files, func(f File) bool { return f.Name == "b.bin" })
+	e.job.Files = append(e.job.Files, File{Name: "a8f7e6"})
+	e.setBad(map[string]int{"a8f7e6": 25})
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "a8f7e6"))
+}
+
+func TestProcess_RecordedCopyNeedsItsTargetComplete(t *testing.T) {
+	// A record whose target is not complete on the re-verify does not
+	// protect the file by itself (the usual rules apply).
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 30, "a.bin")
+	e.scan()
+	e.job.Files = append(e.job.Files, File{Name: "a8f7e6"})
+	e.setBad(map[string]int{"a8f7e6": 25})
+	writeTestFile(t, filepath.Join(e.job.Dir, copiesFile), []byte(`{"copies":["a8f7e6"],"targets":["gone.bin"]}`))
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "a8f7e6"))
+}

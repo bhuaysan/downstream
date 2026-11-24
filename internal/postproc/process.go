@@ -3,6 +3,7 @@ package postproc
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -269,7 +270,7 @@ func (ru *run) topLevel() (files, all []string, err error) {
 	}
 	for _, e := range entries {
 		all = append(all, e.Name())
-		if e.Type().IsRegular() && e.Name() != UnpackDir {
+		if e.Type().IsRegular() && e.Name() != UnpackDir && e.Name() != copiesFile {
 			files = append(files, e.Name())
 		}
 	}
@@ -583,6 +584,16 @@ func (ru *run) checkProtected(ctx context.Context, results []Par2Result) error {
 			}
 		}
 	}
+	// Copies an earlier run accepted, whose targets are complete now: the
+	// re-verify after a pause or restart no longer shows the missing
+	// target that made them copies.
+	rec := ru.readCopies(ctx)
+	if !recordHolds(rec, targets, results) {
+		rec = copyRecord{}
+	}
+	for _, c := range rec.Copies {
+		protected[c] = true
+	}
 	var bad []string
 	for _, f := range ru.j.Files {
 		if f.BadArticles > 0 && !f.HeldBack && !protected[f.Name] &&
@@ -600,11 +611,109 @@ func (ru *run) checkProtected(ctx context.Context, results []Par2Result) error {
 		// file in the output rather than losing one.
 		ru.log(ctx, levelWarn, fmt.Sprintf("par2 does not name %s, which has missing or damaged articles; it is taken for a renamed copy of %s, which par2 rebuilt. The damaged file is kept.",
 			strings.Join(bad, ", "), strings.Join(open, ", ")))
+		rec.Copies = slices.Compact(slices.Sorted(slices.Values(append(rec.Copies, bad...))))
+		rec.Targets = slices.Compact(slices.Sorted(slices.Values(append(rec.Targets, open...))))
+		ru.writeCopies(ctx, rec)
 		return nil
 	case len(bad) == 1:
 		return fail(nil, reasonUnprotected, bad[0])
 	}
 	return fail(nil, reasonUnprotectedMany, bad[0], len(bad)-1)
+}
+
+// copiesFile records the bad files a repair took for renamed copies of
+// targets it rebuilt, so a re-verify after a pause, restart or retry
+// still accepts them. No NZB file can take the name: SanitizeFileName
+// strips leading dots.
+const copiesFile = ".ds-copies.json"
+
+// maxCopiesFile caps what is read of copiesFile.
+const maxCopiesFile = 1 << 20
+
+// copyRecord is the content of copiesFile.
+type copyRecord struct {
+	// Copies are the files taken for copies, Targets the incomplete
+	// targets they were taken for.
+	Copies  []string `json:"copies"`
+	Targets []string `json:"targets"`
+}
+
+// recordHolds reports whether a recorded acceptance still applies: every
+// target it was made for is a complete target of the verified sets now.
+// A target that is merely complete does not prove a rebuild (a repair
+// that only renamed it into place looks the same), so without a record
+// nothing is accepted.
+func recordHolds(rec copyRecord, targets map[string]bool, results []Par2Result) bool {
+	if len(rec.Copies) == 0 || len(rec.Targets) == 0 {
+		return false
+	}
+	incomplete := map[string]bool{}
+	for _, r := range results {
+		for _, t := range r.Incomplete {
+			incomplete[t] = true
+		}
+	}
+	for _, t := range rec.Targets {
+		if !targets[t] || incomplete[t] {
+			return false
+		}
+	}
+	return true
+}
+
+// readCopies reads copiesFile; a missing or unreadable record is empty
+// (the check is then only stricter).
+func (ru *run) readCopies(ctx context.Context) copyRecord {
+	var rec copyRecord
+	f, err := ru.root.Open(copiesFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return rec
+	}
+	if err != nil {
+		ru.p.deps.Logger.WarnContext(ctx, "read accepted par2 copies", "job", ru.j.ID, "err", err)
+		return rec
+	}
+	defer func() { _ = f.Close() }()
+	if err := json.NewDecoder(io.LimitReader(f, maxCopiesFile)).Decode(&rec); err != nil {
+		ru.p.deps.Logger.WarnContext(ctx, "read accepted par2 copies", "job", ru.j.ID, "err", err)
+		return copyRecord{}
+	}
+	return rec
+}
+
+// writeCopies saves rec as copiesFile, durably. A failure is logged: this
+// run goes on, and a restart only fails the job instead of accepting.
+func (ru *run) writeCopies(ctx context.Context, rec copyRecord) {
+	data, err := json.Marshal(rec)
+	if err == nil {
+		err = ru.writeSynced(copiesFile, data)
+	}
+	if err == nil {
+		err = syncDir(ru.j.Dir)
+	}
+	if err != nil {
+		ru.log(ctx, levelWarn, fmt.Sprintf("The accepted copies could not be recorded; a restart before the job ends will fail it: %v", err))
+	}
+}
+
+// writeSynced writes data to name in the job directory and fsyncs it.
+func (ru *run) writeSynced(name string, data []byte) error {
+	f, err := ru.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
+	if err != nil {
+		return fmt.Errorf("create %s: %w", name, err)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("sync %s: %w", name, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", name, err)
+	}
+	return nil
 }
 
 // heldBackVolumes returns the held-back par2 recovery volumes whose set
@@ -1267,6 +1376,7 @@ func (ru *run) sameBytes(ctx context.Context, src, dst string) (bool, error) {
 // move").
 func (ru *run) junk(all []string) (map[string]bool, error) {
 	junk := map[string]bool{}
+	junk[copiesFile] = true
 	for _, b := range ru.backups {
 		junk[b] = true
 	}
