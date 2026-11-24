@@ -341,9 +341,17 @@ func TestPostProcBadArticlesReleasedVolume(t *testing.T) {
 //
 // A held command also holds back the commands behind it on its connection
 // (the engine pipelines BODY commands), so a test only relies on articles
-// far below the first held one, which the engine has handed out and sent
-// long before: with a few connections it keeps well under 20 commands in
-// flight.
+// far below the first held one. At most connections ×
+// nntp.DefaultPipelineDepth tasks are in flight and segments are handed out
+// in order, so segment n is handed out only after at least n − that bound
+// + 1 earlier tasks were booked. Only extreme starvation of one worker
+// could put an early article behind a held one; the test then times out,
+// it never passes wrongly.
+//
+// The proxy does not notice a client that closed while a command is held:
+// after release it still passes that command, the ones pipelined behind
+// it and the client's QUIT to the server, whose answers go nowhere. A test
+// that counts BODY commands at the server must not count those.
 type baHoldProxy struct {
 	ln      net.Listener
 	target  *nntptest.Server
