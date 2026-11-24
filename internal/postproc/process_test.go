@@ -3089,6 +3089,74 @@ func TestProcess_AcceptedCopySurvivesARestartAfterTheRepair(t *testing.T) {
 	e.wantCompleted(t, out, e.dest())
 	// The record is not content.
 	assertFiles(t, e.dest(), orig)
+	if got := treeFiles(t, e.dest()); len(got) != len(orig) {
+		t.Errorf("destination holds %v, want only %v", sortedKeys(got), sortedKeys(orig))
+	}
+}
+
+// acceptAndStop runs the obfuscated job up to an accepted repair and stops
+// it before extracting, leaving the record in the job folder.
+func acceptAndStop(t *testing.T) *procEnv {
+	t.Helper()
+	e, _ := obfuscatedJob(t)
+	e.rep.failStage = stExtract
+	if out := e.process(); out.Status != "" {
+		t.Fatalf("first run: Outcome = %+v, want none\n%s", out, e.st.dump())
+	}
+	if _, err := os.Stat(filepath.Join(e.job.Dir, copiesFile)); err != nil {
+		t.Fatalf("no record after the accepted repair: %v", err)
+	}
+	e.rep = &fakeReporter{}
+	e.job.Start = stVerify
+	return e
+}
+
+func TestProcess_RecordIsVoidOnceTheCopyChanged(t *testing.T) {
+	// A retried download fetched some articles of a8f7e6: the file exists
+	// now, par2 ties none of it to b.bin, so it is no copy of b.bin. The
+	// record was made for an absent file and does not hold any more.
+	e := acceptAndStop(t)
+	writeTestFile(t, filepath.Join(e.job.Dir, "a8f7e6"), pseudoRandom(5000, 77))
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "a8f7e6"))
+}
+
+func TestProcess_CorruptRecordIsIgnored(t *testing.T) {
+	// An unreadable record accepts nothing (the check is only stricter).
+	e := acceptAndStop(t)
+	writeTestFile(t, filepath.Join(e.job.Dir, copiesFile), []byte("{not json"))
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "a8f7e6"))
+}
+
+func TestProcess_RecordNeedsItsTargetCompleteNow(t *testing.T) {
+	// The recorded target b.bin is damaged again on the re-verify: the
+	// record does not hold; the usual rules apply (b.bin is open again, so
+	// a8f7e6 is taken for its copy once more and the repair runs).
+	e := acceptAndStop(t)
+	damageBlocks(t, filepath.Join(e.job.Dir, "b.bin"), 0, 1)
+
+	out := e.process()
+
+	e.wantStages(t, stVerify, stRepair, stExtract, stClean)
+	e.wantCompleted(t, out, e.dest())
+	e.wantLog(t, stRepair, "warn", "a8f7e6")
+}
+
+func TestProcess_Par2TargetNamedLikeTheRecordIsUnsafe(t *testing.T) {
+	// A par2 set must not write our record: a target of that name fails
+	// the job as unsafe.
+	e := newProcEnv(t, fakePar2(t, `echo 'Target: "`+copiesFile+`" - missing.'; echo 'Repair is possible.'; exit 1`))
+	e.add("set.par2", []byte("index"))
+	e.add("a.bin", []byte("a"))
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, reasonUnsafePar2)
 }
 
 func TestProcess_RebuiltLookingTargetWithoutARecordIsNoProof(t *testing.T) {
@@ -3116,7 +3184,7 @@ func TestProcess_RecordedCopyNeedsItsTargetComplete(t *testing.T) {
 	e.scan()
 	e.job.Files = append(e.job.Files, File{Name: "a8f7e6"})
 	e.setBad(map[string]int{"a8f7e6": 25})
-	writeTestFile(t, filepath.Join(e.job.Dir, copiesFile), []byte(`{"copies":["a8f7e6"],"targets":["gone.bin"]}`))
+	writeTestFile(t, filepath.Join(e.job.Dir, copiesFile), []byte(`{"copies":[{"name":"a8f7e6","absent":true}],"targets":["gone.bin"]}`))
 
 	out := e.process()
 

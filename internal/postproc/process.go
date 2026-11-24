@@ -395,6 +395,10 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 			return nil, ru.par2Error(ctx, "Verify", err, res)
 		}
 		results = append(results, res)
+		if slices.Contains(res.Targets, copiesFile) {
+			// A target would overwrite the record of accepted copies.
+			return nil, fail(res.Output, reasonUnsafePar2)
+		}
 		switch res.Code {
 		case Par2Success:
 		case Par2RepairPossible:
@@ -460,6 +464,9 @@ func (ru *run) repair(ctx context.Context, indexes []string) error {
 		res, backups, err := ru.p.deps.Tools.Repair(ctx, ru.j.Dir, argName(idx), extra)
 		ru.backups = append(ru.backups, backups...)
 		ru.par2Results = append(ru.par2Results, res)
+		if slices.Contains(res.Targets, copiesFile) {
+			return fail(res.Output, reasonUnsafePar2)
+		}
 		ru.logOutput(ctx, "par2", res.Output)
 		if err != nil {
 			return ru.par2Error(ctx, "Repair", err, res)
@@ -591,8 +598,9 @@ func (ru *run) checkProtected(ctx context.Context, results []Par2Result) error {
 	if !recordHolds(rec, targets, results) {
 		rec = copyRecord{}
 	}
+	rec.Copies = slices.DeleteFunc(rec.Copies, func(c recordedCopy) bool { return !ru.unchanged(c) })
 	for _, c := range rec.Copies {
-		protected[c] = true
+		protected[c.Name] = true
 	}
 	var bad []string
 	for _, f := range ru.j.Files {
@@ -611,7 +619,9 @@ func (ru *run) checkProtected(ctx context.Context, results []Par2Result) error {
 		// file in the output rather than losing one.
 		ru.log(ctx, levelWarn, fmt.Sprintf("par2 does not name %s, which has missing or damaged articles; it is taken for a renamed copy of %s, which par2 rebuilt. The damaged file is kept.",
 			strings.Join(bad, ", "), strings.Join(open, ", ")))
-		rec.Copies = slices.Compact(slices.Sorted(slices.Values(append(rec.Copies, bad...))))
+		for _, b := range bad {
+			rec.Copies = append(rec.Copies, ru.recordCopy(b))
+		}
 		rec.Targets = slices.Compact(slices.Sorted(slices.Values(append(rec.Targets, open...))))
 		ru.writeCopies(ctx, rec)
 		return nil
@@ -623,8 +633,9 @@ func (ru *run) checkProtected(ctx context.Context, results []Par2Result) error {
 
 // copiesFile records the bad files a repair took for renamed copies of
 // targets it rebuilt, so a re-verify after a pause, restart or retry
-// still accepts them. No NZB file can take the name: SanitizeFileName
-// strips leading dots.
+// still accepts them. No NZB file can take the name (SanitizeFileName
+// strips leading dots), and a par2 set with a target of that name is
+// refused as unsafe.
 const copiesFile = ".ds-copies.json"
 
 // maxCopiesFile caps what is read of copiesFile.
@@ -634,8 +645,42 @@ const maxCopiesFile = 1 << 20
 type copyRecord struct {
 	// Copies are the files taken for copies, Targets the incomplete
 	// targets they were taken for.
-	Copies  []string `json:"copies"`
-	Targets []string `json:"targets"`
+	Copies  []recordedCopy `json:"copies"`
+	Targets []string       `json:"targets"`
+}
+
+// recordedCopy is a file taken for a copy as it was then: absent, or
+// with its size and modification time. A file that changed since (a
+// retried download fetched some of it, and par2 still ties nothing to
+// the target) is no proven copy any more.
+type recordedCopy struct {
+	Name    string `json:"name"`
+	Absent  bool   `json:"absent"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"mtime"`
+}
+
+// recordCopy returns the current state of the job file name.
+func (ru *run) recordCopy(name string) recordedCopy {
+	c := recordedCopy{Name: name}
+	info, err := ru.root.Lstat(name)
+	if err != nil {
+		// Absent or unreadable: an unreadable file never matches later,
+		// since unchanged needs it absent then.
+		c.Absent = errors.Is(err, fs.ErrNotExist)
+		return c
+	}
+	c.Size, c.ModTime = info.Size(), info.ModTime().UnixNano()
+	return c
+}
+
+// unchanged reports whether a recorded copy is as it was recorded.
+func (ru *run) unchanged(c recordedCopy) bool {
+	now := ru.recordCopy(c.Name)
+	if c.Absent || now.Absent {
+		return c.Absent && now.Absent
+	}
+	return now.Size == c.Size && now.ModTime == c.ModTime && c.ModTime != 0
 }
 
 // recordHolds reports whether a recorded acceptance still applies: every
