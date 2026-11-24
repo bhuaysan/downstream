@@ -235,8 +235,8 @@ func TestSettleJobDoneOrdering(t *testing.T) {
 			if !tc.jobDoneFirst {
 				first, second = second, first
 			}
-			e.settle(t.Context(), first.t, first.r, &delivery{server: "fake", bytes: 1000})
-			e.settle(t.Context(), second.t, second.r, &delivery{server: "fake", bytes: 1000})
+			e.settle(t.Context(), first.t, func() result { return first.r }, &delivery{server: "fake", bytes: 1000})
+			e.settle(t.Context(), second.t, func() result { return second.r }, &delivery{server: "fake", bytes: 1000})
 
 			rec, err := st.Job(t.Context(), jv.ID)
 			if err != nil {
@@ -247,7 +247,7 @@ func TestSettleJobDoneOrdering(t *testing.T) {
 			}
 
 			// Settling again (a stray duplicate) must not finish it twice.
-			e.settle(t.Context(), second.t, second.r, &delivery{server: "fake", bytes: 1000})
+			e.settle(t.Context(), second.t, func() result { return second.r }, &delivery{server: "fake", bytes: 1000})
 
 			removed, history := 0, 0
 			timeout := time.After(500 * time.Millisecond)

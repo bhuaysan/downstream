@@ -61,7 +61,7 @@ func unitWrite(t *testing.T, e *Engine, tk task, data []byte) *lease {
 func unitDeliver(t *testing.T, e *Engine, tk task, data []byte) {
 	t.Helper()
 	l := unitWrite(t, e, tk, data)
-	e.settle(t.Context(), tk, e.sched.complete(tk), &delivery{server: "fake", bytes: len(data)})
+	e.settle(t.Context(), tk, func() result { return e.sched.complete(tk) }, &delivery{server: "fake", bytes: len(data)})
 	l.release()
 }
 
@@ -178,7 +178,7 @@ func TestFinishWithFailedCloseResetsFile(t *testing.T) {
 	// b is written and booked; its bit is saved. Another worker finishes
 	// the job before b's own fileDone runs, and closing b fails.
 	lb := unitWrite(t, e, tasks[1], dataB)
-	booked := e.account(tasks[1], e.sched.complete(tasks[1]), &delivery{server: "fake", bytes: len(dataB)})
+	booked := e.account(tasks[1], func() result { return e.sched.complete(tasks[1]) }, &delivery{server: "fake", bytes: len(dataB)})
 	if !booked.finish || !booked.fileDone {
 		t.Fatalf("booking %+v, want the file and the job done", booked)
 	}
@@ -227,7 +227,7 @@ func TestFailedSyncIsNeverRetriedIntoSavedBits(t *testing.T) {
 
 	unitDeliver(t, e, tasks[0], dataA)
 	lb := unitWrite(t, e, tasks[1], dataB)
-	e.account(tasks[1], e.sched.complete(tasks[1]), &delivery{server: "fake", bytes: len(dataB)})
+	e.account(tasks[1], func() result { return e.sched.complete(tasks[1]) }, &delivery{server: "fake", bytes: len(dataB)})
 
 	breakFile(t, lb.writer)
 	if err := e.checkpoint(ctx); err == nil {
@@ -264,7 +264,7 @@ func TestReplacedFileAtFinishIsReset(t *testing.T) {
 
 	unitDeliver(t, e, tasks[0], dataA)
 	lb := unitWrite(t, e, tasks[1], dataB)
-	booked := e.account(tasks[1], e.sched.complete(tasks[1]), &delivery{server: "fake", bytes: len(dataB)})
+	booked := e.account(tasks[1], func() result { return e.sched.complete(tasks[1]) }, &delivery{server: "fake", bytes: len(dataB)})
 	e.fileDone(ctx, booked.job, booked.file, booked.writer)
 	wantStoredFile(t, st, j.rec.ID, "b.bin", 1, int64(len(dataB)))
 
@@ -310,8 +310,8 @@ func TestResumeThatResetsNothingFinishesJob(t *testing.T) {
 	e.mu.Unlock()
 	d := &delivery{server: "fake", bytes: 1000}
 	returnsWithin(t, "settle while paused for a reset", 5*time.Second, func() {
-		e.settle(ctx, tasks[0], ra, d)
-		e.settle(ctx, tasks[1], rb, d)
+		e.settle(ctx, tasks[0], func() result { return ra }, d)
+		e.settle(ctx, tasks[1], func() result { return rb }, d)
 	})
 	wantPausedWithWarning(t, st, j.rec.ID)
 
@@ -447,7 +447,7 @@ func TestReopenedFileMustBeTheOneWritten(t *testing.T) {
 			if err := l.writer.write(halfPart(0, n), 0); err != nil {
 				t.Fatalf("write: %v", err)
 			}
-			e.settle(ctx, tasks[0], e.sched.complete(tasks[0]), &delivery{server: "fake", bytes: n})
+			e.settle(ctx, tasks[0], func() result { return e.sched.complete(tasks[0]) }, &delivery{server: "fake", bytes: n})
 			l.release()
 
 			e.mu.Lock()
@@ -530,7 +530,7 @@ func TestFileWithoutDoneSegmentsMayBeCreatedAgain(t *testing.T) {
 	if err := l.writer.write(halfPart(0, n), 0); err != nil {
 		t.Fatalf("write again: %v", err)
 	}
-	e.settle(ctx, tasks[0], e.sched.complete(tasks[0]), &delivery{server: "fake", bytes: n})
+	e.settle(ctx, tasks[0], func() result { return e.sched.complete(tasks[0]) }, &delivery{server: "fake", bytes: n})
 	l.release()
 	e.mu.Lock()
 	ok := e.intact(j, f)

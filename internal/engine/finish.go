@@ -18,12 +18,13 @@ type delivery struct {
 	damaged bool
 }
 
-// settle books a result the scheduler returned and does what it
-// finished: the file (fileDone) and the job (finishDownload). d is set for
-// a delivered segment. A worker calls it while it holds its lease, so a
-// held job has no result that is not booked.
-func (e *Engine) settle(ctx context.Context, t task, r result, d *delivery) {
-	b := e.account(t, r, d)
+// settle reports a task to the scheduler with report, books the result
+// and does what it finished: the file (fileDone) and the job
+// (finishDownload). d is set for a delivered segment. A worker calls it
+// while it holds its lease, so a held job has no result that is not
+// booked.
+func (e *Engine) settle(ctx context.Context, t task, report func() result, d *delivery) {
+	b := e.account(t, report, d)
 	e.followUp(ctx, b)
 }
 
@@ -39,12 +40,16 @@ type booking struct {
 	finish bool
 }
 
-// account books a result. It returns a zero booking when the job left
-// the queue.
-func (e *Engine) account(t task, r result, d *delivery) booking {
+// account reports a task to the scheduler with report and books the
+// result under one hold of e.mu, as changeServers does. Otherwise a
+// result that finishes the job could be booked, and the job handed to
+// post-processing or checkpointed, before an earlier result of the same
+// job (a damaged or missing segment) is counted. It returns a zero
+// booking when the job left the queue.
+func (e *Engine) account(t task, report func() result, d *delivery) booking {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.accountLocked(t, r, d)
+	return e.accountLocked(t, report(), d)
 }
 
 // accountLocked updates the counters of a result (doc.go "End of a
