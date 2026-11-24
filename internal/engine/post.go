@@ -376,8 +376,8 @@ func (r postReporter) Stage(ctx context.Context, jobID string, stage store.JobSt
 	if err := e.deps.Store.SetJobState(sctx, jobID, stage, ""); err != nil {
 		return fmt.Errorf("save stage %s of job %s: %w", stage, jobID, err)
 	}
-	again := j.rec.State == stage // a retry or restart already recorded the stage
-	j.rec.State = stage
+	again := j.rec.State == stage        // a retry or restart already recorded the stage
+	j.rec.State, j.postStalls = stage, 0 // the run works: a later stall is news
 	j.stageProgress.Store(0)
 	if !again {
 		if err := e.deps.Store.StartStage(sctx, jobID, stage, time.Now()); err != nil {
@@ -439,13 +439,6 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	now := time.Now()
-	if state != store.StateQueued {
-		// The stage row tells a restart that the job waits for
-		// post-processing even when it is paused before Process starts.
-		if err := e.deps.Store.StartStage(ctx, id, state, now); err != nil {
-			e.log.ErrorContext(ctx, "save job stage", "job", id, "err", err)
-		}
-	}
 	j, sj, err := e.loadRetried(ctx, rec)
 	if errors.Is(err, errUnloadable) { // failed again by loadRetried
 		return JobView{}, fmt.Errorf("retry job %s: %w: %w", id, ErrInvalidState, err)
@@ -453,6 +446,13 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	if err != nil {
 		e.undoRetry(ctx, failed)
 		return JobView{}, fmt.Errorf("retry job %s: %w", id, err)
+	}
+	if j.postStart != "" {
+		// The stage row tells a restart that the job waits for
+		// post-processing even when it is paused before Process starts.
+		if err := e.deps.Store.StartStage(ctx, id, state, now); err != nil {
+			e.log.ErrorContext(ctx, "save job stage", "job", id, "err", err)
+		}
 	}
 	// The retry is a new run: its duration counts from now. A download
 	// starts it with its first segment (startDownloading), or below when

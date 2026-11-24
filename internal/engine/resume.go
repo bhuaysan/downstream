@@ -291,6 +291,12 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 			}
 			j.rec.State = store.StateQueued
 		}
+		// The last stage row must say downloading, or the next start
+		// takes the job for one waiting for post-processing again.
+		if err := e.deps.Store.StartStage(ctx, rec.ID, store.StateDownloading, time.Now()); err != nil {
+			j.cancel()
+			return loadedJob{}, fmt.Errorf("save stage: %w", err)
+		}
 	}
 	l := loadedJob{job: j, sched: sj, post: post}
 	for _, i := range cleared {
