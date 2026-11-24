@@ -1,13 +1,20 @@
 package postproc
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
 	"slices"
 	"strconv"
 )
+
+// ErrUnsafePar2 means par2 reported a target file name that tried to
+// leave the job directory (an absolute path or "..") and rewrote it. The
+// result is returned with it; the job should fail.
+var ErrUnsafePar2 = errors.New("postproc: par2 set has unsafe file names")
 
 // Par2Code is a par2cmdline exit code (docs/specs/external-tools.md,
 // "Exit codes": libpar2.h enum Result).
@@ -49,14 +56,13 @@ func (t *Tools) Repair(ctx context.Context, dir, index string, extra []string) (
 		return Par2Result{}, nil, err
 	}
 	res, err = t.runPar2(ctx, "r", dir, index, extra)
-	if err != nil {
-		return res, nil, err
+	// Backups are reported on the error path too (a cancelled run may
+	// have moved files aside already), so cleanup does not lose them.
+	after, listErr := topLevelNames(dir)
+	if listErr != nil {
+		return res, nil, errors.Join(err, listErr)
 	}
-	after, err := topLevelNames(dir)
-	if err != nil {
-		return res, nil, err
-	}
-	return res, newBackups(before, after), nil
+	return res, newBackups(before, after), err
 }
 
 func (t *Tools) runPar2(ctx context.Context, verb, dir, index string, extra []string) (Par2Result, error) {
@@ -75,6 +81,13 @@ func (t *Tools) runPar2(ctx context.Context, verb, dir, index string, extra []st
 		return Par2Result{}, fmt.Errorf("par2 %s: %w", verb, err)
 	}
 	res := Par2Result{Code: Par2Code(code), NeedBlocks: -1, Output: tail(out, MaxOutput)}
+	// par2cmdline rewrites a file name that starts with "/" or contains
+	// "../" and says so (docs/specs/external-tools.md, "Local checks").
+	// Such a name is only in a hostile set, so the set is not trusted
+	// further.
+	if bytes.Contains(out, []byte("Found attempt to write")) {
+		return res, fmt.Errorf("par2 %s: %w", verb, ErrUnsafePar2)
+	}
 	if res.Code == Par2RepairNotPossible {
 		if n, ok := parseNeedBlocks(out); ok {
 			res.NeedBlocks = n

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -193,11 +194,11 @@ const watchInterval = 2 * time.Second
 // Extract extracts set from dir into dest (an absolute folder inside
 // dir) with unrar or 7z. password "" means "never prompt" (unrar -p-, 7z
 // -p). limit caps the bytes written to dest: Extract checks the listed
-// size first and watches dest while the tool runs, cancelling it beyond
-// limit (ErrUnpackTooLarge). An encrypted archive without the right
-// password returns ErrPasswordRequired; a missing tool ErrToolMissing.
-// Any other non-zero exit except a warning is returned as an error that
-// carries the result.
+// size and entry count first and watches dest while the tool runs,
+// cancelling it beyond limit or MaxEntries (ErrUnpackTooLarge). An
+// encrypted archive without the right password returns
+// ErrPasswordRequired; a missing tool ErrToolMissing. Any other non-zero
+// exit except a warning is returned as an error that carries the result.
 func (t *Tools) Extract(ctx context.Context, dir string, set ArchiveSet, dest, password string, limit int64) (ExtractResult, error) {
 	name := ToolUnrar
 	if set.Format == Format7z {
@@ -210,13 +211,12 @@ func (t *Tools) Extract(ctx context.Context, dir string, set ArchiveSet, dest, p
 	if err := checkArg(set.First); err != nil {
 		return ExtractResult{}, fmt.Errorf("extract: %w", err)
 	}
-
-	total, err := listedSize(ctx, bin, dir, set, password)
-	if err != nil {
-		return ExtractResult{}, fmt.Errorf("list %s: %w", set.First, err)
+	if rel, err := filepath.Rel(dir, dest); err != nil || !filepath.IsAbs(dest) || rel == "." || !filepath.IsLocal(rel) {
+		return ExtractResult{}, fmt.Errorf("extract %s: destination %q is not an absolute folder inside %q", set.First, dest, dir)
 	}
-	if total > limit {
-		return ExtractResult{}, fmt.Errorf("extract %s: the archive lists %d bytes, limit is %d: %w", set.First, total, limit, ErrUnpackTooLarge)
+
+	if _, err := listArchive(ctx, bin, dir, set, password, limit); err != nil {
+		return ExtractResult{}, fmt.Errorf("list %s: %w", set.First, err)
 	}
 
 	args := extractArgs(set, dest, password)
@@ -234,13 +234,34 @@ func (t *Tools) Extract(ctx context.Context, dir string, set ArchiveSet, dest, p
 		// 1 is a warning for both tools: unrar skipped unsafe links, 7z
 		// could not do something small (docs/postproc.md, "Results").
 		return res, nil
-	case code == 11, code == 255, bytes.Contains(out, []byte("Wrong password")):
-		// unrar 11 and "Wrong password?" from 7z; 255 is the break a
-		// prompt without a password ends in (docs/specs/external-tools.md,
-		// "Local checks").
+	case passwordFailure(set.Format, code, out):
 		return res, fmt.Errorf("extract %s: %w", set.First, ErrPasswordRequired)
 	}
 	return res, fmt.Errorf("extract: %s exited with code %d", strings.Join(maskPassword(append([]string{filepath.Base(bin)}, args...)), " "), code)
+}
+
+// passwordFailure says whether a failed run means "needs a password".
+// unrar exits 11 for a wrong password and 255 when a prompt was aborted
+// (docs/specs/external-tools.md, "Local checks"); 7z exits 2 with an
+// "ERROR: Wrong password?" line. The text must start a line, so a file
+// named "Wrong password" in the output does not count.
+func passwordFailure(format ArchiveFormat, code int, out []byte) bool {
+	if code == 11 || code == 255 {
+		return true
+	}
+	prefix := "Wrong password"
+	if format == Format7z {
+		if code != 2 {
+			return false
+		}
+		prefix = "ERROR: Wrong password"
+	}
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		if bytes.HasPrefix(bytes.TrimSpace(line), []byte(prefix)) {
+			return true
+		}
+	}
+	return false
 }
 
 // extractArgs builds the command line (docs/postproc.md, "Running the
@@ -261,8 +282,9 @@ func rarPassword(password string) string {
 }
 
 // runWatched runs the tool and, every watchInterval, sums the regular
-// files in dest; beyond limit it kills the tool and returns
-// ErrUnpackTooLarge. Its watcher goroutine ends before runWatched returns.
+// files and counts the entries in dest; beyond limit or MaxEntries it
+// kills the tool and returns ErrUnpackTooLarge. Its watcher goroutine
+// ends before runWatched returns.
 func runWatched(ctx context.Context, bin, dir string, args []string, dest string, limit int64) (out []byte, code int, err error) {
 	rctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -278,8 +300,10 @@ func runWatched(ctx context.Context, bin, dir string, args []string, dest string
 			case <-rctx.Done():
 				return
 			case <-ticker.C:
-				if treeBytes(dest) > limit {
-					cancel(fmt.Errorf("%s holds more than %d bytes: %w", filepath.Base(dest), limit, ErrUnpackTooLarge))
+				size, entries := treeSize(rctx, dest)
+				if size > limit || entries > MaxEntries {
+					cancel(fmt.Errorf("%s holds %d bytes in %d entries, limits are %d and %d: %w",
+						filepath.Base(dest), size, entries, limit, MaxEntries, ErrUnpackTooLarge))
 					return
 				}
 			}
@@ -291,73 +315,154 @@ func runWatched(ctx context.Context, bin, dir string, args []string, dest string
 	return out, code, err
 }
 
-// treeBytes sums the regular files below dir without following links.
-// The tool is writing at the same time, so entries that vanish or cannot
-// be read are skipped: this is an estimate that only has to catch a size
-// bomb.
-func treeBytes(dir string) int64 {
-	var total int64
-	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || !d.Type().IsRegular() {
+// treeSize sums the regular files below dir and counts every entry,
+// without following links, and stops when ctx ends. The tool is writing
+// at the same time, so entries that vanish or cannot be read are skipped:
+// this is an estimate that only has to catch a size or entry bomb.
+func treeSize(ctx context.Context, dir string) (size int64, entries int) {
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		if err != nil {
 			return nil //nolint:nilerr // see the function comment: unreadable entries are skipped
 		}
-		if info, err := d.Info(); err == nil {
-			total += info.Size()
+		if p != dir {
+			entries++
+		}
+		if d.Type().IsRegular() {
+			if info, err := d.Info(); err == nil {
+				size += info.Size()
+			}
 		}
 		return nil
 	})
-	return total
+	return size, entries
 }
 
-var (
-	// unrar lt prints one "Size: N" line per entry; "Packed size:" does
-	// not match. A file that is split over volumes is listed once.
-	reRarSize = regexp.MustCompile(`(?m)^\s*Size:\s*([0-9]+)\s*$`)
-	// 7z l -slt prints one "Size = N" line per entry.
-	re7zSize = regexp.MustCompile(`(?m)^Size = ([0-9]+)\s*$`)
-)
+// maxListLine bounds the part of one listing line that is kept; the
+// lines we parse are short.
+const maxListLine = 4096
 
-// listedSize adds up the unpacked sizes the archive lists (unrar lt,
-// 7z l -slt). A listing that fails for another reason than ctx (an
-// encrypted header, a damaged archive) counts as 0: the extraction that
-// follows reports the real error, and its size watcher still applies.
-func listedSize(ctx context.Context, bin, dir string, set ArchiveSet, password string) (int64, error) {
-	var args []string
-	re := reRarSize
-	if set.Format == FormatRar {
-		args = []string{"lt", rarPassword(password), set.First}
-	} else {
-		args = []string{"l", "-slt", "-p" + password, set.First}
-		re = re7zSize
-	}
-	out, code, err := runTool(ctx, bin, dir, args)
-	if err != nil {
-		if ctx.Err() != nil {
-			return 0, err
+// listing parses the output of "unrar lt" or "7z l -slt" as it arrives,
+// so a hostile archive with millions of entries costs no memory. It adds
+// up the "Size" of every entry.
+type listing struct {
+	sevenZ bool
+	// inEntries is set for 7z after the first "----------" line: before
+	// it the properties describe the archive itself.
+	inEntries bool
+	total     int64
+	entries   int
+	// tooLarge is set when the sizes overflow or the entries pass
+	// MaxEntries; parsing stops then.
+	tooLarge bool
+	// bad is the first line that could not be parsed.
+	bad     string
+	pending []byte
+	// skipping drops the rest of an over-long line.
+	skipping bool
+}
+
+func (l *listing) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, '\n')
+		if i < 0 {
+			if !l.skipping {
+				l.pending = append(l.pending, p...)
+				if len(l.pending) > maxListLine {
+					l.pending, l.skipping = l.pending[:0], true
+				}
+			}
+			break
 		}
-		return 0, nil
+		if !l.skipping {
+			l.pending = append(l.pending, p[:i]...)
+			if len(l.pending) <= maxListLine {
+				l.line(string(l.pending))
+			}
+		}
+		l.pending, l.skipping = l.pending[:0], false
+		p = p[i+1:]
+	}
+	return n, nil
+}
+
+// line handles one listing line.
+func (l *listing) line(line string) {
+	if l.tooLarge {
+		return
+	}
+	line = strings.TrimRight(line, "\r")
+	var value string
+	if l.sevenZ {
+		if line == "----------" {
+			l.inEntries = true
+			return
+		}
+		v, ok := strings.CutPrefix(line, "Size = ")
+		if !l.inEntries || !ok {
+			return
+		}
+		value = v
+	} else {
+		v, ok := strings.CutPrefix(strings.TrimSpace(line), "Size:")
+		if !ok {
+			return
+		}
+		value = strings.TrimSpace(v)
+	}
+	size, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || size < 0 {
+		if l.bad == "" {
+			l.bad = line
+		}
+		return
+	}
+	l.entries++
+	if l.entries > MaxEntries || size > math.MaxInt64-l.total {
+		l.tooLarge = true
+		return
+	}
+	l.total += size
+}
+
+// listArchive lists the archive (unrar lt, 7z l -slt) and returns the
+// total unpacked size. An archive that lists more than limit bytes or
+// MaxEntries entries is ErrUnpackTooLarge. A listing that fails or shows
+// nothing we understand is an error: an archive we cannot list is not
+// extracted blind.
+func listArchive(ctx context.Context, bin, dir string, set ArchiveSet, password string, limit int64) (int64, error) {
+	l := &listing{sevenZ: set.Format == Format7z}
+	var args []string
+	if l.sevenZ {
+		args = []string{"l", "-slt", "-p" + password, set.First}
+	} else {
+		args = []string{"lt", rarPassword(password), set.First}
+	}
+	tailOut := &tailBuffer{max: MaxOutput}
+	code, err := runToolTo(ctx, bin, dir, args, io.MultiWriter(l, tailOut))
+	if err != nil {
+		return 0, err
 	}
 	if code != 0 {
-		return 0, nil
-	}
-	if set.Format == Format7z {
-		// Everything before the first "----------" line describes the
-		// archive itself, not an entry.
-		_, entries, found := bytes.Cut(out, []byte("\n----------\n"))
-		if !found {
-			return 0, nil
+		if passwordFailure(set.Format, code, tail(tailOut.buf, MaxOutput)) {
+			return 0, ErrPasswordRequired
 		}
-		out = entries
+		return 0, fmt.Errorf("%s exited with code %d", filepath.Base(bin), code)
 	}
-	var total int64
-	for _, m := range re.FindAllSubmatch(out, -1) {
-		n, err := strconv.ParseInt(string(m[1]), 10, 64)
-		if err != nil {
-			return 0, fmt.Errorf("size %q in the listing: %w", m[1], err)
-		}
-		total += n
+	switch {
+	case l.tooLarge:
+		return 0, fmt.Errorf("the archive lists more than %d entries or overflows the size: %w", MaxEntries, ErrUnpackTooLarge)
+	case l.bad != "":
+		return 0, fmt.Errorf("cannot parse the size in %q", l.bad)
+	case l.entries == 0:
+		return 0, errors.New("the listing shows no entries")
+	case l.total > limit:
+		return 0, fmt.Errorf("the archive lists %d bytes, limit is %d: %w", l.total, limit, ErrUnpackTooLarge)
 	}
-	return total, nil
+	return l.total, nil
 }
 
 // Removed is an entry the tree check deleted.
@@ -377,8 +482,15 @@ func checkTree(ctx context.Context, root *os.Root, dir string) (removed []Remove
 	if !filepath.IsLocal(dir) {
 		return nil, 0, 0, fmt.Errorf("check %q: not a folder inside the job directory", dir)
 	}
-	// OpenRoot resolves links only inside root, so a link at dir that
-	// points out of the job directory fails here.
+	// A link at dir is not followed: it must be a real folder.
+	info, err := root.Lstat(dir)
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("check %s: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return nil, 0, 0, fmt.Errorf("check %s: not a folder", dir)
+	}
+	// OpenRoot resolves links only inside root as well.
 	sub, err := root.OpenRoot(dir)
 	if err != nil {
 		return nil, 0, 0, fmt.Errorf("check %s: %w", dir, err)
@@ -387,6 +499,15 @@ func checkTree(ctx context.Context, root *os.Root, dir string) (removed []Remove
 
 	var walk func(rel string) error
 	walk = func(rel string) error {
+		// An archive can make a folder unreadable (mode 000); the owner
+		// gets access back so the contents can be checked and deleted.
+		dirInfo, err := sub.Lstat(rel)
+		if err != nil {
+			return fmt.Errorf("stat %s: %w", rel, err)
+		}
+		if err := sanitizeMode(sub, rel, dirInfo); err != nil {
+			return err
+		}
 		f, err := sub.Open(rel)
 		if err != nil {
 			return fmt.Errorf("open %s: %w", rel, err)
@@ -396,7 +517,7 @@ func checkTree(ctx context.Context, root *os.Root, dir string) (removed []Remove
 			batch, rerr := f.ReadDir(readDirBatch)
 			for _, de := range batch {
 				if err := ctx.Err(); err != nil {
-					return err
+					return fmt.Errorf("check %s: %w", dir, err)
 				}
 				p := path.Join(rel, de.Name())
 				info, err := de.Info()
@@ -420,6 +541,9 @@ func checkTree(ctx context.Context, root *os.Root, dir string) (removed []Remove
 					}
 					continue
 				}
+				if err := sanitizeMode(sub, p, info); err != nil {
+					return err
+				}
 				bytes += info.Size()
 			}
 			if errors.Is(rerr, io.EOF) {
@@ -434,6 +558,24 @@ func checkTree(ctx context.Context, root *os.Root, dir string) (removed []Remove
 		return removed, entries, bytes, fmt.Errorf("check %s: %w", dir, err)
 	}
 	return removed, entries, bytes, nil
+}
+
+// sanitizeMode clears the setuid, setgid and sticky bits and world
+// write permission of a kept entry, and gives the owner full access to a
+// folder.
+func sanitizeMode(root *os.Root, name string, info fs.FileInfo) error {
+	mode := info.Mode()
+	want := mode.Perm() &^ 0o002
+	if mode.IsDir() {
+		want |= 0o700
+	}
+	if want == mode&(fs.ModePerm|fs.ModeSetuid|fs.ModeSetgid|fs.ModeSticky) {
+		return nil
+	}
+	if err := root.Chmod(name, want); err != nil {
+		return fmt.Errorf("chmod %s: %w", name, err)
+	}
+	return nil
 }
 
 // readDirBatch is how many directory entries checkTree reads at once.

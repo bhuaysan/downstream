@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -130,12 +132,18 @@ func discoverOne(ctx context.Context, s toolSpec) ToolStatus {
 
 // Status returns the status of par2, unrar and 7z, in that order.
 func (t *Tools) Status() []ToolStatus {
+	if t == nil {
+		return nil
+	}
 	return t.status
 }
 
 // Path returns the resolved binary of a tool, or "" and false when it is
 // not available.
 func (t *Tools) Path(name ToolName) (string, bool) {
+	if t == nil {
+		return "", false
+	}
 	for _, s := range t.status {
 		if s.Name == name && s.Available {
 			return s.Path, true
@@ -181,28 +189,56 @@ func tail(b []byte, n int) []byte {
 // runTool runs bin with args in dir ("" = the current directory) with
 // stdin empty and stdout and stderr merged. It returns the tail of the
 // output and the exit code. A non-zero exit is not an error; err is set
-// when the tool could not run or ctx ended (then it is context.Cause(ctx),
-// so a caller that cancels with a cause can tell why).
+// when the tool could not run or ctx ended (then it wraps
+// context.Cause(ctx), so a caller that cancels with a cause can tell
+// why).
 func runTool(ctx context.Context, bin, dir string, args []string) (out []byte, code int, err error) {
+	buf := &tailBuffer{max: captureMax}
+	code, err = runToolTo(ctx, bin, dir, args, buf)
+	return tail(buf.buf, captureMax), code, err
+}
+
+// runToolTo is runTool with the merged output going to w. w is written
+// from one goroutine at a time.
+//
+// The tool gets a minimal environment, not the daemon's, and runs in its
+// own process group that is killed as a whole, so helpers it started die
+// with it.
+func runToolTo(ctx context.Context, bin, dir string, args []string, w io.Writer) (code int, err error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = dir
 	cmd.WaitDelay = waitDelay
-	buf := &tailBuffer{max: captureMax}
-	cmd.Stdout, cmd.Stderr = buf, buf
+	cmd.Env = toolEnv()
+	setProcessGroup(cmd)
+	cmd.Stdout, cmd.Stderr = w, w
 
 	runErr := cmd.Run()
-	out = tail(buf.buf, captureMax)
 	if runErr == nil {
-		return out, 0, nil
+		return 0, nil
 	}
 	if ctx.Err() != nil {
-		return out, -1, fmt.Errorf("stopped: %w", context.Cause(ctx))
+		return -1, fmt.Errorf("stopped: %w", context.Cause(ctx))
 	}
 	var ee *exec.ExitError
 	if errors.As(runErr, &ee) {
-		return out, ee.ExitCode(), nil
+		return ee.ExitCode(), nil
 	}
-	return out, -1, fmt.Errorf("run %s: %w", filepath.Base(bin), runErr)
+	return -1, fmt.Errorf("run %s: %w", filepath.Base(bin), runErr)
+}
+
+// toolEnv is the environment of a tool: a PATH to find helpers, HOME and
+// TMPDIR for its own files, and a fixed locale so its output is English
+// (the texts we match, docs/specs/external-tools.md "Verified output
+// texts") and file names stay UTF-8. The daemon's other variables, such as
+// the API key, do not reach the tools.
+func toolEnv() []string {
+	env := []string{"LC_ALL=C.UTF-8"}
+	for _, k := range []string{"PATH", "HOME", "TMPDIR"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 // checkArg rejects a file name that a tool would read as an option

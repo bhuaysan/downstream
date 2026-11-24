@@ -158,7 +158,9 @@ func copyAndRemove(ctx context.Context, src, dst string) error {
 
 	if err := copyNode(ctx, srcRoot, srcName, dstRoot, dstName, true); err != nil {
 		if !errors.Is(err, errDestTaken) {
-			_ = dstRoot.RemoveAll(dstName)
+			if rmErr := dstRoot.RemoveAll(dstName); rmErr != nil {
+				err = errors.Join(err, fmt.Errorf("remove the partial copy %s: %w", dst, rmErr))
+			}
 		}
 		return err
 	}
