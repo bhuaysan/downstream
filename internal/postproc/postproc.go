@@ -141,6 +141,9 @@ type Deps struct {
 // engine runs one job at a time.
 type Processor struct {
 	deps Deps
+	// freeSpace reports the free bytes of the file system of a folder;
+	// tests replace it to reach the disk-space cap.
+	freeSpace func(dir string) (int64, error)
 }
 
 // New returns a Processor.
@@ -148,7 +151,7 @@ func New(d Deps) *Processor {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Processor{deps: d}
+	return &Processor{deps: d, freeSpace: freeSpace}
 }
 
 // Failure reasons (Outcome.FailureReason). They are plain language for

@@ -203,6 +203,8 @@ type procEnv struct {
 	tools *Tools
 	// folder is the folder of the job's category.
 	folder string
+	// free replaces the free-space lookup when set.
+	free func(dir string) (int64, error)
 }
 
 // newProcEnv returns a job in an empty job directory that starts at
@@ -297,7 +299,11 @@ func (e *procEnv) process() Outcome {
 }
 
 func (e *procEnv) processCtx(ctx context.Context) Outcome {
-	return New(Deps{Store: e.st, Tools: e.tools}).Process(ctx, e.job, e.rep)
+	p := New(Deps{Store: e.st, Tools: e.tools})
+	if e.free != nil {
+		p.freeSpace = e.free
+	}
+	return p.Process(ctx, e.job, e.rep)
 }
 
 // before returns the regular files of the job directory.
@@ -2553,4 +2559,43 @@ func TestProcess_ResumeAtCleaningKeepsADifferentFileOfTheSameSize(t *testing.T) 
 
 	e.wantCompleted(t, out, dest)
 	assertFiles(t, dest, map[string][]byte{"info.nfo": []byte("first"), "info.2.nfo": []byte("other")})
+}
+
+func TestProcess_FreeDiskSpaceCapsTheUnpack(t *testing.T) {
+	// postproc.go: the limit is min(ratio cap − bytes in _unpack, free disk
+	// space); ErrUnpackTooLarge with the free space as the smaller limit
+	// fails with reasonNoSpace. A failed free-space lookup leaves only the
+	// ratio cap.
+	data := pseudoRandom(4000, 11)
+	for _, tt := range []struct {
+		name string
+		free func(string) (int64, error)
+		want string // "" = completed
+	}{
+		{"less free space than the archive", func(string) (int64, error) { return 3000, nil }, reasonNoSpace},
+		{"no free space at all", func(string) (int64, error) { return 0, nil }, reasonNoSpace},
+		{"enough free space", func(string) (int64, error) { return 5000, nil }, ""},
+		{"free space unknown", func(string) (int64, error) { return 0, errors.New("statfs failed") }, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newProcEnv(t, toolsWith(t, ToolUnrar))
+			writeRAR5(t, e.job.Dir, "a.rar", []rarEntry{{Name: "a.bin", Data: data}})
+			e.scan()
+			e.job.SizeBytes = 1 << 20 // the ratio cap is far above the archive
+			e.free = tt.free
+			before := e.before()
+
+			out := e.process()
+
+			if tt.want == "" {
+				e.wantCompleted(t, out, e.dest())
+				assertFiles(t, e.dest(), map[string][]byte{"a.bin": data})
+				return
+			}
+			e.wantStages(t, stVerify, stExtract)
+			e.wantFailed(t, out, stExtract, tt.want)
+			e.wantDirIs(t, before)
+			e.wantNothingMoved(t)
+		})
+	}
 }

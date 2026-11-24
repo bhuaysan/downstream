@@ -587,7 +587,7 @@ func toolFailure(s ArchiveSet) error {
 // free disk space set it.
 func (ru *run) limit(ctx context.Context, u *unpacker) (int64, bool) {
 	limit := u.ratioCap - u.used
-	free, err := freeSpace(ru.j.Dir)
+	free, err := ru.p.freeSpace(ru.j.Dir)
 	if err != nil {
 		// Safe to go on: the ratio cap still bounds the extraction.
 		ru.p.deps.Logger.WarnContext(ctx, "read free disk space", "job", ru.j.ID, "err", err)
