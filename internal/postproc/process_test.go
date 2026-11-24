@@ -2538,3 +2538,19 @@ func TestProcess_SetOutputPathErrorGivesNoOutcomeAndFreesTheFolder(t *testing.T)
 		t.Errorf("completed folder holds %v (%v), want nothing", entries, err)
 	}
 }
+
+func TestProcess_ResumeAtCleaningKeepsADifferentFileOfTheSameSize(t *testing.T) {
+	// alreadyMoved compares bytes: a different file of the same name and
+	// size at the destination is not taken for the finished copy.
+	e := newProcEnv(t, toolsWith(t))
+	e.job.Start = stClean
+	dest := filepath.Join(e.job.CompletedDir, "Some.Release")
+	e.job.OutputPath = dest
+	writeTestFile(t, filepath.Join(dest, "info.nfo"), []byte("first"))
+	e.add("info.nfo", []byte("other"))
+
+	out := e.process()
+
+	e.wantCompleted(t, out, dest)
+	assertFiles(t, dest, map[string][]byte{"info.nfo": []byte("first"), "info.2.nfo": []byte("other")})
+}

@@ -1,9 +1,11 @@
 package postproc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"math"
 	"os"
@@ -768,7 +770,8 @@ func (ru *run) renameFree(from, to string) error {
 			// Folders of the same name from several archives are merged,
 			// as one extraction into a shared folder would.
 			// Never into a folder that holds from (an archive folder
-			// named like the temporary folder it was extracted into).
+			// named like the temporary folder it was extracted into);
+			// such a folder gets the next ".N" name instead.
 			inside := strings.HasPrefix(from, cand+"/")
 			if src, serr := ru.root.Lstat(from); n == 1 && !inside && serr == nil && src.IsDir() && info.IsDir() {
 				return ru.mergeDir(from, cand)
@@ -859,12 +862,16 @@ func (ru *run) clean(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if ru.root != nil {
-		if err := ru.moveContent(ctx, dest); err != nil {
-			return "", err
+		err := ru.moveContent(ctx, dest)
+		// Also after a failed or stopped move: a job that is deleted
+		// then must not leave the staging folder behind.
+		if rmErr := removePartials(dest); rmErr != nil {
+			// Safe to go on: only partial copies are in it, and a resumed
+			// cleaning tries again.
+			ru.p.deps.Logger.WarnContext(ctx, "remove the staging folder", "job", ru.j.ID, "err", rmErr)
 		}
-		if err := removePartials(dest); err != nil {
-			// Safe to go on: only an empty staging folder is left.
-			ru.log(ctx, levelWarn, fmt.Sprintf("The staging folder of the move could not be deleted: %v", err))
+		if err != nil {
+			return "", err
 		}
 		if err := ru.removeJobDir(); err != nil {
 			// Safe to go on: everything is at the destination; only
@@ -945,7 +952,10 @@ func (ru *run) moveContent(ctx context.Context, dest string) error {
 	}
 	for i, src := range srcs {
 		if ru.j.OutputPath != "" {
-			done, err := ru.alreadyMoved(src, filepath.Join(dest, filepath.Base(src)))
+			done, err := ru.alreadyMoved(ctx, src, filepath.Join(dest, filepath.Base(src)))
+			if ctx.Err() != nil {
+				return errStopped
+			}
 			if err != nil {
 				return fail(nil, reasonMove, dest, err)
 			}
@@ -965,10 +975,11 @@ func (ru *run) moveContent(ctx context.Context, dest string) error {
 }
 
 // alreadyMoved handles a file that a crashed cleaning had copied to dst
-// but not yet removed from the job directory: a regular file of the same
-// size at dst is the finished copy (copies are renamed into place only
-// when complete), so the source is removed instead of copied again.
-func (ru *run) alreadyMoved(src, dst string) (bool, error) {
+// but not yet removed from the job directory: a regular file at dst with
+// the same bytes is the finished copy (copies are renamed into place
+// only when complete), so the source is removed instead of copied again.
+// A different file of that name keeps both (moveEntry adds ".N").
+func (ru *run) alreadyMoved(ctx context.Context, src, dst string) (bool, error) {
 	si, err := ru.root.Lstat(src)
 	if err != nil {
 		return false, fmt.Errorf("check %s: %w", src, err)
@@ -983,10 +994,50 @@ func (ru *run) alreadyMoved(src, dst string) (bool, error) {
 	if !si.Mode().IsRegular() || !di.Mode().IsRegular() || si.Size() != di.Size() {
 		return false, nil
 	}
+	same, err := ru.sameBytes(ctx, src, dst)
+	if err != nil || !same {
+		return false, err
+	}
 	if err := ru.root.Remove(src); err != nil {
 		return false, fmt.Errorf("remove %s, which was moved already: %w", src, err)
 	}
 	return true, nil
+}
+
+// sameBytes compares the file src in the job directory with the file
+// dst, checking ctx between blocks.
+func (ru *run) sameBytes(ctx context.Context, src, dst string) (bool, error) {
+	a, err := ru.root.Open(src)
+	if err != nil {
+		return false, fmt.Errorf("open %s: %w", src, err)
+	}
+	defer func() { _ = a.Close() }()
+	b, err := os.Open(dst) //nolint:gosec // dst is in the job's own destination folder
+	if err != nil {
+		return false, fmt.Errorf("open %s: %w", dst, err)
+	}
+	defer func() { _ = b.Close() }()
+	bufA, bufB := make([]byte, copyBlock), make([]byte, copyBlock)
+	for {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		na, errA := io.ReadFull(a, bufA)
+		nb, errB := io.ReadFull(b, bufB)
+		if !bytes.Equal(bufA[:na], bufB[:nb]) {
+			return false, nil
+		}
+		endA := errors.Is(errA, io.EOF) || errors.Is(errA, io.ErrUnexpectedEOF)
+		endB := errors.Is(errB, io.EOF) || errors.Is(errB, io.ErrUnexpectedEOF)
+		switch {
+		case errA != nil && !endA:
+			return false, fmt.Errorf("read %s: %w", src, errA)
+		case errB != nil && !endB:
+			return false, fmt.Errorf("read %s: %w", dst, errB)
+		case endA || endB:
+			return endA && endB, nil
+		}
+	}
 }
 
 // junk returns the top-level names that are not moved: par2 backups

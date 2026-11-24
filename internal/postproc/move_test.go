@@ -274,7 +274,10 @@ func otherFilesystem(t *testing.T, base string) string {
 	if err != nil {
 		t.Skipf("no second file system: %v", err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		_ = os.RemoveAll(dir)
+		_ = os.RemoveAll(partialDir(dir))
+	})
 
 	probe := filepath.Join(base, "xdev-probe")
 	writeTestFile(t, probe, []byte("p"))

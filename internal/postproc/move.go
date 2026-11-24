@@ -318,12 +318,26 @@ func copyDir(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname 
 			}
 		}
 		if errors.Is(rerr, io.EOF) {
-			return nil
+			break
 		}
 		if rerr != nil {
 			return fmt.Errorf("list %s: %w", sname, rerr)
 		}
 	}
+	// The entries of a copied folder must be on disk before the source
+	// is removed, like the file data.
+	out, err := dstDir.Open(".")
+	if err != nil {
+		return fmt.Errorf("open folder %s: %w", dname, err)
+	}
+	if err := out.Sync(); err != nil {
+		_ = out.Close()
+		return fmt.Errorf("sync folder %s: %w", dname, err)
+	}
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("close folder %s: %w", dname, err)
+	}
+	return nil
 }
 
 // copyFile copies one regular file in blocks of copyBlock, checking ctx
