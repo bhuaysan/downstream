@@ -42,8 +42,9 @@ func TestSaveProgressFiles(t *testing.T) {
 		t.Errorf("par.FileSize = %d, want 0", got[1].FileSize)
 	}
 
-	// A second checkpoint replaces the bitmaps, it does not merge them; and
-	// "FileSize 0 keeps the stored value".
+	// A second checkpoint replaces the bitmaps, it does not merge them;
+	// and FileSize 0 clears the stored size: the size is unknown again,
+	// for example after the engine reset a file whose data was lost.
 	err = st.SaveProgress(t.Context(), store.Progress{Files: []store.FileProgress{{
 		FileID: rar.ID, FileSize: 0, Done: bitmapOf(10, 0, 1, 2, 4), Missing: bitmapOf(10), Damaged: 0, Complete: true,
 	}}})
@@ -53,8 +54,8 @@ func TestSaveProgressFiles(t *testing.T) {
 	got = jobFiles(t, st, j.ID)
 	wantBits(t, "rar.Done", got[0].Done, 10, 0, 1, 2, 4)
 	wantBits(t, "rar.Missing", got[0].Missing, 10)
-	if got[0].FileSize != 700 {
-		t.Errorf("FileSize after FileSize 0 = %d, want the stored 700 kept", got[0].FileSize)
+	if got[0].FileSize != 0 {
+		t.Errorf("FileSize after FileSize 0 = %d, want 0 (cleared)", got[0].FileSize)
 	}
 	if got[0].Damaged != 0 || !got[0].Complete {
 		t.Errorf("Damaged, Complete = %d, %v; want 0, true", got[0].Damaged, got[0].Complete)
