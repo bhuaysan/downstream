@@ -1,7 +1,10 @@
 package api
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,10 +12,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"downstream/internal/engine"
 	"downstream/internal/store"
 )
 
-const msgJobInQueue = "The job is still in the queue. Remove it from the queue instead."
+const (
+	msgJobInQueue  = "The job is still in the queue. Remove it from the queue instead."
+	msgCannotRetry = "This job cannot be retried from that step. Only failed jobs can be retried, and not from a later step than the one that failed."
+)
 
 // listHistory serves GET /api/history: a historyPageDTO. Invalid status,
 // limit or cursor are 400.
@@ -127,6 +134,34 @@ func inside(root, target string) bool {
 // "download"): 200 with the requeued jobDTO, 400 for an unknown stage,
 // 404 for an unknown job, 409 when the job is not failed or the stage is
 // later than where it failed.
-func (h *handlers) retryHistory(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotImplemented, "not implemented")
+func (h *handlers) retryHistory(w http.ResponseWriter, r *http.Request) {
+	var in retryInputDTO
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBytes)
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil && !errors.Is(err, io.EOF) {
+		if isTooLarge(err) {
+			writeError(w, http.StatusRequestEntityTooLarge, "The request body is too large.")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "The request body is not valid JSON for this route.")
+		return
+	}
+	stage := engine.RetryDownload
+	switch s := engine.RetryStage(in.Stage); s {
+	case "":
+	case engine.RetryDownload, engine.RetryRepair, engine.RetryExtract:
+		stage = s
+	default:
+		writeError(w, http.StatusBadRequest, `stage must be "download", "repair" or "extract".`)
+		return
+	}
+	v, err := h.deps.Engine.RetryJob(r.Context(), chi.URLParam(r, "id"), stage)
+	if errors.Is(err, engine.ErrInvalidState) {
+		writeError(w, http.StatusConflict, msgCannotRetry)
+		return
+	}
+	if err != nil {
+		h.fail(w, r, fmt.Errorf("retry job: %w", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, jobToDTO(v))
 }

@@ -221,3 +221,18 @@ type categoryInputDTO struct {
 	IndexerCategories []int  `json:"indexerCategories"`
 	PostProcess       bool   `json:"postProcess"`
 }
+
+// toolStatusDTO is ToolStatus; path, version and message are null when
+// empty.
+type toolStatusDTO struct {
+	Name      string  `json:"name"`
+	Available bool    `json:"available"`
+	Path      *string `json:"path"`
+	Version   *string `json:"version"`
+	Message   *string `json:"message"`
+}
+
+// retryInputDTO is the body of POST /api/history/{id}/retry.
+type retryInputDTO struct {
+	Stage string `json:"stage"`
+}
