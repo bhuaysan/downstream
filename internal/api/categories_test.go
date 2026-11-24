@@ -366,7 +366,7 @@ func TestUpdateCategoryRejectsBadInput(t *testing.T) {
 
 func TestUpdateCategoryUnknownID(t *testing.T) {
 	env := newEnv(t, envOpts{notRunning: true})
-	env.send(t, http.MethodPut, "/api/categories/does-not-exist", categoryBody(nil)).wantError(t, http.StatusNotFound)
+	wantMessage(t, env.send(t, http.MethodPut, "/api/categories/does-not-exist", categoryBody(nil)), http.StatusNotFound, msgCategoryGone)
 }
 
 // docs/api.md "Conventions": 409 conflict; store.UpdateCategory: a name taken
@@ -463,12 +463,12 @@ func TestDeleteCategory(t *testing.T) {
 		t.Error("store.Category finds the deleted category")
 	}
 	// A second delete finds nothing.
-	env.send(t, http.MethodDelete, "/api/categories/"+id, nil).wantError(t, http.StatusNotFound)
+	wantMessage(t, env.send(t, http.MethodDelete, "/api/categories/"+id, nil), http.StatusNotFound, msgCategoryGone)
 }
 
 func TestDeleteCategoryUnknownID(t *testing.T) {
 	env := newEnv(t, envOpts{notRunning: true})
-	env.send(t, http.MethodDelete, "/api/categories/does-not-exist", nil).wantError(t, http.StatusNotFound)
+	wantMessage(t, env.send(t, http.MethodDelete, "/api/categories/does-not-exist", nil), http.StatusNotFound, msgCategoryGone)
 }
 
 // docs/api.md "Settings": "409 for the Default category".

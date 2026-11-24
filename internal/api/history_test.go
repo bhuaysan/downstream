@@ -5,6 +5,7 @@ package api
 // engine is not needed.
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -35,6 +36,10 @@ type histSpec struct {
 	at     time.Time
 	// output is HistoryEntry.OutputPath of a completed job.
 	output string
+	// dir is Job.Dir. "" means name + ".dir" unless noDir is set.
+	dir string
+	// noDir stores an empty Job.Dir.
+	noDir bool
 }
 
 // histBase is the finish time the specs count from.
@@ -45,10 +50,14 @@ var histBase = time.Date(2025, 3, 1, 12, 0, 0, 0, time.UTC)
 // output path.
 func (e *testEnv) seedHistory(t *testing.T, s histSpec) store.Job {
 	t.Helper()
+	dir := s.dir
+	if dir == "" && !s.noDir {
+		dir = s.name + ".dir"
+	}
 	j, err := e.st.CreateJob(t.Context(), store.NewJob{
 		ID:       s.id,
 		Name:     s.name,
-		Dir:      s.name + ".dir",
+		Dir:      dir,
 		Category: s.category,
 		Source:   store.SourceUpload,
 		NZB:      []byte("<nzb>" + s.name + "</nzb>"),
@@ -521,7 +530,7 @@ func TestDeleteHistory(t *testing.T) {
 		env.get(t, "/api/jobs/"+gone.ID).wantError(t, http.StatusNotFound)
 		env.get(t, "/api/jobs/"+keep.ID).want(t, http.StatusOK)
 		// A second delete finds nothing.
-		env.send(t, http.MethodDelete, "/api/history/"+gone.ID, nil).wantError(t, http.StatusNotFound)
+		wantMessage(t, env.send(t, http.MethodDelete, "/api/history/"+gone.ID, nil), http.StatusNotFound, msgHistoryGone)
 	})
 
 	t.Run("failed items are deleted too and failedCount drops", func(t *testing.T) {
@@ -539,7 +548,10 @@ func TestDeleteHistory(t *testing.T) {
 
 	t.Run("unknown id", func(t *testing.T) {
 		env := newEnv(t, envOpts{notRunning: true})
-		env.send(t, http.MethodDelete, "/api/history/does-not-exist", nil).wantError(t, http.StatusNotFound)
+		// The handler names the missing thing; the router's generic "not found"
+		// is not enough for the UI.
+		wantMessage(t, env.send(t, http.MethodDelete, "/api/history/does-not-exist", nil), http.StatusNotFound, msgHistoryGone)
+		wantMessage(t, env.send(t, http.MethodDelete, "/api/history/does-not-exist?deleteFiles=true", nil), http.StatusNotFound, msgHistoryGone)
 	})
 
 	t.Run("job still in the queue", func(t *testing.T) {
@@ -574,6 +586,20 @@ func TestDeleteHistory(t *testing.T) {
 		}
 		wantExists(t, out)
 	})
+}
+
+// Route-specific 404 messages of the handlers.
+const (
+	msgHistoryGone  = "This item is no longer in the history."
+	msgCategoryGone = "This category no longer exists."
+)
+
+// wantMessage checks the status and the exact {"error": msg} message.
+func wantMessage(t *testing.T, r response, status int, msg string) {
+	t.Helper()
+	if got := r.wantError(t, status); got != msg {
+		t.Errorf("error message = %q, want %q", got, msg)
+	}
 }
 
 // mkTree creates dir with a file and a subdirectory in it and returns dir.
@@ -706,22 +732,25 @@ func TestDeleteHistoryFilesOnlyTouchesTheJobsFolder(t *testing.T) {
 	wantExists(t, filepath.Join(env.paths.Completed, "Movies"))
 }
 
+// historyCategoryRoutes are the routes of this file and categories_test.go,
+// each with a made-up id and a valid-looking body.
+var historyCategoryRoutes = []struct {
+	method string
+	path   string
+	body   string
+}{
+	{http.MethodGet, "/api/history", ""},
+	{http.MethodGet, "/api/history?status=failed", ""},
+	{http.MethodDelete, "/api/history/some-id", ""},
+	{http.MethodDelete, "/api/history/some-id?deleteFiles=true", ""},
+	{http.MethodGet, "/api/categories", ""},
+	{http.MethodPost, "/api/categories", `{"name":"X","folder":"","indexerCategories":[],"postProcess":true}`},
+	{http.MethodPut, "/api/categories/some-id", `{"name":"X","folder":"","indexerCategories":[],"postProcess":true}`},
+	{http.MethodDelete, "/api/categories/some-id", ""},
+}
+
 // docs/api.md "Conventions": every route except /api/health needs the key.
 func TestHistoryAndCategoryRoutesRequireAPIKey(t *testing.T) {
-	routes := []struct {
-		method string
-		path   string
-		body   string
-	}{
-		{http.MethodGet, "/api/history", ""},
-		{http.MethodGet, "/api/history?status=failed", ""},
-		{http.MethodDelete, "/api/history/some-id", ""},
-		{http.MethodDelete, "/api/history/some-id?deleteFiles=true", ""},
-		{http.MethodGet, "/api/categories", ""},
-		{http.MethodPost, "/api/categories", `{"name":"X","folder":"","indexerCategories":[],"postProcess":true}`},
-		{http.MethodPut, "/api/categories/some-id", `{"name":"X","folder":"","indexerCategories":[],"postProcess":true}`},
-		{http.MethodDelete, "/api/categories/some-id", ""},
-	}
 	keys := []struct {
 		name string
 		key  string
@@ -730,7 +759,7 @@ func TestHistoryAndCategoryRoutesRequireAPIKey(t *testing.T) {
 		{name: "wrong key", key: "test.key.api.0002"},
 	}
 	env := newEnv(t, envOpts{notRunning: true})
-	for _, rt := range routes {
+	for _, rt := range historyCategoryRoutes {
 		for _, k := range keys {
 			t.Run(rt.method+" "+rt.path+" "+k.name, func(t *testing.T) {
 				hdr := map[string]string{"X-Api-Key": k.key}
@@ -745,4 +774,283 @@ func TestHistoryAndCategoryRoutesRequireAPIKey(t *testing.T) {
 			})
 		}
 	}
+}
+
+// With the valid key every route above exists: neither 405 (method not
+// registered) nor the router's generic "not found" (path not registered). A
+// handler may answer 404, but then with its own message; a bare "not found"
+// is what chi's NotFound and the unmapped store.ErrNotFound both produce.
+func TestHistoryAndCategoryRoutesAreRegistered(t *testing.T) {
+	for _, rt := range historyCategoryRoutes {
+		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
+			env := newEnv(t, envOpts{notRunning: true})
+			var res response
+			if rt.body != "" {
+				res = env.do(t, rt.method, rt.path, strings.NewReader(rt.body), map[string]string{"Content-Type": "application/json"})
+			} else {
+				res = env.do(t, rt.method, rt.path, nil, nil)
+			}
+			if res.Status == http.StatusMethodNotAllowed {
+				t.Fatalf("status = 405, the method is not registered; body: %s", res.Body)
+			}
+			if res.Status == http.StatusUnauthorized {
+				t.Fatalf("status = 401 with the valid API key; body: %s", res.Body)
+			}
+			if len(res.Body) == 0 {
+				return
+			}
+			var obj map[string]any
+			if err := json.Unmarshal(res.Body, &obj); err != nil {
+				return
+			}
+			if msg, ok := obj["error"].(string); ok && strings.EqualFold(msg, "not found") {
+				t.Errorf("status %d with the generic message %q: the route is missing or its handler does not name what is missing", res.Status, msg)
+			}
+		})
+	}
+}
+
+// blockRemoval makes removing children of parent fail by dropping its write
+// permission, and restores it when the test ends. It skips the test when the
+// permission does not stop us (root, or a file system without modes).
+func blockRemoval(t *testing.T, parent string) (unblock func()) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: directory permissions do not stop the removal")
+	}
+	probe := filepath.Join(parent, ".probe")
+	if err := os.MkdirAll(probe, 0o755); err != nil {
+		t.Fatalf("mkdir probe: %v", err)
+	}
+	unblock = func() {
+		if err := os.Chmod(parent, 0o755); err != nil {
+			t.Errorf("restore permissions of %s: %v", parent, err)
+		}
+	}
+	if err := os.Chmod(parent, 0o500); err != nil {
+		t.Fatalf("chmod %s: %v", parent, err)
+	}
+	t.Cleanup(unblock)
+	if err := os.Remove(probe); err == nil {
+		t.Skip("removing from a read-only directory succeeds on this file system")
+	}
+	return unblock
+}
+
+// The files go first: when they cannot be removed the answer is 500 and the
+// history entry stays, so the user can retry; the retry removes both.
+func TestDeleteHistoryFilesFirst(t *testing.T) {
+	tests := []struct {
+		name   string
+		failed bool
+		// parent returns the directory whose write permission is dropped.
+		parent func(env *testEnv) string
+		// folder returns the job's folder.
+		folder func(env *testEnv) string
+	}{
+		{
+			// OutputPath two levels deep: completed/<category folder>/<release>.
+			name:   "completed job",
+			parent: func(env *testEnv) string { return filepath.Join(env.paths.Completed, "Movies") },
+			folder: func(env *testEnv) string { return filepath.Join(env.paths.Completed, "Movies", "Release.One") },
+		},
+		{
+			// Dir is name + ".dir" (seedHistory).
+			name:   "failed job",
+			failed: true,
+			parent: func(env *testEnv) string { return env.paths.Incomplete },
+			folder: func(env *testEnv) string { return filepath.Join(env.paths.Incomplete, "Release.One.dir") },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newEnv(t, envOpts{notRunning: true})
+			folder := mkTree(t, tt.folder(env))
+			spec := histSpec{name: "Release.One", category: "Movies"}
+			if tt.failed {
+				spec.status = store.StateFailed
+			} else {
+				spec.output = folder
+			}
+			j := env.seedHistory(t, spec)
+			other := env.seedHistory(t, histSpec{name: "Other", category: "Movies", at: histBase.Add(time.Minute)})
+			unblock := blockRemoval(t, tt.parent(env))
+
+			res := env.send(t, http.MethodDelete, "/api/history/"+j.ID+"?deleteFiles=true", nil)
+			res.wantError(t, http.StatusInternalServerError)
+			if got := env.history(t, "").ids(); !slices.Equal(got, []string{other.ID, j.ID}) {
+				t.Fatalf("history ids after the failed delete = %v, want %v: the entry must stay so the call can be retried",
+					got, []string{other.ID, j.ID})
+			}
+			if tt.failed {
+				if n := env.history(t, "").FailedCount; n != 1 {
+					t.Errorf("failedCount after the failed delete = %d, want 1", n)
+				}
+			}
+			wantExists(t, folder)
+
+			// After the cause is fixed the same call succeeds.
+			unblock()
+			env.send(t, http.MethodDelete, "/api/history/"+j.ID+"?deleteFiles=true", nil).wantNoContent(t)
+			if got := env.history(t, "").ids(); !slices.Equal(got, []string{other.ID}) {
+				t.Errorf("history ids after the retry = %v, want %v", got, []string{other.ID})
+			}
+			wantGone(t, folder)
+			wantExists(t, filepath.Dir(folder))
+		})
+	}
+}
+
+// warnLines returns the log lines at level WARN that mention a history
+// delete and the job.
+func warnLines(logs *syncBuffer, jobID string) []string {
+	var out []string
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if !strings.Contains(line, "level=WARN") || !strings.Contains(line, "history delete") {
+			continue
+		}
+		if strings.Contains(line, "job="+jobID) || strings.Contains(line, `job="`+jobID+`"`) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// anyWarn returns every log line at level WARN.
+func anyWarn(logs *syncBuffer) []string {
+	var out []string
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if strings.Contains(line, "level=WARN") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// deleteFiles=true that has nothing it may delete still answers 204 and
+// removes the entry, but logs a warning with the job id; the directories that
+// must not be touched survive.
+func TestDeleteHistoryFilesNothingToDeleteWarns(t *testing.T) {
+	tests := []struct {
+		name string
+		// setup seeds the job and returns it with the paths that must survive.
+		setup func(t *testing.T, env *testEnv) (j store.Job, survive []string)
+	}{
+		{
+			name: "completed, output path outside the completed folder",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				out := mkTree(t, filepath.Join(t.TempDir(), "elsewhere", "Release.One"))
+				return env.seedHistory(t, histSpec{name: "Release.One", output: out}), []string{out, filepath.Join(out, "movie.mkv")}
+			},
+		},
+		{
+			// Deleting the completed folder itself would delete every download.
+			name: "completed, output path is the completed folder itself",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				mkTree(t, filepath.Join(env.paths.Completed, "Neighbour"))
+				return env.seedHistory(t, histSpec{name: "Release.One", output: env.paths.Completed}),
+					[]string{env.paths.Completed, filepath.Join(env.paths.Completed, "Neighbour", "movie.mkv")}
+			},
+		},
+		{
+			name: "completed, empty output path",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				mkTree(t, filepath.Join(env.paths.Completed, "Neighbour"))
+				return env.seedHistory(t, histSpec{name: "Release.One"}),
+					[]string{env.paths.Completed, filepath.Join(env.paths.Completed, "Neighbour", "movie.mkv")}
+			},
+		},
+		{
+			name: "failed, Dir climbs out of the incomplete folder",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				// incomplete/../x is <root>/x.
+				out := mkTree(t, filepath.Join(env.root, "x"))
+				if err := os.MkdirAll(env.paths.Incomplete, 0o755); err != nil {
+					t.Fatalf("mkdir incomplete: %v", err)
+				}
+				return env.seedHistory(t, histSpec{name: "Release.One", status: store.StateFailed, dir: "../x"}),
+					[]string{out, filepath.Join(out, "movie.mkv"), env.paths.Incomplete}
+			},
+		},
+		{
+			name: "failed, Dir is an absolute path",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				out := mkTree(t, filepath.Join(t.TempDir(), "abs"))
+				return env.seedHistory(t, histSpec{name: "Release.One", status: store.StateFailed, dir: out}),
+					[]string{out, filepath.Join(out, "movie.mkv")}
+			},
+		},
+		{
+			// An empty Dir would make the job folder the incomplete folder.
+			name: "failed, empty Dir",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				mkTree(t, filepath.Join(env.paths.Incomplete, "Other.dir"))
+				return env.seedHistory(t, histSpec{name: "Release.One", status: store.StateFailed, noDir: true}),
+					[]string{env.paths.Incomplete, filepath.Join(env.paths.Incomplete, "Other.dir", "movie.mkv")}
+			},
+		},
+		{
+			name: "completed, paths not configured",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				out := mkTree(t, filepath.Join(env.paths.Completed, "Movies", "Release.One"))
+				if err := env.st.SetPaths(t.Context(), store.Paths{}); err != nil {
+					t.Fatalf("store.SetPaths: %v", err)
+				}
+				return env.seedHistory(t, histSpec{name: "Release.One", output: out}), []string{out, filepath.Join(out, "movie.mkv")}
+			},
+		},
+		{
+			name: "failed, paths not configured",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				out := mkTree(t, filepath.Join(env.paths.Incomplete, "Release.One.dir"))
+				if err := env.st.SetPaths(t.Context(), store.Paths{}); err != nil {
+					t.Fatalf("store.SetPaths: %v", err)
+				}
+				return env.seedHistory(t, histSpec{name: "Release.One", status: store.StateFailed}),
+					[]string{out, filepath.Join(out, "movie.mkv")}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newEnv(t, envOpts{notRunning: true})
+			j, survive := tt.setup(t, env)
+
+			env.send(t, http.MethodDelete, "/api/history/"+j.ID+"?deleteFiles=true", nil).wantNoContent(t)
+
+			if n := len(env.history(t, "").Items); n != 0 {
+				t.Errorf("history has %d items after the delete, want 0", n)
+			}
+			for _, p := range survive {
+				wantExists(t, p)
+			}
+			if got := warnLines(env.logs, j.ID); len(got) == 0 {
+				t.Errorf("no WARN line with msg containing %q and job=%s; log:\n%s", "history delete", j.ID, env.logs.String())
+			}
+		})
+	}
+
+	// A delete that removes the files is not worth a warning.
+	t.Run("successful delete does not warn", func(t *testing.T) {
+		for _, failed := range []bool{false, true} {
+			env := newEnv(t, envOpts{notRunning: true})
+			spec := histSpec{name: "Release.One"}
+			var folder string
+			if failed {
+				spec.status = store.StateFailed
+				folder = mkTree(t, filepath.Join(env.paths.Incomplete, "Release.One.dir"))
+			} else {
+				folder = mkTree(t, filepath.Join(env.paths.Completed, "Movies", "Release.One"))
+				spec.output = folder
+			}
+			j := env.seedHistory(t, spec)
+
+			env.send(t, http.MethodDelete, "/api/history/"+j.ID+"?deleteFiles=true", nil).wantNoContent(t)
+
+			wantGone(t, folder)
+			if got := anyWarn(env.logs); len(got) != 0 {
+				t.Errorf("failed=%v: a successful delete logged warnings: %v", failed, got)
+			}
+		}
+	})
 }
