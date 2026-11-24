@@ -231,6 +231,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 ---
 
 ## Later (not scheduled)
+- Post-processing: a retried extract starts at `extracting` without par2, so damaged copies a repair left behind are moved as content (M3, documented in `docs/postproc.md`)
 - Engine: after a restart, a recovery volume finished before the restart also counts as owned by post-processing, so an external deletion of it goes unnoticed (M3 final review fixes)
 - Post-processing: a nested archive, or one renamed by par2, whose path contains `*` or `?` fails the job in `extracting`; rename the set before extracting or use 7z `-spd` (M3 final review)
 - Post-processing: a crash between `claimDest`'s `Mkdir` and `SetOutputPath` leaves an empty `<name>` folder in the category folder; the resume claims `<name>.2` (no data lost; M3 final review)
