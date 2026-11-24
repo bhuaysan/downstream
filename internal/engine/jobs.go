@@ -110,6 +110,7 @@ type jobFile struct {
 	heldBack  bool
 	complete  bool
 	damaged   int
+	missing   int   // segments missing on every server
 	doneBytes int64 // NZB bytes of the done segments
 	doneSegs  int   // done segments
 	// untrusted: an fsync or close of the file failed, or the file was
@@ -262,6 +263,7 @@ func buildJob(ctx context.Context, rec store.Job, doc *nzb.NZB, files []store.Jo
 			}
 			if sf.Missing.Has(seg) {
 				j.rec.MissingArticles++
+				f.missing++
 			}
 		}
 		j.rec.DoneBytes += f.doneBytes

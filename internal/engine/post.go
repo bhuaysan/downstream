@@ -212,7 +212,7 @@ func (e *Engine) postJob(ctx context.Context, j *job) (postproc.Job, error) {
 		Start:           j.postStart,
 	}
 	for i, f := range j.files {
-		pj.Files[i] = postproc.File{Name: f.name, Kind: f.kind, HeldBack: f.heldBack}
+		pj.Files[i] = postproc.File{Name: f.name, Kind: f.kind, HeldBack: f.heldBack, BadArticles: f.missing + f.damaged}
 		if f.heldBack && f.kind == nzb.KindPar2Volume {
 			n, _ := par2Blocks(f.name) // 0 for a name without a block count
 			pj.HeldBackBlocks += n

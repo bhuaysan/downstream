@@ -75,6 +75,7 @@ func (e *Engine) accountLocked(t task, r result, d *delivery) booking {
 	}
 	if r.Missing {
 		j.rec.MissingArticles++
+		f.missing++
 	}
 	if r.FileDone {
 		f.complete = true
