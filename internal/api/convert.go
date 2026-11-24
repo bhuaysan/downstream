@@ -204,3 +204,18 @@ func (in serverInputDTO) toStore() store.ServerInput {
 		Enabled:     in.Enabled,
 	}
 }
+
+func categoryToDTO(c store.Category) categoryDTO {
+	ids := c.IndexerCategories
+	if ids == nil {
+		ids = []int{}
+	}
+	return categoryDTO{
+		ID:                c.ID,
+		Name:              c.Name,
+		Folder:            c.Folder,
+		IndexerCategories: ids,
+		PostProcess:       c.PostProcess,
+		IsDefault:         c.IsDefault,
+	}
+}

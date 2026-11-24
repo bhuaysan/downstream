@@ -17,6 +17,10 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, store.ErrBadCursor):
+		writeError(w, http.StatusBadRequest, "The page cursor is not valid. Reload the list.")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "The request conflicts with the current state.")
 	case errors.Is(err, engine.ErrInvalidState):
 		writeError(w, http.StatusConflict, "The job is no longer in the queue.")
 	case errors.Is(err, engine.ErrNotRunning):
@@ -26,6 +30,16 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 			"method", r.Method, "path", r.URL.Path, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
 	}
+}
+
+// failConflict answers store.ErrConflict with msg and everything else as
+// fail does with fallback.
+func (h *handlers) failConflict(w http.ResponseWriter, r *http.Request, err error, msg string, fallback error) {
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusConflict, msg)
+		return
+	}
+	h.fail(w, r, fallback)
 }
 
 // decodeJSON reads the JSON body into v. On failure it has answered with

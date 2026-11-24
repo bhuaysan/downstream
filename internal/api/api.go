@@ -72,6 +72,14 @@ func apiRouter(d Deps) http.Handler {
 		r.Get("/settings/downloads", h.getDownloadSettings)
 		r.Put("/settings/downloads", h.putDownloadSettings)
 
+		r.Get("/history", h.listHistory)
+		r.Delete("/history/{id}", h.deleteHistory)
+
+		r.Get("/categories", h.listCategories)
+		r.Post("/categories", h.createCategory)
+		r.Put("/categories/{id}", h.updateCategory)
+		r.Delete("/categories/{id}", h.deleteCategory)
+
 		r.Get("/servers", h.listServers)
 		r.Post("/servers", h.createServer)
 		r.Post("/servers/test", h.testServerInput)
