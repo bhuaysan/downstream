@@ -629,7 +629,7 @@ type frGoneFile struct {
 	gone  e2eFile
 	kept  e2eFile
 	fk    *ppFake
-	// onDiskAtProcess is set by the retried Process call: the size of the
+	// onDiskAtStart is set by the retried Process call: the size of the
 	// deleted file on disk when Process started, -1 when it was absent.
 	mu            sync.Mutex
 	onDiskAtStart int64

@@ -495,12 +495,6 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 		e.undoRetry(ctx, failed, bits)
 		return JobView{}, fmt.Errorf("retry job %s: %w", id, err)
 	}
-	if state == store.StateQueued {
-		// A download retry downloads first; endFailedRun made the stage
-		// rows agree. A job with nothing left to fetch is handed off
-		// below.
-		j.postStart = ""
-	}
 	if j.postStart != "" {
 		// The stage row tells a restart that the job waits for
 		// post-processing even when it is paused before Process starts.
@@ -543,16 +537,16 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	return v, nil
 }
 
-// endFailedRun saves the failed stage row of a job whose last stage row is
-// a post-processing one, because saving it at the failure failed. A
-// download retry then starts with downloading (postStageOf), and its
-// files count as not yet post-processed (postRanOn).
+// endFailedRun saves the failed stage row of a failed job whose last stage
+// row is another one, because saving it at the failure failed. A download
+// retry then starts with downloading (postStageOf), and its files count
+// as not yet post-processed (postRanOn).
 func (e *Engine) endFailedRun(ctx context.Context, jobID string, at time.Time) error {
 	stages, err := e.deps.Store.JobStages(ctx, jobID)
 	if err != nil {
 		return fmt.Errorf("read stages: %w", err)
 	}
-	if n := len(stages); n == 0 || !isPostState(stages[n-1].Stage) {
+	if n := len(stages); n == 0 || stages[n-1].Stage == store.StateFailed {
 		return nil
 	}
 	if at.Before(stages[len(stages)-1].StartedAt) {

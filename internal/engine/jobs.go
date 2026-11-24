@@ -117,8 +117,12 @@ type jobFile struct {
 	// (distrust).
 	untrusted bool
 	// postOwned: the file was complete when post-processing asked for more
-	// recovery blocks (needBlocks). Repair may have rewritten or renamed
-	// it and nothing writes to it again, so intact leaves it alone.
+	// recovery blocks (needBlocks), or, after a restart, it is complete
+	// and post-processing ran in the job's current run (loadJob; the
+	// store does not tell the two apart, so a volume released and
+	// completed before the restart counts too). Repair may have rewritten
+	// or renamed it and nothing writes to it again, so intact leaves it
+	// alone.
 	postOwned bool
 	// ident is the file as it was when this run last closed it, nil when
 	// unknown; intact compares it with the file at the path.
