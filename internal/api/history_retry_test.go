@@ -357,8 +357,7 @@ func TestRetryExtract(t *testing.T) {
 
 // docs/api.md "History": the stage is optional, "download starts at queued".
 // docs/postproc.md "Retry": an empty body means download; the download
-// resumes and post-processing starts again at verifying. The queue is paused
-// so the job stays "queued" while the test looks at it.
+// resumes and post-processing starts again at verifying.
 func TestRetryDownloadIsTheDefault(t *testing.T) {
 	tests := []struct {
 		name   string
