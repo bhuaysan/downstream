@@ -153,7 +153,7 @@ func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 }
 
 // flusher saves a checkpoint every FlushInterval and retries failed
-// finishes, until ctx ends.
+// finishes and rollbacks, until ctx ends.
 func (e *Engine) flusher(ctx context.Context) {
 	t := time.NewTicker(e.deps.FlushInterval)
 	defer t.Stop()
@@ -167,6 +167,7 @@ func (e *Engine) flusher(ctx context.Context) {
 			e.log.ErrorContext(ctx, "checkpoint", "err", err)
 		}
 		e.retryFinishes(ctx)
+		e.retryRollbacks(ctx)
 	}
 }
 

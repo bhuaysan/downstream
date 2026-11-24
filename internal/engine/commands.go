@@ -88,9 +88,7 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	if e.isRunning() {
 		// Without a running engine, Run loads the job from the store.
 		if j, sj, err = e.readBack(ctx, rec, doc); err != nil {
-			if derr := e.deps.Store.DeleteJob(ctx, rec.ID); derr != nil {
-				e.log.ErrorContext(ctx, "roll back a job that could not be queued", "job", rec.ID, "err", derr)
-			}
+			e.rollBack(ctx, rec.ID)
 			return JobView{}, fmt.Errorf("add nzb: %w", err)
 		}
 	}
@@ -109,6 +107,46 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	e.publishStatus()
 	e.log.InfoContext(ctx, "job added", "job", rec.ID, "name", rec.Name, "files", len(doc.Files), "nzb_warnings", len(doc.Warnings))
 	return v, nil
+}
+
+// rollBack deletes a job that was stored but cannot be queued. When that
+// fails too, the flusher retries it (retryRollbacks), so the job does not
+// stay in the store outside the queue; a restart before it succeeds loads
+// the job like any other.
+func (e *Engine) rollBack(ctx context.Context, id string) {
+	err := e.deps.Store.DeleteJob(ctx, id)
+	if err == nil || errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	e.log.ErrorContext(ctx, "roll back a job that could not be queued, retrying", "job", id, "err", err)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.rollbacks = append(e.rollbacks, id)
+}
+
+// retryRollbacks retries the rollbacks that failed (rollBack). Later
+// failures are logged at debug level.
+func (e *Engine) retryRollbacks(ctx context.Context) {
+	e.mu.Lock()
+	ids := e.rollbacks
+	e.rollbacks = nil
+	e.mu.Unlock()
+	var left []string
+	for _, id := range ids {
+		err := e.deps.Store.DeleteJob(ctx, id)
+		switch {
+		case err == nil || errors.Is(err, store.ErrNotFound):
+			e.log.InfoContext(ctx, "rolled back a job that could not be queued", "job", id)
+		case ctx.Err() != nil:
+			left = append(left, id)
+		default:
+			e.log.DebugContext(ctx, "roll back a job that could not be queued, retrying", "job", id, "err", err)
+			left = append(left, id)
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.rollbacks = append(e.rollbacks, left...)
 }
 
 // readBack builds the in-memory job of a job that was just stored.

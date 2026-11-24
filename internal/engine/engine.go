@@ -100,6 +100,9 @@ type Engine struct {
 	freeBytes      int64
 	serverWarnings map[string]Warning
 	diskWarning    *Warning
+	// rollbacks holds the ids of jobs AddNZB stored but could not queue
+	// and could not delete; the flusher retries deleting them.
+	rollbacks []string
 }
 
 // runState is what one Run call owns.
