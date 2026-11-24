@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	msgNotNZB   = "Not an NZB file"
+	msgNotNZB   = "This is not a valid NZB file."
 	msgNZBLarge = "The NZB file is too large."
-	msgWebPage  = "The URL returned a web page, not an NZB. Check that the link includes your indexer key."
+	msgWebPage  = "The link returned a web page, not an NZB. Check that it includes your indexer key."
 	msgAddFail  = "Could not add the NZB. See the Downstream log."
 	// maxFieldBytes caps the text fields of an upload.
 	maxFieldBytes = 4 << 10
@@ -145,7 +145,7 @@ func (h *handlers) badUpload(w http.ResponseWriter, err error) {
 // the item when the job could not be created.
 func (h *handlers) addOne(ctx context.Context, name, label string, data []byte, category string, paused bool, src store.Source) addNZBItemDTO {
 	v, err := h.deps.Engine.AddNZB(ctx, engine.AddRequest{
-		Name:     name,
+		FileName: name,
 		Data:     data,
 		Category: category,
 		Paused:   paused,

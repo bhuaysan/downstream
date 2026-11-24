@@ -134,7 +134,7 @@ type patchJobRequest struct {
 
 // downloadSettingsDTO is DownloadSettings: SpeedLimit null means no limit
 // (stored as 0).
-type downloadSettingsDTO struct { //nolint:unused // contract stub; the settings handlers use it next
+type downloadSettingsDTO struct {
 	SpeedLimit          *int64 `json:"speedLimit"`
 	CleanupAfterSuccess bool   `json:"cleanupAfterSuccess"`
 }

@@ -204,17 +204,20 @@ func (h *handlers) testConnection(r *http.Request, srv store.Server) serverTestR
 		TLS:      srv.TLS,
 		Username: srv.Username,
 		Password: srv.Password,
-		MaxConns: 1,
+		MaxConns: srv.Connections,
 	}
 	if srv.TLS && h.deps.TLSConfig != nil {
 		cfg.TLSConfig = h.deps.TLSConfig.Clone()
 		cfg.TLSConfig.ServerName = srv.Host
 	}
 
-	err := nntp.TestConnection(ctx, cfg)
+	opened, err := nntp.TestConnections(ctx, cfg, srv.Connections)
 	if err == nil {
-		one := 1
-		return serverTestResultDTO{OK: true, Connections: &one, Message: "Connected to " + srv.Host + "."}
+		msg := "Connected and logged in with " + plural(opened, "connection") + "."
+		if opened < srv.Connections {
+			msg = fmt.Sprintf("Connected and logged in, but only %d of %d connections opened.", opened, srv.Connections)
+		}
+		return serverTestResultDTO{OK: true, Connections: &opened, Message: msg}
 	}
 	// The error text can name the host and port but never the password:
 	// nntp does not include credentials in its errors.
@@ -239,6 +242,14 @@ func describeConnectionError(srv store.Server, err error) (code, msg string) {
 	default:
 		return errCodeUnreachable, fmt.Sprintf("Could not connect to %s on port %d. Check the host and port.", srv.Host, srv.Port)
 	}
+}
+
+// plural returns "1 connection" or "3 connections".
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // isTLSError reports whether err is a TLS handshake or certificate error.
