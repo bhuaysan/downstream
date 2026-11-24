@@ -353,8 +353,9 @@ func (s *Store) DeleteHistory(ctx context.Context, jobID string) (HistoryEntry, 
 
 // RequeueJob puts a failed job back at the end of the queue for a retry
 // (docs/postproc.md, "Retry"), in one transaction: it deletes the history
-// row, sets state, the position, and clears FinishedAt, FailureReason,
-// FailureOutput and OutputPath. With StateQueued (retry download) it
+// row, sets state, the position, and clears StartedAt, FinishedAt,
+// FailureReason, FailureOutput and OutputPath: the retry is a new run,
+// and SetJobState sets StartedAt again when it starts. With StateQueued (retry download) it
 // also clears the missing bits, so those segments are tried again; the
 // done bits stay. It returns the requeued job. A job that is not failed,
 // or whose NZB was dropped: ErrConflict; unknown: ErrNotFound. state
@@ -380,7 +381,7 @@ func (s *Store) RequeueJob(ctx context.Context, jobID string, state JobState) (J
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE jobs SET state = ?, position = (SELECT COALESCE(MAX(position) + 1, 0) FROM jobs),
-			 finished_at = NULL, failure_reason = '', failure_output = '', output_path = '' WHERE id = ?`,
+			 started_at = NULL, finished_at = NULL, failure_reason = '', failure_output = '', output_path = '' WHERE id = ?`,
 			state, jobID); err != nil {
 			return fmt.Errorf("update job: %w", err)
 		}

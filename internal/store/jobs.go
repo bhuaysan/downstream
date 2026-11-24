@@ -282,13 +282,16 @@ func (s *Store) JobNZB(ctx context.Context, jobID string) ([]byte, error) {
 }
 
 // SetJobState records a state change. reason is stored as FailureReason
-// when it is not empty. The first change to "downloading" sets StartedAt.
+// when it is not empty. The first change to an active state (downloading,
+// verifying, repairing, extracting, cleaning) sets StartedAt: a retried
+// job may start its run in a post-processing state.
 // The store does not check transitions; the engine does.
 func (s *Store) SetJobState(ctx context.Context, id string, state JobState, reason string) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE jobs SET state = ?,
 		 failure_reason = CASE WHEN ? = '' THEN failure_reason ELSE ? END,
-		 started_at = CASE WHEN ? = 'downloading' AND started_at IS NULL THEN ? ELSE started_at END
+		 started_at = CASE WHEN ? IN ('downloading', 'verifying', 'repairing', 'extracting', 'cleaning')
+		   AND started_at IS NULL THEN ? ELSE started_at END
 		 WHERE id = ?`,
 		state, reason, reason, state, formatTime(time.Now()), id)
 	if err != nil {
