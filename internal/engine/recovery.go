@@ -194,13 +194,12 @@ func (e *Engine) verifyFiles(ctx context.Context, j *job) bool {
 // was closed (same inode and modification time). A file with done
 // segments but no known size has nothing on disk to lose: every write
 // makes the size known, and a start clears the bits of a file without a
-// saved size. Errors other than a missing file count as intact. A
-// complete file of a job post-processing ran on belongs to
-// post-processing: repair may have rewritten or renamed it, and nothing
-// writes to it again (docs/postproc.md, "Asking the engine for more
-// recovery blocks"). The caller holds e.mu.
+// saved size. Errors other than a missing file count as intact. A file
+// post-processing owns (postOwned) is intact: repair may have rewritten
+// or renamed it (docs/postproc.md, "Asking the engine for more recovery
+// blocks"). The caller holds e.mu.
 func (e *Engine) intact(j *job, f *jobFile) bool {
-	if j.postRan && f.complete {
+	if f.postOwned {
 		return true
 	}
 	size := f.knownSize

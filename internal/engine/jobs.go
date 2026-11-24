@@ -67,10 +67,6 @@ type job struct {
 	// job is paused and stays out of checkpoints until ResumeJob has reset
 	// its files (distrust).
 	untrusted bool
-	// postRan: post-processing ran on the job's files (this run or an
-	// earlier one, see job_stages). Repair rewrites and renames complete
-	// files, so intact and loadJob leave complete files to it.
-	postRan bool
 
 	// postStart is set once the job's download is finished and its files
 	// were found intact: the stage Process starts at. From then on the
@@ -120,6 +116,10 @@ type jobFile struct {
 	// found gone or replaced on disk; ResumeJob downloads it again
 	// (distrust).
 	untrusted bool
+	// postOwned: the file was complete when post-processing asked for more
+	// recovery blocks (needBlocks). Repair may have rewritten or renamed
+	// it and nothing writes to it again, so intact leaves it alone.
+	postOwned bool
 	// ident is the file as it was when this run last closed it, nil when
 	// unknown; intact compares it with the file at the path.
 	ident fs.FileInfo
@@ -248,7 +248,7 @@ func buildJob(ctx context.Context, rec store.Job, doc *nzb.NZB, files []store.Jo
 			sizeBytes: sf.SizeBytes,
 			knownSize: sf.FileSize,
 			heldBack:  sf.HeldBack,
-			complete:  true,
+			complete:  storedComplete(sf),
 			damaged:   sf.Damaged,
 		}
 		for seg, s := range df.Segments {
@@ -259,7 +259,6 @@ func buildJob(ctx context.Context, rec store.Job, doc *nzb.NZB, files []store.Jo
 			if sf.Missing.Has(seg) {
 				j.rec.MissingArticles++
 			}
-			f.complete = f.complete && (sf.Done.Has(seg) || sf.Missing.Has(seg))
 		}
 		j.rec.DoneBytes += f.doneBytes
 		j.hasIndex = j.hasIndex || df.Kind == nzb.KindPar2Index
@@ -268,6 +267,17 @@ func buildJob(ctx context.Context, rec store.Job, doc *nzb.NZB, files []store.Jo
 	}
 	j.ctx, j.cancel = jobContext(ctx)
 	return j, sj, nil
+}
+
+// storedComplete reports whether every segment of a stored file is done
+// or missing.
+func storedComplete(sf store.JobFile) bool {
+	for seg := range sf.Segments {
+		if !sf.Done.Has(seg) && !sf.Missing.Has(seg) {
+			return false
+		}
+	}
+	return true
 }
 
 // jobContext returns the context of a job: it keeps the values of ctx but

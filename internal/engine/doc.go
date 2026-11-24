@@ -197,7 +197,11 @@
 // The Outcome decides what follows (postEnded): completed and failed
 // finish the job; NeedBlocks releases the volumes pickRecovery chooses
 // and sends the job back to downloading, after which the next finish
-// hands it off again at verifying; no status (cancelled) leaves the
+// hands it off again at verifying. The files that were complete then
+// belong to post-processing (postOwned): repair may have rewritten or
+// renamed them, so neither intact nor the on-disk check at startup
+// looks at them; a download retry ends that (endFailedRun, postRanOn).
+// No status (cancelled) leaves the
 // state, and the job starts again at restartStage: verifying, or cleaning
 // when cleaning was interrupted. A job that is cleaning cannot be paused.
 // DeleteJob waits for Process to return before it deletes. At startup a

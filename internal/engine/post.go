@@ -79,9 +79,10 @@ func (e *Engine) postStageOf(ctx context.Context, rec store.Job) (store.JobState
 	return "", nil
 }
 
-// postRanOn reports whether post-processing ever ran on a job loaded from
-// the store: a stage row of it exists. RequeueJob keeps the rows, so this
-// includes the runs before a retry.
+// postRanOn reports whether post-processing ran on the files of a job
+// loaded from the store in its current run: before its last downloading
+// rows (needBlocks) comes a post-processing row, not the failed row of an
+// earlier run that a retry ended (RequeueJob keeps the rows).
 func (e *Engine) postRanOn(ctx context.Context, jobID string) (bool, error) {
 	if e.deps.PostProc == nil {
 		return false, nil
@@ -90,7 +91,18 @@ func (e *Engine) postRanOn(ctx context.Context, jobID string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read stages: %w", err)
 	}
-	return slices.ContainsFunc(stages, func(s store.StageTiming) bool { return isPostState(s.Stage) }), nil
+	return postBeforeDownload(stages), nil
+}
+
+// postBeforeDownload reports whether the last stage row other than
+// downloading is a post-processing one.
+func postBeforeDownload(stages []store.StageTiming) bool {
+	for _, s := range slices.Backward(stages) {
+		if s.Stage != store.StateDownloading {
+			return isPostState(s.Stage)
+		}
+	}
+	return false
 }
 
 // wakePost tells the post-processing goroutine to look for work. It never
@@ -291,6 +303,11 @@ func (e *Engine) needBlocks(ctx context.Context, j *job, stage store.JobState, n
 	if need <= 0 {
 		need = math.MaxInt // all held-back volumes
 	}
+	// The files post-processing worked on belong to it from now on; the
+	// volumes released below are downloaded and checked as usual.
+	for _, f := range j.files {
+		f.postOwned = f.postOwned || f.complete
+	}
 	_, files, err := e.releaseRecoveryLocked(ctx, j, need)
 	if err != nil {
 		if files == 0 {
@@ -308,7 +325,7 @@ func (e *Engine) needBlocks(ctx context.Context, j *job, stage store.JobState, n
 		return
 	}
 	e.appendLog(ctx, j, stage, "info", fmt.Sprintf("Fetching %d more recovery blocks (%d files).", n, files))
-	j.postStart, j.postStalls, j.postRan = "", 0, true
+	j.postStart, j.postStalls = "", 0
 	if j.rec.State != store.StatePaused {
 		// Even when saving fails, the job downloads now: a restart finds
 		// it in a post state with files left and downloads them first
@@ -464,6 +481,12 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	now := time.Now()
+	if state == store.StateQueued {
+		if err := e.endFailedRun(ctx, id, failed.FinishedAt); err != nil {
+			e.undoRetry(ctx, failed, bits)
+			return JobView{}, fmt.Errorf("retry job %s: %w", id, err)
+		}
+	}
 	j, sj, err := e.loadRetried(ctx, rec)
 	if errors.Is(err, errUnloadable) { // failed again by loadRetried
 		return JobView{}, fmt.Errorf("retry job %s: %w: %w", id, ErrInvalidState, err)
@@ -473,9 +496,9 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 		return JobView{}, fmt.Errorf("retry job %s: %w", id, err)
 	}
 	if state == store.StateQueued {
-		// A download retry downloads first, even when the last stage row
-		// is a post-processing one (saving the failed row failed); a
-		// job with nothing left to fetch is handed off below.
+		// A download retry downloads first; endFailedRun made the stage
+		// rows agree. A job with nothing left to fetch is handed off
+		// below.
 		j.postStart = ""
 	}
 	if j.postStart != "" {
@@ -518,6 +541,27 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 		e.finishDownload(ctx, j)
 	}
 	return v, nil
+}
+
+// endFailedRun saves the failed stage row of a job whose last stage row is
+// a post-processing one, because saving it at the failure failed. A
+// download retry then starts with downloading (postStageOf), and its
+// files count as not yet post-processed (postRanOn).
+func (e *Engine) endFailedRun(ctx context.Context, jobID string, at time.Time) error {
+	stages, err := e.deps.Store.JobStages(ctx, jobID)
+	if err != nil {
+		return fmt.Errorf("read stages: %w", err)
+	}
+	if n := len(stages); n == 0 || !isPostState(stages[n-1].Stage) {
+		return nil
+	}
+	if at.Before(stages[len(stages)-1].StartedAt) {
+		at = time.Now()
+	}
+	if err := e.deps.Store.StartStage(ctx, jobID, store.StateFailed, at); err != nil {
+		return fmt.Errorf("save the failed stage: %w", err)
+	}
+	return nil
 }
 
 // retryState returns the state RequeueJob saves for a retry stage.

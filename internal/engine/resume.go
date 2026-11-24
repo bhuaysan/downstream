@@ -237,8 +237,10 @@ func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete s
 
 // loadJob reads one job. A file whose done bits are set but which is
 // missing on disk or has another size than the stored FileSize gets its
-// done bits cleared. A job saved as "downloading" becomes "queued" until
-// its first segment is handed out.
+// done bits cleared, unless post-processing owns it: every file of a job
+// in post-processing, and the complete files of a job that downloads
+// more recovery blocks (postRanOn). A job saved as "downloading" becomes
+// "queued" until its first segment is handed out.
 func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) (loadedJob, error) {
 	raw, err := e.deps.Store.JobNZB(ctx, rec.ID)
 	if err != nil {
@@ -270,9 +272,8 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 		// par2 repair renames and rewrites files, so a job in
 		// post-processing no longer matches its NZB on disk, nor do the
 		// complete files of a job that downloads more recovery blocks
-		// (intact).
-		complete := f.Done.Count()+f.Missing.Count() >= f.Segments
-		if post != "" || (postRan && complete) || f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
+		// (postOwned).
+		if post != "" || (postRan && storedComplete(f)) || f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
 			continue
 		}
 		e.log.WarnContext(ctx, "file changed on disk, downloading it again", "job", rec.ID, "file", f.Name)
@@ -308,7 +309,11 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 			return loadedJob{}, fmt.Errorf("save stage: %w", err)
 		}
 	}
-	j.postRan = postRan || post != ""
+	if postRan {
+		for _, f := range j.files {
+			f.postOwned = f.complete
+		}
+	}
 	l := loadedJob{job: j, sched: sj, post: post}
 	for _, i := range cleared {
 		l.cleared.Files = append(l.cleared.Files, store.FileProgress{
