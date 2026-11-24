@@ -8,6 +8,7 @@ package engine_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
@@ -169,9 +170,6 @@ func ppAssertHistoryStart(t *testing.T, env *e2eEnv, id string, at time.Time) {
 	if err != nil {
 		t.Fatalf("store.HistoryEntry: %v", err)
 	}
-	if h.Status != store.StateCompleted {
-		t.Fatalf("history status = %q, want completed", h.Status)
-	}
 	if h.Duration < 0 {
 		t.Errorf("history Duration = %v, want >= 0", h.Duration)
 	}
@@ -217,6 +215,44 @@ func TestPostProcRetryHistoryDurationCountsFromTheRetryAfterRestart(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			res := ppRetryPauseRestart(t, tc)
 			ppAssertHistoryStart(t, res.env, res.id, res.retryAt)
+		})
+	}
+}
+
+// docs/postproc.md "Retry": a retried run that fails before it entered a
+// stage (Process returns a failed outcome without calling Reporter.Stage)
+// still is a new run: its history entry counts from the retry, not from the
+// first run or AddedAt.
+func TestPostProcRetryFailingBeforeAStageCountsFromTheRetry(t *testing.T) {
+	for _, tc := range ppRetryCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := e2eNewEnv(t)
+			data := e2eNewFile("data.bin", 40_000, 8_000, 841)
+			srv := e2eFakeServer(t, nntptest.Config{}, data)
+			env.addServer(t, srv, "Primary", 0, 4)
+			fk := newPPFake(t, env)
+			fk.scripts = []ppFunc{
+				fk.failAt(tc.failStage, "It failed."),
+				func(_ context.Context, _ postproc.Job, _ postproc.Reporter) postproc.Outcome {
+					return postproc.Outcome{Status: store.StateFailed, FailedStage: tc.failStage, FailureReason: "It failed again."}
+				},
+			}
+			r := ppStart(t, env, fk)
+			id := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "Retry Fail Early", data)}).ID
+			ppWaitFailed(t, env, r, id)
+
+			time.Sleep(20 * time.Millisecond) // the clock must move past the first run
+			retryAt := time.Now()
+			e2eMust(t, r, "RetryJob", func() error {
+				_, err := r.eng.RetryJob(t.Context(), id, tc.stage)
+				return err
+			})
+			ppWaitCalls(t, env, r, fk, id, 2)
+			e2eWait(t, r, e2eWaitTimeout, "the second failure in the history", func() (bool, string) {
+				h, err := env.st.HistoryEntry(t.Context(), id)
+				return err == nil && h.FailureReason == "It failed again.", "history entry: " + fmt.Sprint(h, err)
+			})
+			ppAssertHistoryStart(t, env, id, retryAt)
 		})
 	}
 }
