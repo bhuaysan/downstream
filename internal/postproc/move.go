@@ -100,12 +100,12 @@ func claimDest(path string) (string, error) {
 // EXDEV it copies (checking ctx between files and blocks), fsyncs and
 // removes src. A dst that exists gets a ".N" suffix before the
 // extension.
-func moveEntry(ctx context.Context, src, dst string) (moved string, err error) {
+func moveEntry(ctx context.Context, src, dst string) error {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return err
 	}
 	if _, err := os.Lstat(src); err != nil {
-		return "", fmt.Errorf("move %s: %w", src, err)
+		return fmt.Errorf("move %s: %w", src, err)
 	}
 	parent, base := filepath.Split(dst)
 	for n := 1; n <= maxSuffix; n++ {
@@ -120,7 +120,7 @@ func moveEntry(ctx context.Context, src, dst string) (moved string, err error) {
 		if _, err := os.Lstat(cand); err == nil {
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("move %s: %w", src, err)
+			return fmt.Errorf("move %s: %w", src, err)
 		}
 
 		err := os.Rename(src, cand)
@@ -133,11 +133,11 @@ func moveEntry(ctx context.Context, src, dst string) (moved string, err error) {
 			continue
 		}
 		if err != nil {
-			return "", fmt.Errorf("move %s to %s: %w", src, cand, err)
+			return fmt.Errorf("move %s to %s: %w", src, cand, err)
 		}
-		return cand, nil
+		return nil
 	}
-	return "", fmt.Errorf("move %s to %s: all names up to .%d are taken", src, dst, maxSuffix)
+	return fmt.Errorf("move %s to %s: all names up to .%d are taken", src, dst, maxSuffix)
 }
 
 // copyAndRemove copies src to dst, then removes src. Links are copied

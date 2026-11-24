@@ -211,27 +211,15 @@ func (t *Tools) Extract(ctx context.Context, dir string, set ArchiveSet, dest, p
 	if err := checkArchiveName(set.First); err != nil {
 		return ExtractResult{}, fmt.Errorf("extract: %w", err)
 	}
-	rel, err := filepath.Rel(dir, dest)
-	if err != nil || !filepath.IsAbs(dest) || rel == "." || !filepath.IsLocal(rel) {
-		return ExtractResult{}, fmt.Errorf("extract %s: destination %q is not an absolute folder inside %q", set.First, dest, dir)
-	}
-	// 7-Zip replaces every "*" in its -o path with the archive name
-	// (checked with 7-Zip 26.04: -o/x/Best*Of/_unpack extracts to
-	// /x/BestMovieOf/_unpack, outside the job). The tool runs in dir, so
-	// -o is relative and only a "*" inside the relative part is a problem.
-	if set.Format == Format7z && strings.Contains(rel, "*") {
-		return ExtractResult{}, fmt.Errorf("extract %s: destination %q contains a *, which 7z expands", set.First, rel)
+	args, err := extractCommand(set, dir, dest, password)
+	if err != nil {
+		return ExtractResult{}, fmt.Errorf("extract %s: %w", set.First, err)
 	}
 
 	if err := listArchive(ctx, bin, dir, set, password, limit); err != nil {
 		return ExtractResult{}, fmt.Errorf("list %s: %w", set.First, err)
 	}
 
-	outArg := dest
-	if set.Format == Format7z {
-		outArg = rel
-	}
-	args := extractArgs(set, outArg, password)
 	out, code, err := runWatched(ctx, bin, dir, args, dest, limit)
 	if err != nil {
 		return ExtractResult{}, fmt.Errorf("extract %s: %w", set.First, err)
@@ -288,6 +276,27 @@ func passwordFailure(format ArchiveFormat, code int, out []byte) bool {
 		}
 	}
 	return false
+}
+
+// extractCommand returns the arguments that extract set from dir into
+// dest, an absolute folder inside dir. Extract runs exactly these and the
+// job log shows them (passwords masked), so a logged command does what
+// ran. 7-Zip replaces every "*" in its -o path with the archive name
+// (checked with 7-Zip 26.04: -o/x/Best*Of/_unpack extracts to
+// /x/BestMovieOf/_unpack, outside the job). The tool runs in dir, so -o
+// is relative and only a "*" inside the relative part is a problem.
+func extractCommand(set ArchiveSet, dir, dest, password string) ([]string, error) {
+	rel, err := filepath.Rel(dir, dest)
+	if err != nil || !filepath.IsAbs(dest) || rel == "." || !filepath.IsLocal(rel) {
+		return nil, fmt.Errorf("destination %q is not an absolute folder inside %q", dest, dir)
+	}
+	if set.Format == Format7z {
+		if strings.Contains(rel, "*") {
+			return nil, fmt.Errorf("destination %q contains a *, which 7z expands", rel)
+		}
+		return extractArgs(set, rel, password), nil
+	}
+	return extractArgs(set, dest, password), nil
 }
 
 // extractArgs builds the command line (docs/postproc.md, "Running the

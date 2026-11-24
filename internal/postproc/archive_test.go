@@ -705,8 +705,6 @@ type extractCase struct {
 	tools func(t *testing.T, body string) *Tools
 	// prepare puts a small real archive into dir and returns its set.
 	prepare func(t *testing.T, dir string) ArchiveSet
-	// destArg returns the destination as the tool receives it.
-	destArg func(dest string) string
 }
 
 var (
@@ -719,7 +717,6 @@ var (
 			writeRAR5(t, dir, "a.rar", []rarEntry{{Name: "a.txt", Data: listedFiles["a.txt"]}, {Name: "b.txt", Data: listedFiles["b.txt"]}})
 			return ArchiveSet{Format: FormatRar, First: "a.rar", Volumes: []string{"a.rar"}}
 		},
-		destArg: func(dest string) string { return dest + "/" },
 	}
 	sevenCase = extractCase{
 		name:  "7z",
@@ -729,7 +726,6 @@ var (
 			names := make7z(t, bin, dir, "a.7z", listedFiles)
 			return ArchiveSet{Format: Format7z, First: "a.7z", Volumes: names}
 		},
-		destArg: func(dest string) string { return "-o" + dest },
 	}
 	extractCases = []extractCase{rarCase, sevenCase}
 )

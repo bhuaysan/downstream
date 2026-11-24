@@ -322,12 +322,8 @@ func TestMoveEntry_File(t *testing.T) {
 		writeTestFile(t, src, content)
 		dst := filepath.Join(env.dst, "movie.mkv")
 
-		moved, err := moveEntry(context.Background(), src, dst)
-		if err != nil {
+		if err := moveEntry(context.Background(), src, dst); err != nil {
 			t.Fatal(err)
-		}
-		if moved != dst {
-			t.Errorf("moved = %q, want %q", moved, dst)
 		}
 		if got := readTestFile(t, dst); !bytes.Equal(got, content) {
 			t.Error("content of the moved file differs")
@@ -346,11 +342,10 @@ func TestMoveEntry_LargeFileAcrossFilesystems(t *testing.T) {
 	writeTestFile(t, src, content)
 	dst := filepath.Join(env.dst, "big.bin")
 
-	moved, err := moveEntry(context.Background(), src, dst)
-	if err != nil {
+	if err := moveEntry(context.Background(), src, dst); err != nil {
 		t.Fatal(err)
 	}
-	if got := readTestFile(t, moved); !bytes.Equal(got, content) {
+	if got := readTestFile(t, dst); !bytes.Equal(got, content) {
 		t.Error("content of the copied file differs")
 	}
 	if _, err := os.Lstat(src); !errors.Is(err, fs.ErrNotExist) {
@@ -374,12 +369,8 @@ func TestMoveEntry_Folder(t *testing.T) {
 		mustMkdir(t, filepath.Join(src, "emptydir"))
 		dst := filepath.Join(env.dst, "Season 1")
 
-		moved, err := moveEntry(context.Background(), src, dst)
-		if err != nil {
+		if err := moveEntry(context.Background(), src, dst); err != nil {
 			t.Fatal(err)
-		}
-		if moved != dst {
-			t.Errorf("moved = %q, want %q", moved, dst)
 		}
 		assertFiles(t, dst, files)
 		if st, err := os.Stat(filepath.Join(dst, "emptydir")); err != nil || !st.IsDir() {
@@ -429,13 +420,11 @@ func TestMoveEntry_NameClash(t *testing.T) {
 					}
 				}
 
-				moved, err := moveEntry(context.Background(), src, filepath.Join(env.dst, tt.src))
-				if err != nil {
+				if err := moveEntry(context.Background(), src, filepath.Join(env.dst, tt.src)); err != nil {
 					t.Fatal(err)
 				}
-				if want := filepath.Join(env.dst, tt.want); moved != want {
-					t.Fatalf("moved = %q, want %q", moved, want)
-				}
+				// The new entry is under the suffixed name.
+				moved := filepath.Join(env.dst, tt.want)
 				newFile := moved
 				if tt.isDir {
 					newFile = filepath.Join(moved, "new.txt")
@@ -470,12 +459,14 @@ func TestMoveEntry_DoesNotReplaceWhatIsThere(t *testing.T) {
 			writeTestFile(t, filepath.Join(env.src, "Season", "new.txt"), []byte("new"))
 			mustMkdir(t, filepath.Join(env.dst, "Season"))
 
-			moved, err := moveEntry(context.Background(), filepath.Join(env.src, "Season"), filepath.Join(env.dst, "Season"))
-			if err != nil {
+			if err := moveEntry(context.Background(), filepath.Join(env.src, "Season"), filepath.Join(env.dst, "Season")); err != nil {
 				t.Fatal(err)
 			}
-			if want := filepath.Join(env.dst, "Season.2"); moved != want {
-				t.Errorf("moved = %q, want %q", moved, want)
+			if got := readTestFile(t, filepath.Join(env.dst, "Season.2", "new.txt")); string(got) != "new" {
+				t.Errorf("Season.2/new.txt = %q, want \"new\"", got)
+			}
+			if entries, err := os.ReadDir(filepath.Join(env.dst, "Season")); err != nil || len(entries) != 0 {
+				t.Errorf("the empty folder at dst was changed: %v, %v", entries, err)
 			}
 		})
 		t.Run("dangling symlink at dst", func(t *testing.T) {
@@ -485,12 +476,11 @@ func TestMoveEntry_DoesNotReplaceWhatIsThere(t *testing.T) {
 			link := filepath.Join(env.dst, "a.mkv")
 			mustSymlink(t, filepath.Join(env.dst, "nowhere"), link)
 
-			moved, err := moveEntry(context.Background(), src, link)
-			if err != nil {
+			if err := moveEntry(context.Background(), src, link); err != nil {
 				t.Fatal(err)
 			}
-			if want := filepath.Join(env.dst, "a.2.mkv"); moved != want {
-				t.Errorf("moved = %q, want %q", moved, want)
+			if got := readTestFile(t, filepath.Join(env.dst, "a.2.mkv")); string(got) != "new" {
+				t.Errorf("a.2.mkv = %q, want \"new\"", got)
 			}
 			if _, err := os.Lstat(filepath.Join(env.dst, "nowhere")); err == nil {
 				t.Error("a file was written through the symlink")
@@ -516,7 +506,7 @@ func TestMoveEntry_SymlinksInsideAFolderAreNotFollowed(t *testing.T) {
 		mustSymlink(t, "nowhere", filepath.Join(src, "dangling"))
 		dst := filepath.Join(env.dst, "job")
 
-		if _, err := moveEntry(context.Background(), src, dst); err != nil {
+		if err := moveEntry(context.Background(), src, dst); err != nil {
 			t.Fatal(err)
 		}
 
@@ -555,8 +545,8 @@ func TestMoveEntry_SourceMissing(t *testing.T) {
 	eachFilesystem(t, func(t *testing.T, cross bool) {
 		env := newMoveEnv(t, cross)
 		dst := filepath.Join(env.dst, "x")
-		if moved, err := moveEntry(context.Background(), filepath.Join(env.src, "nope"), dst); err == nil {
-			t.Errorf("moveEntry = %q, want an error", moved)
+		if err := moveEntry(context.Background(), filepath.Join(env.src, "nope"), dst); err == nil {
+			t.Error("moveEntry = nil, want an error")
 		}
 		if _, err := os.Lstat(dst); err == nil {
 			t.Error("something was created at the destination")
@@ -577,7 +567,7 @@ func TestMoveEntry_CancelledContextAcrossFilesystems(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		_, err := moveEntry(ctx, src, filepath.Join(env.dst, "big.bin"))
+		err := moveEntry(ctx, src, filepath.Join(env.dst, "big.bin"))
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("error = %v, want context.Canceled", err)
 		}
@@ -597,7 +587,7 @@ func TestMoveEntry_CancelledContextAcrossFilesystems(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		_, err := moveEntry(ctx, src, filepath.Join(env.dst, "job"))
+		err := moveEntry(ctx, src, filepath.Join(env.dst, "job"))
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("error = %v, want context.Canceled", err)
 		}

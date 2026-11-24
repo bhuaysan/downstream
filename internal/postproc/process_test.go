@@ -2754,3 +2754,31 @@ func TestProcess_DamagedIndexFetchesOnlyAVolumeOfItsSet(t *testing.T) {
 
 	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonVerify, 4))
 }
+
+func TestProcess_LoggedExtractCommandIsTheOneThatRuns(t *testing.T) {
+	// The logged command must be the command Extract runs: for 7z the -o
+	// path is relative to the job directory (a "*" in an absolute path
+	// would be expanded by 7z).
+	e := newProcEnv(t, toolsWith(t, ToolSevenZip))
+	writeTestFile(t, filepath.Join(e.job.Dir, "a.zip"), zipBytes(t, map[string][]byte{"x.txt": []byte("x")}))
+	e.scan()
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	var cmd string
+	for _, l := range e.st.lines(stExtract, "info") {
+		if strings.Contains(l, " x -y -bd ") {
+			cmd = l
+		}
+	}
+	if cmd == "" {
+		t.Fatalf("no 7z command in the log:\n%s", e.st.dump())
+	}
+	if want := "-o" + UnpackDir + "/.nested-0 "; !strings.Contains(cmd, want) {
+		t.Errorf("logged command %q, want the relative %q", cmd, want)
+	}
+	if strings.Contains(cmd, e.job.Dir) {
+		t.Errorf("logged command %q contains the absolute job directory", cmd)
+	}
+}

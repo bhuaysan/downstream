@@ -706,7 +706,10 @@ func (ru *run) extractSet(ctx context.Context, u *unpacker, s ArchiveSet, dest s
 	bin, _ := ru.p.deps.Tools.Path(toolOf(s))
 	arg := s
 	arg.First = argName(s.First)
-	ru.log(ctx, levelInfo, strings.Join(maskPassword(append([]string{filepath.Base(bin)}, extractArgs(arg, dest, ru.j.Password)...)), " "))
+	// An error here comes back from Extract too, as its failure.
+	if args, err := extractCommand(arg, ru.j.Dir, dest, ru.j.Password); err == nil {
+		ru.log(ctx, levelInfo, strings.Join(maskPassword(append([]string{filepath.Base(bin)}, args...)), " "))
+	}
 	res, err := ru.p.deps.Tools.Extract(ctx, ru.j.Dir, arg, dest, ru.j.Password, limit)
 	ru.logOutput(ctx, string(toolOf(s)), res.Output)
 	if err != nil {
@@ -1060,7 +1063,7 @@ func (ru *run) moveContent(ctx context.Context, dest string) error {
 				continue
 			}
 		}
-		if _, err := moveEntry(ctx, filepath.Join(ru.j.Dir, src), filepath.Join(dest, filepath.Base(src))); err != nil {
+		if err := moveEntry(ctx, filepath.Join(ru.j.Dir, src), filepath.Join(dest, filepath.Base(src))); err != nil {
 			if ctx.Err() != nil {
 				return errStopped
 			}
