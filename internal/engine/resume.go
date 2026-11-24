@@ -20,25 +20,27 @@ import (
 // of the changed bitmaps, fsyncs every file with new bits and saves the
 // bitmaps, the file and job counters and the per-server usage with one
 // store.SaveProgress call. When fsync or saving fails, the snapshot and the
-// usage go back, so the next checkpoint retries them.
+// usage go back, so the next checkpoint retries them; a file whose fsync
+// failed is distrusted, so its job stays out of every later checkpoint.
 func (e *Engine) checkpoint(ctx context.Context) error {
 	e.ckMu.Lock()
 	defer e.ckMu.Unlock()
 	return e.checkpointLocked(ctx, nil)
 }
 
-// checkpointLocked is checkpoint for a caller that holds e.ckMu. Held jobs
-// stay out of it, except include: the job a recheck saves.
+// checkpointLocked is checkpoint for a caller that holds e.ckMu. Held and
+// untrusted jobs stay out of it, except include: the job ResumeJob saves
+// after its reset.
 func (e *Engine) checkpointLocked(ctx context.Context, include *job) error {
 	e.mu.Lock()
 	snap := e.sched.snapshot()
-	p, writers := e.collect(snap, include)
+	p, syncs := e.collect(ctx, snap, include)
 	e.mu.Unlock()
 	if len(p.Files) == 0 && len(p.Jobs) == 0 && len(p.Servers) == 0 {
 		return nil
 	}
 
-	if err := e.save(ctx, p, writers); err != nil {
+	if err := e.save(ctx, p, syncs); err != nil {
 		e.sched.markDirty(snap)
 		e.restoreUsage(p.Servers)
 		return err
@@ -46,11 +48,24 @@ func (e *Engine) checkpointLocked(ctx context.Context, include *job) error {
 	return nil
 }
 
-// save fsyncs the writers, then saves p, so a stored bit never points at
-// data that is not on disk.
-func (e *Engine) save(ctx context.Context, p store.Progress, writers []*fileWriter) error {
-	for _, w := range writers {
-		if err := w.sync(); err != nil {
+// fileSync is an open file whose new bits a checkpoint saves.
+type fileSync struct {
+	job    *job
+	file   *jobFile
+	writer *fileWriter
+}
+
+// save fsyncs the files, then saves p, so a stored bit never points at
+// data that is not on disk. A failed fsync distrusts its file and pauses
+// the queue, like a failed close: the writer never reports success again
+// (fileWriter.failed), and the job stays out of checkpoints.
+func (e *Engine) save(ctx context.Context, p store.Progress, syncs []fileSync) error {
+	for _, s := range syncs {
+		if err := s.writer.sync(); err != nil {
+			e.mu.Lock()
+			e.distrust(ctx, s.job, s.file, "Saving a file of this job to disk failed.")
+			e.diskProblemLocked(ctx, err)
+			e.mu.Unlock()
 			return fmt.Errorf("checkpoint: %w", err)
 		}
 	}
@@ -61,17 +76,24 @@ func (e *Engine) save(ctx context.Context, p store.Progress, writers []*fileWrit
 }
 
 // collect builds the progress to save for a snapshot, takes the usage
-// deltas and returns the writers to fsync first. It first flags the jobs
-// whose open files vanished (flagUnlinked). Held jobs other than include
-// (their data may be gone; a recheck saves them) and unsynced files (their
-// data may not be on disk; a recheck resets them) stay out; their files
-// are marked dirty again.
-// The caller holds e.mu.
-func (e *Engine) collect(snap []fileProgress, include *job) (store.Progress, []*fileWriter) {
-	e.flagUnlinked(snap)
-	out := func(j *job) bool { return j.holds > 0 && j != include }
+// deltas and returns the open files to fsync first. It first distrusts
+// the jobs whose open files are no longer intact (vanished or replaced
+// on disk). Held and untrusted jobs other than include stay out (their
+// data may be gone; ResumeJob saves them after its reset); their files
+// are marked dirty again. The caller holds e.mu.
+func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job) (store.Progress, []fileSync) {
+	out := func(j *job) bool { return (j.holds > 0 || j.untrusted) && j != include }
+	for _, fp := range snap {
+		j, ok := e.jobs[fp.Job]
+		if !ok || out(j) {
+			continue
+		}
+		if f := j.files[fp.File]; f.writer != nil && !e.intact(j, f) {
+			e.distrust(ctx, j, f, "A file of this job was removed or replaced on disk while it was downloading.")
+		}
+	}
 	var p store.Progress
-	var writers []*fileWriter
+	var syncs []fileSync
 	var later []fileProgress
 	changed := map[*job]bool{}
 	for _, fp := range snap {
@@ -79,15 +101,15 @@ func (e *Engine) collect(snap []fileProgress, include *job) (store.Progress, []*
 		if !ok {
 			continue
 		}
-		f := j.files[fp.File]
-		if out(j) || f.unsynced {
+		if out(j) {
 			later = append(later, fp)
 			continue
 		}
+		f := j.files[fp.File]
 		size := f.knownSize
 		if f.writer != nil {
 			size = f.writer.size()
-			writers = append(writers, f.writer)
+			syncs = append(syncs, fileSync{job: j, file: f, writer: f.writer})
 		}
 		p.Files = append(p.Files, store.FileProgress{
 			FileID: f.id, FileSize: size, Done: fp.Done, Missing: fp.Missing,
@@ -113,7 +135,7 @@ func (e *Engine) collect(snap []fileProgress, include *job) (store.Progress, []*
 			})
 		}
 	}
-	return p, writers
+	return p, syncs
 }
 
 // restoreUsage adds usage deltas that could not be saved back to their
@@ -130,9 +152,8 @@ func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 	}
 }
 
-// flusher saves a checkpoint every FlushInterval, retries failed
-// finishes and rechecks flagged jobs, until ctx ends. A flagged job wakes
-// it at once.
+// flusher saves a checkpoint every FlushInterval and retries failed
+// finishes, until ctx ends.
 func (e *Engine) flusher(ctx context.Context) {
 	t := time.NewTicker(e.deps.FlushInterval)
 	defer t.Stop()
@@ -140,14 +161,12 @@ func (e *Engine) flusher(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-e.recheckWake:
 		case <-t.C:
-			if err := e.checkpoint(ctx); err != nil && ctx.Err() == nil {
-				e.log.ErrorContext(ctx, "checkpoint", "err", err)
-			}
-			e.retryFinishes(ctx)
 		}
-		e.recheckJobs(ctx)
+		if err := e.checkpoint(ctx); err != nil && ctx.Err() == nil {
+			e.log.ErrorContext(ctx, "checkpoint", "err", err)
+		}
+		e.retryFinishes(ctx)
 	}
 }
 

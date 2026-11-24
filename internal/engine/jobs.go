@@ -57,16 +57,14 @@ type job struct {
 	// recorded as complete, or while the job was held; the job is
 	// finished once both are over.
 	doneReported bool
-	// holds counts the holds on the job (DeleteJob, a recheck; see hold):
+	// holds counts the holds on the job (DeleteJob, ResumeJob; see hold):
 	// while it is above 0 the job gets no leases and stays out of
 	// checkpoints.
 	holds int
-	// rechecking: data of the job may have vanished; the job is held
-	// until the flusher has rechecked it (markRecheck).
-	rechecking bool
-	// recheckSaveFailed: saving the recheck failed at least once; later
-	// failures are logged at debug level.
-	recheckSaveFailed bool
+	// untrusted: data of the job on disk may not match its done bits. The
+	// job is paused and stays out of checkpoints until ResumeJob has reset
+	// its files (distrust).
+	untrusted bool
 }
 
 // progressMark is the progress a job.updated event showed.
@@ -89,10 +87,13 @@ type jobFile struct {
 	damaged   int
 	doneBytes int64 // NZB bytes of the done segments
 	doneSegs  int   // done segments
-	// unsynced: closing the file failed, so its data may not be on disk;
-	// it stays out of checkpoints, and the next recheck downloads it
-	// again (resetLost).
-	unsynced bool
+	// untrusted: an fsync or close of the file failed, or the file was
+	// found gone or replaced on disk; ResumeJob downloads it again
+	// (distrust).
+	untrusted bool
+	// ident is the file as it was when this run last closed it, nil when
+	// unknown; intact compares it with the file at the path.
+	ident fs.FileInfo
 	// writer is created on the first write.
 	writer *fileWriter
 }
@@ -334,7 +335,7 @@ func (e *Engine) renumber() {
 // closeFiles closes the files and the directory of a job that no worker
 // writes to any more. They are opened again on the next write; each file
 // keeps its size for that. A file that cannot be closed is marked
-// unsynced. It returns the errors of closing. The caller holds e.mu.
+// untrusted. It returns the errors of closing. The caller holds e.mu.
 func (e *Engine) closeFiles(j *job) error {
 	var errs []error
 	for _, f := range j.files {
@@ -344,21 +345,36 @@ func (e *Engine) closeFiles(j *job) error {
 	return errors.Join(errs...)
 }
 
-// closeFile closes the writer of one file of closeFiles and marks the
-// file unsynced when that fails. The caller holds e.mu.
+// closeFile closes the writer of one file and marks the file untrusted
+// when that fails. The caller holds e.mu.
 func closeFile(f *jobFile) error {
-	if f.writer == nil {
+	w := detach(f)
+	if w == nil {
 		return nil
 	}
-	if size := f.writer.size(); size > 0 {
+	if err := w.close(); err != nil {
+		f.untrusted = true
+		return err
+	}
+	return nil
+}
+
+// detach takes the writer off a file and returns it, keeping the file's
+// size and the identity of the open file for intact. The caller holds
+// e.mu.
+func detach(f *jobFile) *fileWriter {
+	w := f.writer
+	if w == nil {
+		return nil
+	}
+	if size := w.size(); size > 0 {
 		f.knownSize = size
 	}
-	err := f.writer.close()
-	if err != nil {
-		f.unsynced = true
+	if fi, ok := w.stat(); ok {
+		f.ident = fi
 	}
 	f.writer = nil
-	return err
+	return w
 }
 
 // closeRoot closes the job directory of closeFiles. The caller holds e.mu.

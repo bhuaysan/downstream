@@ -98,8 +98,8 @@ func (e *Engine) followUp(ctx context.Context, b booking) {
 }
 
 // changeServers applies a server change to the scheduler and books the
-// segments it marked missing under one hold of e.mu, so no recheck comes
-// in between, then does what they finished.
+// segments it marked missing under one hold of e.mu, so no reset of a file
+// comes in between, then does what they finished.
 func (e *Engine) changeServers(ctx context.Context, change func() []missed) {
 	e.mu.Lock()
 	var booked []booking
@@ -115,7 +115,9 @@ func (e *Engine) changeServers(ctx context.Context, change func() []missed) {
 // fileDone saves a checkpoint for a finished file and closes it (doc.go
 // "Resume"; ROADMAP M2: fsync and close). It detaches the writer w only
 // while it is still the file's writer and the file still complete; a
-// recheck may have replaced it meanwhile.
+// reset or the end of the job may have closed it meanwhile. Detaching
+// keeps the file's identity, so a later replacement is found before the
+// job finishes (intact).
 func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile, w *fileWriter) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
@@ -125,24 +127,20 @@ func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile, w *fileWriter
 	e.mu.Lock()
 	if w == nil || f.writer != w || !f.complete {
 		e.mu.Unlock()
-		return // nothing on disk (every segment missing), or replaced
+		return // nothing on disk (every segment missing), or closed
 	}
-	if size := w.size(); size > 0 {
-		f.knownSize = size
-	}
-	f.writer = nil
+	detach(f)
 	e.mu.Unlock()
 
 	if match, checked := w.checkCRC(); checked && !match {
 		e.log.WarnContext(ctx, "file crc32 does not match, par2 must repair it", "job", j.rec.ID, "file", f.name)
 	}
 	if err := w.close(); err != nil {
-		// Its data may not be on disk: a recheck downloads it again.
+		// Its data may not be on disk: ResumeJob downloads it again.
 		e.mu.Lock()
-		f.unsynced = true
-		e.markRecheck(j)
-		e.mu.Unlock()
-		e.diskProblem(ctx, err)
+		defer e.mu.Unlock()
+		e.distrust(ctx, j, f, "Closing a file of this job failed.")
+		e.diskProblemLocked(ctx, err)
 	}
 }
 
@@ -163,8 +161,8 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 	if e.jobs[j.rec.ID] != j || j.ending() {
 		return // deleted, failing or already finishing meanwhile
 	}
-	if j.holds > 0 {
-		j.doneReported = true // the last unhold finishes it
+	if j.holds > 0 || j.untrusted {
+		j.doneReported = true // the last unhold (after ResumeJob's reset) finishes it
 		return
 	}
 	if !j.downloaded() {
@@ -208,17 +206,16 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 
 // finishLocked saves the end of a job with store.FinishJob, removes it
 // from the queue and publishes job.removed and history.added. No worker
-// may write to the job's files. When FinishJob fails the job stays in the
-// queue and the scheduler with finishPending set until the flusher's
-// retry succeeds: it has no segments left to hand out, and its unsaved
-// bits still reach the next checkpoint. The caller holds e.mu.
+// may write to the job's files. A job that is not failing closes its
+// files first and finishes only when they are intact (verifyFiles);
+// otherwise it is paused for ResumeJob, whose unhold finishes it when
+// nothing had to be downloaded again. When FinishJob fails the job stays
+// in the queue and the scheduler with finishPending set until the
+// flusher's retry succeeds: it has no segments left to hand out, and its
+// unsaved bits still reach the next checkpoint. The caller holds e.mu.
 func (e *Engine) finishLocked(ctx context.Context, j *job) {
-	if j.failure == "" && e.lostOnDisk(j) {
-		// Downloaded data vanished: recheck the job and download it
-		// again before it can finish. JobDone was already reported, so
-		// the recheck's unhold finishes the job when nothing was reset.
+	if j.failure == "" && !e.verifyFiles(ctx, j) {
 		j.finishPending, j.doneReported = false, true
-		e.markRecheck(j)
 		return
 	}
 	h := e.historyOf(j, time.Now())

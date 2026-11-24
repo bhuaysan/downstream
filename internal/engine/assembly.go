@@ -49,6 +49,11 @@ type fileWriter struct {
 	fileSize int64 // decoded size, set when the file is opened
 	dirty    bool  // written since the last sync
 	closed   bool
+	// failed is the first error of an fsync or of closing the file. sync
+	// and close return it from then on: after a failed fsync the kernel
+	// may have dropped the dirty pages, and a retry can report success
+	// for data that is not on disk (doc.go "Resume").
+	failed error
 	// pieces are the parts written in this session, by segment index.
 	pieces     map[int]piece
 	fileCRC    uint32
@@ -211,24 +216,36 @@ func (w *fileWriter) size() int64 {
 }
 
 // sync fsyncs the file if anything was written since the last sync. It is
-// a no-op before the first write.
+// a no-op before the first write. Once an fsync or a close failed, it
+// returns that error (see failed), also after close.
 func (w *fileWriter) sync() error {
 	w.syncMu.Lock()
 	defer w.syncMu.Unlock()
 	w.mu.Lock()
-	f, dirty := w.f, w.dirty && !w.closed
+	f, dirty, failed := w.f, w.dirty && !w.closed, w.failed
 	w.dirty = false
 	w.mu.Unlock()
+	if failed != nil {
+		return failed
+	}
 	if f == nil || !dirty {
 		return nil
 	}
 	if err := f.Sync(); err != nil {
-		w.mu.Lock()
-		w.dirty = true
-		w.mu.Unlock()
-		return fmt.Errorf("sync %s: %w", w.name, err)
+		return w.fail(fmt.Errorf("sync %s: %w", w.name, err))
 	}
 	return nil
+}
+
+// fail records err as the writer's failure, unless one is recorded
+// already, and returns it.
+func (w *fileWriter) fail(err error) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.failed == nil {
+		w.failed = err
+	}
+	return err
 }
 
 // checkCRC compares the whole-file crc32 from =yend with the part CRCs
@@ -256,25 +273,29 @@ func (w *fileWriter) checkCRC() (match, checked bool) {
 }
 
 // close syncs and closes the file. It is safe to call more than once and
-// before the first write.
+// before the first write. It returns the writer's failure when an fsync
+// or a close failed, now or earlier (see failed).
 func (w *fileWriter) close() error {
 	w.syncMu.Lock()
 	defer w.syncMu.Unlock()
 	w.mu.Lock()
-	f, dirty := w.f, w.dirty
+	f, dirty, failed := w.f, w.dirty, w.failed
 	w.f, w.dirty, w.closed = nil, false, true
 	w.mu.Unlock()
 	if f == nil {
-		return nil
+		return failed
 	}
-	var syncErr error
-	if dirty {
-		if err := f.Sync(); err != nil {
-			syncErr = fmt.Errorf("sync %s: %w", w.name, err)
+	err := failed
+	if dirty && err == nil {
+		if serr := f.Sync(); serr != nil {
+			err = fmt.Errorf("sync %s: %w", w.name, serr)
 		}
 	}
-	if err := f.Close(); err != nil {
-		return errors.Join(syncErr, fmt.Errorf("close %s: %w", w.name, err))
+	if cerr := f.Close(); cerr != nil {
+		err = errors.Join(err, fmt.Errorf("close %s: %w", w.name, cerr))
 	}
-	return syncErr
+	if err != nil {
+		return w.fail(err)
+	}
+	return nil
 }

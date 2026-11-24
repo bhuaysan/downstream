@@ -7,22 +7,23 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"downstream/internal/store"
 )
 
-// A job directory or file can be removed while the engine writes to it.
-// Writes to a file that is still open then go to an unlinked inode and
-// succeed. Three places notice it: a write that cannot create its file
-// (ENOENT), a checkpoint that finds an open file no longer at its path,
-// and the check before a job finishes (lostOnDisk). None touches the
-// files: they flag and hold the job (markRecheck), and the flusher
-// rechecks it once it is quiesced (doc.go "End of a download").
+// Data of a running job can stop matching its done bits: its directory
+// or a file is removed or replaced while the engine writes (writes to a
+// file that is still open then go to an unlinked inode and succeed), or
+// an fsync or close fails. The engine never repairs that while the job
+// runs. It distrusts the job: pauses it with a warning and keeps it out
+// of checkpoints, and ResumeJob, once the job is quiesced, downloads the
+// affected files again (doc.go "End of a download").
 
 // hold stops a job from working: no new leases, its scheduler entry
 // paused, its fetches cancelled. Pausing drops the job's pending failover
 // segments with their tried sets; they are handed out fresh again. Holds
-// nest (DeleteJob and a recheck can overlap); the caller waits for
+// nest (DeleteJob and ResumeJob can overlap); the caller waits for
 // j.writers before it touches the files. A held job stays out of
 // checkpoints. The caller holds e.mu.
 func (e *Engine) hold(j *job) {
@@ -67,182 +68,153 @@ func (e *Engine) finishHeld(ctx context.Context, j *job) {
 	}
 }
 
-// markRecheck flags a job whose data may have vanished and holds it at
-// once, so no worker fetches for it in vain, then wakes the flusher to
-// recheck it. The caller holds e.mu.
-func (e *Engine) markRecheck(j *job) {
-	if j.ending() || j.rechecking {
+// distrust marks file f of job j as untrusted (f is nil when the file is
+// not known, for example when the job directory vanished) and pauses the
+// job with a warning in its log, unless it left the queue or is failing.
+// From then on the job stays out of checkpoints, so no bit is saved for
+// data that may not be on disk, and it does not finish; ResumeJob resets
+// its files. A job whose FinishJob was pending finishes after that reset
+// when nothing had to be downloaded again. The caller holds e.mu.
+func (e *Engine) distrust(ctx context.Context, j *job, f *jobFile, why string) {
+	if f != nil {
+		f.untrusted = true
+	}
+	if e.jobs[j.rec.ID] != j || j.failure != "" || j.untrusted {
 		return
 	}
-	j.rechecking = true
-	e.hold(j)
-	select {
-	case e.recheckWake <- struct{}{}:
-	default: // a wake-up is already pending
-	}
-}
-
-// recheckJobs rechecks every flagged job.
-func (e *Engine) recheckJobs(ctx context.Context) {
-	e.mu.Lock()
-	var flagged []*job
-	for _, j := range e.queue {
-		if j.rechecking {
-			flagged = append(flagged, j)
-		}
-	}
-	e.mu.Unlock()
-	for _, j := range flagged {
-		e.recheck(ctx, j)
-	}
-}
-
-// recheck rechecks a flagged job. Once no lease is left, every result of
-// the job is booked; then resetAndSave clears and saves what the job lost
-// and resumes it. The job is finished afterwards, without the checkpoint
-// mutex, if its download ended meanwhile.
-func (e *Engine) recheck(ctx context.Context, j *job) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
-	j.writers.Wait()
-	if finish := e.resetAndSave(ctx, j); finish {
-		e.finishHeld(ctx, j)
+	j.untrusted = true
+	if j.finishPending {
+		j.finishPending, j.doneReported = false, true
 	}
+	e.log.WarnContext(ctx, "files of a job changed on disk, job paused", "job", j.rec.ID, "reason", why)
+	msg := why + " The job is paused. Resume it to download the affected files again."
+	if err := e.deps.Store.AppendLog(ctx, j.rec.ID, store.LogEntry{
+		At: time.Now(), Stage: store.StateDownloading, Level: "warn", Message: msg,
+	}); err != nil {
+		e.log.ErrorContext(ctx, "save job log", "job", j.rec.ID, "err", err)
+	}
+	if j.rec.State == store.StatePaused {
+		return
+	}
+	// The pause holds in memory even when saving it fails: the job keeps
+	// out of checkpoints, and a restart checks its files on disk.
+	if err := e.deps.Store.SetJobState(ctx, j.rec.ID, store.StatePaused, ""); err != nil {
+		e.log.ErrorContext(ctx, "save job state", "job", j.rec.ID, "err", err)
+	}
+	j.rec.State = store.StatePaused
+	if j.holds == 0 { // a held job gets its pause state at the last unhold
+		e.sched.setJobPaused(j.rec.ID, true)
+	}
+	e.publishJob(j)
+	e.publishStatus()
 }
 
-// resetAndSave runs with the checkpoint mutex held, so no other
-// checkpoint interleaves: it closes the job's files, clears the done bits
-// of every file that lost its data, and saves the result before it
-// resumes the job, so a crash cannot bring the cleared bits back. When
-// saving fails the job stays held and flagged, and the next flusher run
-// tries again. A file that cannot be closed pauses the queue. It reports
-// whether the resumed job must be finished (see unhold).
-func (e *Engine) resetAndSave(ctx context.Context, j *job) (finish bool) {
+// resetAndSave resets the files of a quiesced job (resetFiles) and saves
+// the result with a checkpoint that includes the job, both with the
+// checkpoint mutex held, so no older snapshot is saved over the reset.
+// When saving fails the reset stays in memory, the job stays untrusted,
+// and the next ResumeJob saves it.
+func (e *Engine) resetAndSave(ctx context.Context, j *job) error {
 	e.ckMu.Lock()
 	defer e.ckMu.Unlock()
 	e.mu.Lock()
-	if e.jobs[j.rec.ID] != j || !j.rechecking {
-		e.mu.Unlock()
-		return false // deleted meanwhile
-	}
-	closeErr := e.resetLost(j)
+	err := e.resetFiles(j)
 	e.mu.Unlock()
-	if closeErr != nil {
-		e.diskProblem(ctx, closeErr)
+	if err != nil {
+		// The files that could not be closed were reset.
+		e.log.WarnContext(ctx, "close files of a job being reset", "job", j.rec.ID, "err", err)
 	}
-	if err := e.checkpointLocked(ctx, j); err != nil {
-		e.mu.Lock()
-		first := !j.recheckSaveFailed
-		j.recheckSaveFailed = true
-		e.mu.Unlock()
-		if first {
-			e.log.WarnContext(ctx, "save a rechecked job, retrying", "job", j.rec.ID, "err", err)
-		} else {
-			e.log.DebugContext(ctx, "save a rechecked job, retrying", "job", j.rec.ID, "err", err)
-		}
-		return false
-	}
-
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	j.rechecking, j.recheckSaveFailed = false, false
-	return e.unhold(ctx, j)
+	return e.checkpointLocked(ctx, j)
 }
 
-// resetLost closes the files of a quiesced job, so the next write opens
-// them again (and creates the directory), and clears the done bits and
-// counters of every file whose data cannot be trusted: it lost its data
-// (lost), its open file was replaced on disk, or closing it failed now or
-// earlier (unsynced). It returns the errors of closing. The caller holds
-// e.ckMu and e.mu.
-func (e *Engine) resetLost(j *job) error {
+// resetFiles closes the files of a quiesced job, so the next write opens
+// them again (and creates the directory), and clears the done bits, the
+// counters and the size of every file whose data cannot be trusted: it is
+// untrusted, it is not intact, or closing it fails now. It returns the
+// errors of closing. The caller holds e.mu, and e.ckMu (see
+// resetAndSave).
+func (e *Engine) resetFiles(j *job) error {
 	var errs []error
 	for i, f := range j.files {
-		// Judged before the close: lost and linked look at the open file.
-		reset := f.unsynced || e.lost(j, f) || (f.writer != nil && !e.linked(j, f))
+		reset := f.untrusted || !e.intact(j, f) // judged while the file is open
 		if err := closeFile(f); err != nil {
 			errs = append(errs, err)
 			reset = true
 		}
-		f.unsynced = false // a reset file has no saved bit that needs its data
-		if !reset || f.doneSegs == 0 {
+		f.untrusted = false
+		if !reset {
+			continue
+		}
+		f.knownSize, f.ident = 0, nil
+		// The next checkpoint saves the file with its size cleared.
+		e.sched.markDirty([]fileProgress{{Job: j.rec.ID, File: i}})
+		if f.doneSegs == 0 {
 			continue
 		}
 		e.sched.resetFile(j.rec.ID, i)
 		j.rec.DoneBytes -= f.doneBytes
-		f.doneBytes, f.doneSegs, f.damaged, f.knownSize, f.complete = 0, 0, 0, 0, false
+		f.doneBytes, f.doneSegs, f.damaged, f.complete = 0, 0, 0, false
 		e.log.Warn("file lost or not saved on disk, downloading it again", "job", j.rec.ID, "file", f.name)
 	}
 	errs = append(errs, closeRoot(j))
 	return errors.Join(errs...)
 }
 
-// lostOnDisk reports whether a file of the job lost its data (lost):
-// checked before a job finishes. The caller holds e.mu.
-func (e *Engine) lostOnDisk(j *job) bool {
-	return slices.ContainsFunc(j.files, func(f *jobFile) bool { return e.lost(j, f) })
+// verifyFiles closes the files of a job whose download is finished and
+// reports whether the job may finish: no file is untrusted, every close
+// succeeds and every file is intact. Otherwise it distrusts the job. A
+// close that fails also pauses the queue (diskProblemLocked). The caller
+// holds e.mu.
+func (e *Engine) verifyFiles(ctx context.Context, j *job) bool {
+	var closeErrs []error
+	for _, f := range j.files {
+		closeErrs = append(closeErrs, closeFile(f))
+	}
+	if err := errors.Join(closeErrs...); err != nil {
+		e.diskProblemLocked(ctx, err)
+	}
+	if !j.untrusted && !slices.ContainsFunc(j.files, func(f *jobFile) bool { return f.untrusted || !e.intact(j, f) }) {
+		return true
+	}
+	e.distrust(ctx, j, nil, "A file of this job was removed, replaced or not completely saved on disk.")
+	return false
 }
 
-// lost reports whether a file that has done segments and a known size is
-// gone from disk or has the wrong size. Every write makes the size known
-// (and a start clears the bits of a file without a saved size), so a file
-// with done segments but no size has nothing on disk to lose. lostOnDisk
-// and resetLost judge by it, so a recheck resets exactly the files that
-// made a job not finish. The caller holds e.mu.
-func (e *Engine) lost(j *job, f *jobFile) bool {
+// intact reports whether a file with done segments still holds its data
+// on disk: the file at its path is a regular file of the known size and
+// is the file this run wrote, which is the open file, or the file as it
+// was closed (same inode and modification time). A file with done
+// segments but no known size has nothing on disk to lose: every write
+// makes the size known, and a start clears the bits of a file without a
+// saved size. Errors other than a missing file count as intact. The
+// caller holds e.mu.
+func (e *Engine) intact(j *job, f *jobFile) bool {
 	size := f.knownSize
 	if f.writer != nil {
 		size = max(size, f.writer.size())
 	}
 	if f.doneSegs == 0 || size == 0 {
-		return false
-	}
-	dir, err := jobPath(e.paths.Incomplete, j.rec.Dir)
-	if err != nil {
-		return false
-	}
-	return fileGone(filepath.Join(dir, f.name), size)
-}
-
-// flagUnlinked flags and holds the jobs of a snapshot whose open files
-// are no longer at their path (markRecheck). The caller holds e.mu.
-func (e *Engine) flagUnlinked(snap []fileProgress) {
-	for _, fp := range snap {
-		j, ok := e.jobs[fp.Job]
-		if !ok || j.holds > 0 {
-			continue
-		}
-		if f := j.files[fp.File]; f.writer != nil && !e.linked(j, f) {
-			e.markRecheck(j)
-		}
-	}
-}
-
-// linked reports whether the open file of f is still the file at its
-// path. Errors other than a missing file count as linked. The caller
-// holds e.mu.
-func (e *Engine) linked(j *job, f *jobFile) bool {
-	open, ok := f.writer.stat()
-	if !ok {
 		return true
 	}
 	dir, err := jobPath(e.paths.Incomplete, j.rec.Dir)
 	if err != nil {
 		return true
 	}
-	onPath, err := os.Lstat(filepath.Join(dir, f.name))
+	fi, err := os.Lstat(filepath.Join(dir, f.name))
 	if err != nil {
 		return !errors.Is(err, fs.ErrNotExist)
 	}
-	return os.SameFile(open, onPath)
-}
-
-// fileGone reports a file that is missing or no longer has its size.
-// Other errors (a folder that cannot be read) do not count as gone.
-func fileGone(path string, size int64) bool {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		return errors.Is(err, fs.ErrNotExist)
+	if !fi.Mode().IsRegular() || fi.Size() != size {
+		return false
 	}
-	return !fi.Mode().IsRegular() || fi.Size() != size
+	if f.writer != nil {
+		// Writes may change the modification time between two stats; an
+		// open file's inode cannot be reused.
+		if open, ok := f.writer.stat(); ok {
+			return os.SameFile(open, fi)
+		}
+	}
+	return f.ident == nil || (os.SameFile(f.ident, fi) && f.ident.ModTime().Equal(fi.ModTime()))
 }

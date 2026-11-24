@@ -212,10 +212,48 @@ func (e *Engine) PauseJob(ctx context.Context, id string) error {
 // ResumeJob puts a paused job back to "queued". Resuming a job that is not
 // paused is a no-op for queued and downloading jobs and ErrInvalidState
 // otherwise.
+//
+// A job that was paused because its data on disk can no longer be
+// trusted (doc.go "End of a download") is first held until no worker
+// writes to it; then the files that lost their data are reset and that is
+// saved. If saving fails, ResumeJob returns the error and the job stays
+// paused. When nothing had to be downloaded again and the job's download
+// was finished, the job finishes.
 func (e *Engine) ResumeJob(ctx context.Context, id string) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
-	return e.setJobPaused(ctx, id, false)
+	e.mu.Lock()
+	j, err := e.queuedJob(ctx, id)
+	if err == nil && j.untrusted && !j.ending() {
+		e.hold(j)
+	}
+	e.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if !j.untrusted || j.ending() {
+		return e.setJobPaused(ctx, id, false)
+	}
+
+	// The job is held: the rest must not stop half-way.
+	ctx, cancel := detached(ctx)
+	defer cancel()
+	j.writers.Wait()
+	err = e.resetAndSave(ctx, j)
+	e.mu.Lock()
+	if err == nil {
+		j.untrusted = false
+		err = e.setJobPausedLocked(ctx, j, false)
+	}
+	finish := e.unhold(ctx, j)
+	e.mu.Unlock()
+	if finish {
+		e.finishHeld(ctx, j)
+	}
+	if err != nil {
+		return fmt.Errorf("resume job %s: %w", id, err)
+	}
+	return nil
 }
 
 // MoveJob moves a job to position pos in the queue (clamped) and publishes
@@ -324,20 +362,18 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 // forget closes the files of a job that DeleteJob holds, deletes it from
 // the store, removes it from the queue and publishes job.removed. When the
 // store delete fails, the job goes back to work at its position; a file
-// that could not be closed then pauses the queue and is downloaded again
-// by a recheck, since its data may not be on disk.
+// that could not be closed then pauses the queue and distrusts the job,
+// since its data may not be on disk.
 func (e *Engine) forget(ctx context.Context, j *job) error {
 	e.mu.Lock()
 	closeErr := e.closeFiles(j)
 	if err := e.deps.Store.DeleteJob(ctx, j.rec.ID); err != nil {
+		if closeErr != nil {
+			e.distrust(ctx, j, nil, "Closing a file of this job failed.")
+			e.diskProblemLocked(ctx, closeErr)
+		}
 		finish := e.unhold(ctx, j)
-		if closeErr != nil {
-			e.markRecheck(j)
-		}
 		e.mu.Unlock()
-		if closeErr != nil {
-			e.diskProblem(ctx, closeErr)
-		}
 		if finish {
 			e.finishHeld(ctx, j)
 		}
@@ -548,6 +584,13 @@ func (e *Engine) setJobPaused(ctx context.Context, id string, paused bool) error
 	if err != nil {
 		return err
 	}
+	return e.setJobPausedLocked(ctx, j, paused)
+}
+
+// setJobPausedLocked is setJobPaused for a job in the queue. The caller
+// holds e.mu.
+func (e *Engine) setJobPausedLocked(ctx context.Context, j *job, paused bool) error {
+	id := j.rec.ID
 	if j.ending() {
 		return fmt.Errorf("job %s is ending: %w", id, ErrInvalidState)
 	}
@@ -589,6 +632,11 @@ func (e *Engine) setPausedLocked(paused bool) {
 func (e *Engine) diskProblem(ctx context.Context, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.diskProblemLocked(ctx, err)
+}
+
+// diskProblemLocked is diskProblem for a caller that holds e.mu.
+func (e *Engine) diskProblemLocked(ctx context.Context, err error) {
 	if e.diskWarning == nil {
 		e.log.ErrorContext(ctx, "writing failed, downloads paused", "err", err)
 	}

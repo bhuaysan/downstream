@@ -88,8 +88,8 @@ func classifyWrite(ctx context.Context, err error) outcome {
 	case errors.Is(err, errBadPart):
 		return outcomeMiss
 	case dirVanished(err), errors.Is(err, errWriterClosed):
-		// The job directory was removed (it is rechecked), or the file
-		// was closed meanwhile: the next attempt opens it again.
+		// The job directory was removed (the job is distrusted), or the
+		// file was closed meanwhile: the next attempt opens it again.
 		return outcomeRetry
 	case errors.Is(err, errCreate) && nameError(err):
 		return outcomeFileFailed
@@ -172,8 +172,7 @@ type fetchResult struct {
 	damaged bool
 	// transient: a server error that counts toward maxTransient.
 	transient bool
-	// dirGone: the job directory vanished; the job is flagged for a
-	// recheck.
+	// dirGone: the job directory vanished; the job is distrusted.
 	dirGone bool
 }
 
@@ -261,7 +260,7 @@ func (r *runner) report(ctx context.Context, t task, l *lease, res fetchResult, 
 		e.sched.requeue(t)
 		if res.dirGone {
 			e.mu.Lock()
-			e.markRecheck(l.job)
+			e.distrust(ctx, l.job, nil, "The folder of this job was removed while it was downloading.")
 			e.mu.Unlock()
 		}
 		if res.transient && r.transient.Add(1) >= maxTransient {

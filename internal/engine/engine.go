@@ -100,9 +100,6 @@ type Engine struct {
 	freeBytes      int64
 	serverWarnings map[string]Warning
 	diskWarning    *Warning
-
-	// recheckWake wakes the flusher for a job flagged by markRecheck.
-	recheckWake chan struct{}
 }
 
 // runState is what one Run call owns.
@@ -135,7 +132,6 @@ func New(d Deps) *Engine {
 		meter:          newMeter(historyLen),
 		freeBytes:      -1,
 		serverWarnings: map[string]Warning{},
-		recheckWake:    make(chan struct{}, 1),
 	}
 }
 
@@ -231,7 +227,7 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 }
 
 // stop shuts the engine down: no more hand-outs, every goroutine stopped,
-// a final checkpoint, all files closed.
+// the files of untrusted jobs reset, a final checkpoint, all files closed.
 func (e *Engine) stop(ctx context.Context, rs *runState) error {
 	e.mu.Lock()
 	e.run = nil
@@ -242,6 +238,7 @@ func (e *Engine) stop(ctx context.Context, rs *runState) error {
 
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
+	e.resetUntrusted(cctx)
 	err := e.checkpoint(cctx)
 	e.closeJobs()
 	if err != nil {
@@ -249,6 +246,26 @@ func (e *Engine) stop(ctx context.Context, rs *runState) error {
 	}
 	e.log.InfoContext(cctx, "engine stopped")
 	return nil
+}
+
+// resetUntrusted resets and saves the files of every untrusted job that
+// is not held, once no worker runs, so a restart does not trust their old
+// bits; the jobs stay paused. A job whose reset cannot be saved keeps its
+// stored bits, and the restart's on-disk check covers its files.
+func (e *Engine) resetUntrusted(ctx context.Context) {
+	e.mu.Lock()
+	var untrusted []*job
+	for _, j := range e.queue {
+		if j.untrusted && j.holds == 0 {
+			untrusted = append(untrusted, j)
+		}
+	}
+	e.mu.Unlock()
+	for _, j := range untrusted {
+		if err := e.resetAndSave(ctx, j); err != nil {
+			e.log.ErrorContext(ctx, "save the reset of a paused job", "job", j.rec.ID, "err", err)
+		}
+	}
 }
 
 // loadPaths returns the stored paths with the defaults under DataDir, and

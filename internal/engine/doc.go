@@ -24,11 +24,12 @@
 //
 //   - the command mutex serialises the commands and Run's startup.
 //     Commands that wait for goroutines hold it while they wait:
-//     DeleteJob for the leases of its job, ReloadServers for the runners
-//     it stops. Workers never take it.
+//     DeleteJob and ResumeJob for the leases of their job, ReloadServers
+//     for the runners it stops. Workers never take it.
 //   - the checkpoint mutex serialises checkpoints, from the snapshot to
 //     the end of store.SaveProgress, so an older snapshot is never saved
-//     over a newer one. A recheck holds it while it resets a job's files.
+//     over a newer one. A reset of a job's files holds it until the reset
+//     is saved.
 //   - the engine mutex guards the in-memory queue, the counters and the
 //     warnings. Events are published while it is held, so they come out
 //     in the order of the changes, each one after it was saved. AddNZB
@@ -41,8 +42,8 @@
 // always the innermost.
 //
 // A worker holds a lease on its job from the hand-out until the result is
-// booked (reported to the scheduler and counted). A hold (DeleteJob, a
-// recheck) stops new leases, pauses the job in the scheduler (which drops
+// booked (reported to the scheduler and counted). A hold (DeleteJob,
+// ResumeJob) stops new leases, pauses the job in the scheduler (which drops
 // its pending failover segments with their tried sets) and cancels its
 // fetches; waiting for the leases then quiesces the job: no write is
 // running and no result is in flight or unbooked, so its files can be
@@ -116,23 +117,28 @@
 // (ENOSPC, EDQUOT, EROFS, EACCES, EIO, ESTALE, ...) is a disk problem: the
 // queue pauses with WarnDiskFull, so a broken mount never drains the
 // queue into the history. ENOENT on create means the job directory
-// vanished: the directory is opened (and created) again and the segment
-// is retried.
+// vanished: the segment is requeued and the job is distrusted (below).
 //
-// Data can vanish while the job runs: ENOENT on create, a checkpoint that
-// finds an open file no longer at its path, or a file with done segments
-// that is gone or has the wrong size when the job is about to finish. Each
-// of them flags and holds the job at once; the flusher then waits for its
-// leases and, with the checkpoint mutex held, closes its files, clears the
-// done bits and the size of every file with done segments that is gone,
-// has the wrong size or was replaced, and saves that before it resumes
-// the job, so those segments are downloaded again and a crash cannot
-// bring the old bits back. If saving fails, the job stays held and the next flusher run tries
-// again. A recheck that clears nothing for a job that was about to finish
-// finishes it. A file that cannot be closed may not have its data on disk:
-// the queue pauses, the file stays out of checkpoints, and a recheck
-// clears its done bits like those of a lost file, so it is downloaded
-// again. The same holds for a completed file whose close fails.
+// Data of a running job can stop matching its done bits. The engine finds
+// it in four places: a write that cannot create its file because the job
+// directory vanished (ENOENT), a checkpoint that finds an open file
+// removed or replaced on disk, a failed fsync or close, and the check
+// before a job finishes, which closes its files and compares each with
+// the file this run wrote (size, inode and modification time). Each of
+// them distrusts the job: it is paused with a warning in its log (the
+// rest of the queue goes on; a failed fsync or close also pauses the
+// queue as a disk problem), it gets no new segments, it stays out of
+// checkpoints, so no bit is saved for data that may not be on disk, and
+// it does not finish. A writer whose fsync or close failed never reports
+// success again: after a failed fsync the kernel may have dropped the
+// pages, and a retry can succeed without them. ResumeJob then holds the
+// job until no worker writes to it, closes its files, clears the done
+// bits and the size of every file that is distrusted, gone, of the wrong
+// size or replaced, and saves that before the job is queued again, so
+// those files are downloaded again and a crash cannot bring the old bits
+// back. A job whose download had finished and that resets nothing
+// finishes. A graceful stop resets and saves the files of a distrusted
+// job the same way; the job stays paused.
 //
 // The scheduler's JobDone is authoritative: when it arrives while another
 // worker has not yet recorded its file as complete, the job is finished as
@@ -140,8 +146,20 @@
 // flusher tick; such a job gets no more segments and cannot be paused,
 // resumed or released, but stays in the scheduler until it finishes so its
 // unsaved bits still reach the next checkpoint. Only its first failure is
-// logged at error level. A completed file that was closed and later
-// vanishes is found by the check before the job finishes.
+// logged at error level. The check before finishing runs on every retry.
+//
+// # Hand-off to post-processing
+//
+// finishLocked is the one place where a job's download ends; it is
+// reached from finishDownload, the flusher's FinishJob retry and failJob.
+// When it runs for a job that is not failing, no worker writes to the
+// job, every file that is not held back is complete, and verifyFiles has
+// closed every file, so its data is fsynced, and found it intact on disk.
+// Until M3, finishLocked then saves the job as completed or failed with
+// store.FinishJob, which also drops its bitmaps. Post-processing (verify,
+// repair, extract, clean) hangs off this point instead of FinishJob: a job
+// that is not failing goes from "downloading" to "verifying" there, and
+// its files are in the job directory under the incomplete folder.
 //
 // # Resume
 //
@@ -152,8 +170,8 @@
 // data that is not on disk. Checkpoints run every FlushInterval, when a
 // file completes, when a job is paused and on shutdown: a graceful stop
 // downloads nothing twice; a hard crash repeats at most the last interval.
-// One exception: a job that is held for a recheck when the engine stops is
-// left out of the final checkpoint, so its bits since the last checkpoint
-// (and its per-server usage) are not saved; the restart's on-disk check
-// covers its files and those segments are fetched again.
+// One exception: a job that is held (DeleteJob, ResumeJob) when the engine
+// stops is left out of the final checkpoint, so its bits since the last
+// checkpoint (and its per-server usage) are not saved; the restart's
+// on-disk check covers its files and those segments are fetched again.
 package engine
