@@ -191,12 +191,27 @@ const retryState: Record<RetryStage, JobState> = {
   extract: 'extracting',
 }
 
+/** The first stage each retry step needs the job to have reached. */
+const retryNeeds: Record<RetryStage, JobState[]> = {
+  download: [],
+  repair: ['verifying', 'repairing', 'extracting', 'cleaning'],
+  extract: ['extracting', 'cleaning'],
+}
+
+function canRetryFrom(failedStage: JobState | null, stage: RetryStage): boolean {
+  const needs = retryNeeds[stage]
+  return needs.length === 0 || (failedStage !== null && needs.includes(failedStage))
+}
+
 /** The job comes back under its own id, starting at the stage asked for. */
 export function retryJob(ctx: MockContext, historyId: string, stage: RetryStage = 'download'): Job {
   const { state } = ctx
   const item = state.history.find((h) => h.id === historyId)
   if (!item) {
     throw new ApiError(404, 'This item is no longer in the history.')
+  }
+  if (item.status !== 'failed' || !canRetryFrom(item.failedStage, stage)) {
+    throw new ApiError(409, 'This job cannot be retried from that step.')
   }
   state.history = state.history.filter((h) => h.id !== historyId)
   state.failureOutput.delete(historyId)
@@ -213,6 +228,9 @@ export function retryJob(ctx: MockContext, historyId: string, stage: RetryStage 
 }
 
 export function deleteHistoryItem(ctx: MockContext, id: string): void {
+  if (!ctx.state.history.some((h) => h.id === id)) {
+    throw new ApiError(404, 'This item is no longer in the history.')
+  }
   ctx.state.history = ctx.state.history.filter((h) => h.id !== id)
   ctx.state.failureOutput.delete(id)
 }
