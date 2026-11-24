@@ -147,7 +147,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 - [ ] Clean up archives and par2 files, then move the result to the category folder. If a name is already taken, add a suffix.
 - [ ] Save each stage's output to `job_log`, and make history entries
 - [ ] `GET /api/history`, `POST /api/history/{id}/retry`
-- [ ] `/api/categories` CRUD (name, output folder, default priority)
+- [ ] `/api/categories` CRUD (name, output folder). No default priority: jobs have no priority field and `docs/api.md` has none (decided 2026-11-24, see `docs/postproc.md`)
   - [ ] Store methods to create, update and delete categories. Until then the M2 API tests insert categories with raw SQL (`internal/api/helpers_test.go`); switch them to the new API.
 - Carried over from the M2 review (accepted, low impact):
   - [ ] `ReloadServers` reads the stored server status before it takes the engine mutex; a 481 that arrives during a reload can be reset once, costing one extra failed login.
