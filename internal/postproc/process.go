@@ -75,6 +75,10 @@ type run struct {
 	cleanup     bool
 	// backups are the par2 backups the repair of this run created.
 	backups []string
+	// matched are the files par2 found data of a target in (misnamed or
+	// damaged copies) in the sets that are repaired; after the repair
+	// the targets hold the data and what is left of these is junk.
+	matched []string
 }
 
 // process runs the stages from j.Start on; see Process.
@@ -375,6 +379,7 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 
 	var toRepair []string
 	var need blockCount
+	protected := map[string]bool{}
 	for i, idx := range indexes {
 		ru.log(ctx, levelInfo, fmt.Sprintf("par2 v -q %s (and %d other files)", idx, len(extra)))
 		res, err := ru.p.deps.Tools.Verify(ctx, ru.j.Dir, argName(idx), extra)
@@ -382,10 +387,17 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 		if err != nil {
 			return nil, ru.par2Error(ctx, "Verify", err, res)
 		}
+		for _, n := range res.Targets {
+			protected[n] = true
+		}
+		for _, n := range res.Matched {
+			protected[n] = true
+		}
 		switch res.Code {
 		case Par2Success:
 		case Par2RepairPossible:
 			toRepair = append(toRepair, idx)
+			ru.matched = append(ru.matched, res.Matched...)
 		case Par2RepairNotPossible:
 			need.add(res.NeedBlocks)
 		case par2NoCriticalData:
@@ -401,6 +413,10 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 			return nil, fail(res.Output, reasonVerify, res.Code)
 		}
 		ru.r.Progress(ru.j.ID, float64(i+1)/float64(len(indexes)))
+	}
+	// More blocks or a repair cannot fix a file that no set protects.
+	if err := ru.checkProtected(protected); err != nil {
+		return nil, err
 	}
 	if need.sets > 0 {
 		return nil, ru.askBlocks(ctx, need)
@@ -484,6 +500,27 @@ func par2Base(name string) string {
 	}
 	lower := strings.ToLower(name)
 	return strings.TrimSuffix(lower, ".par2")
+}
+
+// checkProtected fails the job when a file with bad articles is not in
+// protected, the files the verified par2 sets cover. par2 files are not
+// data: par2 copes with damaged ones itself.
+func (ru *run) checkProtected(protected map[string]bool) error {
+	var bad []string
+	for _, f := range ru.j.Files {
+		if f.BadArticles > 0 && !f.HeldBack && !protected[f.Name] &&
+			f.Kind != nzb.KindPar2Index && f.Kind != nzb.KindPar2Volume && !isPar2(f.Name) {
+			bad = append(bad, f.Name)
+		}
+	}
+	slices.Sort(bad)
+	switch bad = slices.Compact(bad); len(bad) {
+	case 0:
+		return nil
+	case 1:
+		return fail(nil, reasonUnprotected, bad[0])
+	}
+	return fail(nil, reasonUnprotectedMany, bad[0], len(bad)-1)
 }
 
 // heldBackVolumes returns the held-back par2 recovery volumes whose set
@@ -1148,6 +1185,9 @@ func (ru *run) junk(all []string) (map[string]bool, error) {
 	junk := map[string]bool{}
 	for _, b := range ru.backups {
 		junk[b] = true
+	}
+	for _, m := range ru.matched {
+		junk[m] = true
 	}
 	// A cleaning resumed after a restart does not know the backups of
 	// the repair: a "<name>.N" next to a file of the NZB that is not

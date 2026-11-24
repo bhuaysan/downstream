@@ -2782,3 +2782,126 @@ func TestProcess_LoggedExtractCommandIsTheOneThatRuns(t *testing.T) {
 		t.Errorf("logged command %q contains the absolute job directory", cmd)
 	}
 }
+
+// ---- files no par2 set protects --------------------------------------------------------------
+
+// setBad sets BadArticles of the named files in e.job.Files.
+func (e *procEnv) setBad(bad map[string]int) {
+	for i, f := range e.job.Files {
+		if n, ok := bad[f.Name]; ok {
+			e.job.Files[i].BadArticles = n
+		}
+	}
+	for _, n := range bad {
+		e.job.MissingArticles += n
+	}
+}
+
+func TestProcess_BadArticlesOutsideEveryPar2SetFail(t *testing.T) {
+	// a.bin and b.bin are in the par2 set, c.bin and d.bin are not. A bad
+	// article in an unprotected file fails the job, before any repair.
+	tests := []struct {
+		name   string
+		bad    map[string]int
+		reason string
+	}{
+		{"one unprotected file", map[string]int{"c.bin": 2}, fmt.Sprintf(reasonUnprotected, "c.bin")},
+		{"two unprotected files", map[string]int{"d.bin": 1, "c.bin": 1, "a.bin": 1}, fmt.Sprintf(reasonUnprotectedMany, "c.bin", 1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newProcEnv(t, toolsWith(t, ToolPar2))
+			makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 10, "a.bin", "b.bin")
+			e.add("c.bin", []byte("c data"))
+			e.add("d.bin", []byte("d data"))
+			damageBlocks(t, filepath.Join(e.job.Dir, "a.bin"), 1, 1)
+			e.scan()
+			e.setBad(tt.bad)
+			before := e.before()
+
+			out := e.process()
+
+			e.wantStages(t, stVerify)
+			e.wantFailed(t, out, stVerify, tt.reason)
+			e.wantDirIs(t, before)
+		})
+	}
+}
+
+func TestProcess_BadArticlesInsideThePar2SetAreRepaired(t *testing.T) {
+	// The bad articles are in a protected file and in a misnamed file that
+	// par2 matches to a target: the job is repaired and completes.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	orig := makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 10, "a.bin", "b.bin")
+	if err := os.Rename(filepath.Join(e.job.Dir, "b.bin"), filepath.Join(e.job.Dir, "obf123")); err != nil {
+		t.Fatal(err)
+	}
+	damageBlocks(t, filepath.Join(e.job.Dir, "a.bin"), 1, 2)
+	damageBlocks(t, filepath.Join(e.job.Dir, "obf123"), 3, 1)
+	e.add("info.nfo", []byte("nfo"))
+	e.scan()
+	e.setBad(map[string]int{"a.bin": 2, "obf123": 1})
+
+	out := e.process()
+
+	e.wantStages(t, stVerify, stRepair, stExtract, stClean)
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), merge(orig, map[string][]byte{"info.nfo": []byte("nfo")}))
+}
+
+func TestProcess_BadArticlesInAMissingProtectedFile(t *testing.T) {
+	// A protected file whose articles were all missing is not on disk; par2
+	// reports it as a missing target, so it is protected.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	orig := makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 30, "a.bin", "b.bin")
+	e.scan()
+	if err := os.Remove(filepath.Join(e.job.Dir, "b.bin")); err != nil {
+		t.Fatal(err)
+	}
+	e.setBad(map[string]int{"b.bin": 25})
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), orig)
+}
+
+func TestProcess_BadArticlesInPar2FilesAreNotChecked(t *testing.T) {
+	// A damaged recovery volume is not data: it is not protected by the
+	// set, and par2 copes with it.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 10, "a.bin")
+	e.scan()
+	var vol string
+	for _, f := range e.job.Files {
+		if f.Kind == nzb.KindPar2Volume {
+			vol = f.Name
+		}
+	}
+	e.setBad(map[string]int{vol: 1})
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+}
+
+func TestProcess_BadArticlesWithFakePar2Targets(t *testing.T) {
+	// With a fake par2 the protected files come only from its "Target:"
+	// lines; without any line, nothing is protected.
+	e := newProcEnv(t, fakePar2(t, `echo 'Target: "a.bin" - found.'; exit 0`))
+	e.add("set.par2", []byte("index"))
+	e.add("a.bin", []byte("a"))
+	e.add("b.bin", []byte("b"))
+	e.setBad(map[string]int{"a.bin": 1})
+
+	out := e.process()
+	e.wantCompleted(t, out, e.dest())
+
+	e2 := newProcEnv(t, fakePar2(t, `exit 0`))
+	e2.add("set.par2", []byte("index"))
+	e2.add("a.bin", []byte("a"))
+	e2.setBad(map[string]int{"a.bin": 1})
+
+	out = e2.process()
+	e2.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "a.bin"))
+}

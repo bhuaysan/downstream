@@ -809,3 +809,51 @@ func TestPar2_ContextEndsToolThatLeavesAChildBehind(t *testing.T) {
 		t.Fatal("Verify hung on a killed tool whose child keeps the pipe open")
 	}
 }
+
+func TestParseProtected(t *testing.T) {
+	// par2 -q prints one line per target and per extra file that holds
+	// data (docs/specs/external-tools.md, "Local checks").
+	tests := []struct {
+		name             string
+		out              string
+		targets, matched []string
+	}{
+		{"targets", "Loading \"set.par2\".\nTarget: \"b.bin\" - found.\nTarget: \"a b.bin\" - damaged. Found 9 of 10 data blocks.\nTarget: \"c.bin\" - missing.\n", []string{"a b.bin", "b.bin", "c.bin"}, nil},
+		{"misnamed file", "Target: \"b.bin\" - missing.\nFile: \"obf123\" - is a match for \"b.bin\".\n", []string{"b.bin"}, []string{"obf123"}},
+		{"file with some blocks", "File: \"part\" - found 3 data blocks from several target files.\n", nil, []string{"part"}},
+		{"damaged misnamed file", "File: \"obf123\" - found 24 of 25 data blocks from \"b.bin\".\n", nil, []string{"obf123"}},
+		{"file without data", "File: \"c.bin\" - no data found.\n", nil, nil},
+		{"not at the line start", "x Target: \"evil\" - found.\n", nil, nil},
+		{"quote in a name", "Target: \"a\"b.bin\" - found.\n", []string{"a\"b.bin"}, nil},
+		{"CRLF", "Target: \"w.bin\" - found.\r\n", []string{"w.bin"}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			targets, matched := parseProtected([]byte(tt.out))
+			if !slices.Equal(targets, tt.targets) || !slices.Equal(matched, tt.matched) {
+				t.Errorf("parseProtected = %q, %q, want %q, %q", targets, matched, tt.targets, tt.matched)
+			}
+		})
+	}
+}
+
+func TestVerifyReportsProtectedFiles(t *testing.T) {
+	tools, bin := realPar2(t)
+	dir := t.TempDir()
+	makePar2Set(t, dir, bin, 4, "a.bin", "b.bin")
+	if err := os.Rename(filepath.Join(dir, "b.bin"), filepath.Join(dir, "obf")); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "c.bin"), []byte("other"))
+
+	res, err := tools.Verify(context.Background(), dir, "set.par2", []string{"a.bin", "obf", "c.bin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a.bin", "b.bin"}; !slices.Equal(res.Targets, want) {
+		t.Errorf("Targets = %q, want %q\n%s", res.Targets, want, res.Output)
+	}
+	if want := []string{"obf"}; !slices.Equal(res.Matched, want) {
+		t.Errorf("Matched = %q, want %q\n%s", res.Matched, want, res.Output)
+	}
+}

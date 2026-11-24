@@ -74,6 +74,10 @@ type File struct {
 	Kind nzb.Kind
 	// HeldBack: a par2 recovery volume that was never downloaded.
 	HeldBack bool
+	// BadArticles counts the file's articles that were missing on every
+	// server or arrived damaged. A file with bad articles that no
+	// verified par2 set protects fails the job.
+	BadArticles int
 }
 
 // Job is a job whose download is finished, as the engine hands it to
@@ -175,6 +179,12 @@ const (
 	// reasonBlocksUnknown: par2 needs more blocks without saying how
 	// many, and none are held back.
 	reasonBlocksUnknown = "Repair failed: par2 needs more recovery blocks, and none are left on any server."
+	// reasonUnprotected: a file with bad articles that no par2 set
+	// protects. Argument: the file name.
+	reasonUnprotected = "%s has missing or damaged articles, and no par2 file protects it."
+	// reasonUnprotectedMany: several such files. Arguments: the first
+	// name (sorted), the number of the others.
+	reasonUnprotectedMany = "%s and %d other files have missing or damaged articles, and no par2 file protects them."
 	// reasonVerify: par2 verify exited with a code other than 0, 1, 2.
 	// Argument: the code.
 	reasonVerify = "Verify failed: par2 exited with code %d."
@@ -228,7 +238,11 @@ const (
 //     kind that exist and are not held back). A set without an index on
 //     disk is verified with its first recovery volume on disk instead.
 //     Each index is verified with all other top-level regular files as
-//     extra files. With missing or damaged articles, a set that has
+//     extra files. After the verify, a file of j.Files with BadArticles
+//     > 0 (not a par2 file) that no verified set protects (neither a
+//     Targets nor a Matched name of par2) fails the job (reasonUnprotected,
+//     reasonUnprotectedMany), before any repair or block request. With
+//     missing or damaged articles, a set that has
 //     held-back volumes but neither an index nor a volume on disk gets
 //     NeedBlocks of its smallest held-back volume (0 when no name has a
 //     block count), so the engine fetches one before anything is
@@ -275,7 +289,8 @@ const (
 //     Name) claimed with claimDest and saved with SetOutputPath before
 //     anything moves. Junk is never moved: par2 backups (returned by
 //     Repair, or "<name>.N" where <name> is a file of j.Files and the
-//     name itself is not one), and, when post-processing is on and
+//     name itself is not one), what is left of the files par2 matched to
+//     a target of a set it repaired in this run (Par2Result.Matched), and, when post-processing is on and
 //     CleanupAfterSuccess is set, par2 files and the volumes of the
 //     extracted sets (the sets FindArchives finds at the top level when
 //     _unpack exists). The content is moved with moveEntry: the entries

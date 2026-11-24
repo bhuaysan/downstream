@@ -36,6 +36,11 @@ type Par2Result struct {
 	NeedBlocks int
 	// Output is the tail of stdout and stderr, at most MaxOutput bytes.
 	Output []byte
+	// Targets are the files of the set par2 reported ("Target: ..."),
+	// on disk or not. Matched are other files that hold data of a target
+	// ("File: ... is a match for ...", "File: ... - found N [of M] data
+	// blocks ..."). Both are sorted.
+	Targets, Matched []string
 }
 
 // Verify runs "par2 v -q <index> <extra...>" in dir. extra are the other
@@ -81,6 +86,8 @@ func (t *Tools) runPar2(ctx context.Context, verb, dir, index string, extra []st
 		return Par2Result{}, fmt.Errorf("par2 %s: %w", verb, err)
 	}
 	res := Par2Result{Code: Par2Code(code), NeedBlocks: -1, Output: tail(out, MaxOutput)}
+	// From the whole capture, not the tail: the per-file lines come first.
+	res.Targets, res.Matched = parseProtected(out)
 	// par2cmdline rewrites a file name that starts with "/" or contains
 	// "../" and says so, also with -q (docs/specs/external-tools.md,
 	// "Local checks"). Such a name is only in a hostile set, so the set is
@@ -164,4 +171,28 @@ func rewroteTargetName(out []byte) bool {
 		}
 	}
 	return false
+}
+
+// The per-file lines of par2 -q (docs/specs/external-tools.md, "Local
+// checks"). A name may hold a quote, so the name is everything up to the
+// last `" - ` of the line.
+var (
+	par2TargetLine = regexp.MustCompile(`^Target: "(.*)" - `)
+	par2MatchLine  = regexp.MustCompile(`^File: "(.*)" - (?:is a match for "|found [0-9]+ (?:of [0-9]+ )?data blocks)`)
+)
+
+// parseProtected returns the targets and the matched files par2
+// reported. The text must start a line.
+func parseProtected(out []byte) (targets, matched []string) {
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		line = bytes.TrimRight(line, "\r")
+		if m := par2TargetLine.FindSubmatch(line); m != nil {
+			targets = append(targets, string(m[1]))
+		} else if m := par2MatchLine.FindSubmatch(line); m != nil {
+			matched = append(matched, string(m[1]))
+		}
+	}
+	slices.Sort(targets)
+	slices.Sort(matched)
+	return slices.Compact(targets), slices.Compact(matched)
 }
