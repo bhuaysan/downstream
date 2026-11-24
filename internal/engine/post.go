@@ -376,11 +376,15 @@ func (r postReporter) Stage(ctx context.Context, jobID string, stage store.JobSt
 	if err := e.deps.Store.SetJobState(sctx, jobID, stage, ""); err != nil {
 		return fmt.Errorf("save stage %s of job %s: %w", stage, jobID, err)
 	}
+	now := time.Now()
+	if j.rec.StartedAt.IsZero() { // a retry starts its run here, as SetJobState saved
+		j.rec.StartedAt = now
+	}
 	again := j.rec.State == stage        // a retry or restart already recorded the stage
 	j.rec.State, j.postStalls = stage, 0 // the run works: a later stall is news
 	j.stageProgress.Store(0)
 	if !again {
-		if err := e.deps.Store.StartStage(sctx, jobID, stage, time.Now()); err != nil {
+		if err := e.deps.Store.StartStage(sctx, jobID, stage, now); err != nil {
 			// The state is saved; only the timing of the stage is missing.
 			e.log.ErrorContext(sctx, "save job stage", "job", jobID, "err", err)
 		}
@@ -428,6 +432,12 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	if err != nil {
 		return JobView{}, err
 	}
+	var bits []store.FileProgress // the missing bits RequeueJob clears, for undoRetry
+	if state == store.StateQueued {
+		if bits, err = fileBits(ctx, e.deps.Store, id); err != nil {
+			return JobView{}, fmt.Errorf("retry job %s: %w", id, err)
+		}
+	}
 	rec, err := e.deps.Store.RequeueJob(ctx, id, state)
 	if errors.Is(err, store.ErrConflict) {
 		return JobView{}, fmt.Errorf("retry job %s: %w", id, ErrInvalidState)
@@ -444,7 +454,7 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 		return JobView{}, fmt.Errorf("retry job %s: %w: %w", id, ErrInvalidState, err)
 	}
 	if err != nil {
-		e.undoRetry(ctx, failed)
+		e.undoRetry(ctx, failed, bits)
 		return JobView{}, fmt.Errorf("retry job %s: %w", id, err)
 	}
 	if j.postStart != "" {
@@ -454,15 +464,10 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 			e.log.ErrorContext(ctx, "save job stage", "job", id, "err", err)
 		}
 	}
-	// The retry is a new run: its duration counts from now. A download
-	// starts it with its first segment (startDownloading), or below when
-	// nothing is left to fetch. The store keeps the first start, so after
-	// a restart the history duration counts from there.
-	if state != store.StateQueued {
-		j.rec.StartedAt = now
-	} else {
-		j.rec.StartedAt = time.Time{}
-	}
+	// The retry is a new run, and RequeueJob cleared its start. A download
+	// starts it with its first segment (startDownloading), post-processing
+	// with its first stage (postReporter.Stage), as SetJobState does in
+	// the store.
 
 	e.mu.Lock()
 	if e.run == nil { // shutdown began: Run loads the job on the next start
@@ -478,7 +483,7 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 		e.wakePost()
 	case j.downloaded():
 		finish = true
-		j.rec.StartedAt = now
+		j.rec.StartedAt = now // the store saves the start with the first post stage
 	}
 	e.publishJob(j)
 	e.publishStatus()
@@ -506,12 +511,40 @@ func retryState(stage RetryStage) (store.JobState, bool) {
 
 // undoRetry puts a requeued job that could not be loaded back into the
 // history as it was, so it does not vanish from both lists until the
-// next restart. When that fails too, the job stays queued in the store
-// and the next start loads it.
-func (e *Engine) undoRetry(ctx context.Context, h store.HistoryEntry) {
+// next restart, and then restores the file bits RequeueJob cleared, so a
+// later retry from repair sees the download as it ended. When FinishJob
+// fails, the job stays queued in the store with cleared bits, which is a
+// retried download the next start loads. When only the restore fails,
+// the failed job lacks its missing bits: a retry of the download fetches
+// them again anyway, a retry from repair downloads them first.
+func (e *Engine) undoRetry(ctx context.Context, h store.HistoryEntry, bits []store.FileProgress) {
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
 		e.log.ErrorContext(ctx, "undo a retry that could not be loaded; the job runs after a restart", "job", h.JobID, "err", err)
+		return
 	}
+	if len(bits) == 0 {
+		return
+	}
+	if err := e.deps.Store.SaveProgress(ctx, store.Progress{Files: bits}); err != nil {
+		e.log.ErrorContext(ctx, "restore the missing bits of a retry that could not be loaded", "job", h.JobID, "err", err)
+	}
+}
+
+// fileBits returns the stored state of the files of a job, as SaveProgress
+// takes it.
+func fileBits(ctx context.Context, st *store.Store, jobID string) ([]store.FileProgress, error) {
+	files, err := st.JobFiles(ctx, jobID)
+	if err != nil {
+		return nil, fmt.Errorf("read the files of job %s: %w", jobID, err)
+	}
+	out := make([]store.FileProgress, 0, len(files))
+	for _, f := range files {
+		out = append(out, store.FileProgress{
+			FileID: f.ID, FileSize: f.FileSize, Done: f.Done, Missing: f.Missing,
+			Damaged: f.Damaged, Complete: f.Complete,
+		})
+	}
+	return out, nil
 }
 
 // checkRetry checks that a job is failed and that stage is not later than
