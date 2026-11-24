@@ -231,6 +231,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 ---
 
 ## Later (not scheduled)
+- Post-processing: a nested archive, or one renamed by par2, whose path contains `*` or `?` fails the job in `extracting`; rename the set before extracting or use 7z `-spd` (M3 final review)
 - Post-processing: a crash between `claimDest`'s `Mkdir` and `SetOutputPath` leaves an empty `<name>` folder in the category folder; the resume claims `<name>.2` (no data lost; M3 final review)
 - Post-processing: a crash while deleting the source of a cross-filesystem folder move leaves a leftover that resume copies again as `<name>.2` (M3 T3, accepted)
 - Detect a same-size file replaced while the daemon was stopped (startup checks only the size; M3 engine rework)
