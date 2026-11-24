@@ -228,11 +228,12 @@ const (
 //     kind that exist and are not held back). A set without an index on
 //     disk is verified with its first recovery volume on disk instead.
 //     Each index is verified with all other top-level regular files as
-//     extra files. No index and no volume on disk, missing or damaged
-//     articles, and volumes held back: NeedBlocks of the smallest
-//     held-back volume (0 when no name has a block count), so the engine
-//     fetches one; the same when par2 exits 4 (no critical data, a
-//     damaged index) and volumes are held back.
+//     extra files. With missing or damaged articles, a set that has
+//     held-back volumes but neither an index nor a volume on disk gets
+//     NeedBlocks of its smallest held-back volume (0 when no name has a
+//     block count), so the engine fetches one before anything is
+//     verified; the same when par2 exits 4 for an index (no critical
+//     data, a damaged index) and its set has volumes held back.
 //     No index: MissingArticles > 0 fails (reasonNoPar2),
 //     DamagedArticles > 0 fails (reasonDamagedNoPar2), else an info line
 //     and go on. par2 not installed: missing or damaged articles fail

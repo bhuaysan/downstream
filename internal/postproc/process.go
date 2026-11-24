@@ -346,14 +346,16 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 
 	missing, damaged := ru.j.MissingArticles, ru.j.DamagedArticles
 	_, havePar2 := ru.p.deps.Tools.Path(ToolPar2)
-	if len(indexes) == 0 {
-		if (missing > 0 || damaged > 0) && ru.heldBackVolumes() {
-			if !havePar2 {
-				return nil, fail(nil, reasonPar2Missing)
-			}
-			ru.log(ctx, levelInfo, "The par2 index is missing; fetching a recovery volume to verify with.")
-			return nil, ru.fetchVolume()
+	// A set with held-back volumes but neither an index nor a volume on
+	// disk is fetched first: the articles that are missing may be its.
+	if uncovered := ru.heldBackVolumes(func(b string) bool { return !covered[b] }); (missing > 0 || damaged > 0) && len(uncovered) > 0 {
+		if !havePar2 {
+			return nil, fail(nil, reasonPar2Missing)
 		}
+		ru.log(ctx, levelInfo, "A par2 index is missing; fetching a recovery volume to verify with.")
+		return nil, fetchVolume(uncovered)
+	}
+	if len(indexes) == 0 {
 		if missing > 0 {
 			return nil, fail(nil, reasonNoPar2, missing, ru.j.TotalArticles)
 		}
@@ -387,10 +389,12 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 		case Par2RepairNotPossible:
 			need.add(res.NeedBlocks)
 		case par2NoCriticalData:
-			if ru.heldBackVolumes() {
-				// The index is damaged; a volume has the critical packets.
+			base := par2Base(idx)
+			if same := ru.heldBackVolumes(func(b string) bool { return b == base }); len(same) > 0 {
+				// The index is damaged; a volume of its set has the
+				// critical packets.
 				ru.log(ctx, levelInfo, "The par2 index is damaged; fetching a recovery volume to verify with.")
-				return nil, ru.fetchVolume()
+				return nil, fetchVolume(same)
 			}
 			return nil, fail(res.Output, reasonVerify, res.Code)
 		default:
@@ -482,23 +486,27 @@ func par2Base(name string) string {
 	return strings.TrimSuffix(lower, ".par2")
 }
 
-// heldBackVolumes reports whether a par2 recovery volume of the job is
-// still held back.
-func (ru *run) heldBackVolumes() bool {
-	return slices.ContainsFunc(ru.j.Files, func(f File) bool { return f.HeldBack && f.Kind == nzb.KindPar2Volume })
+// heldBackVolumes returns the held-back par2 recovery volumes whose set
+// name (par2Base) passes keep.
+func (ru *run) heldBackVolumes(keep func(base string) bool) []string {
+	var names []string
+	for _, f := range ru.j.Files {
+		if f.HeldBack && f.Kind == nzb.KindPar2Volume && keep(par2Base(f.Name)) {
+			names = append(names, f.Name)
+		}
+	}
+	return names
 }
 
-// fetchVolume asks the engine for the blocks of the smallest held-back
-// volume, so it releases exactly one (its pickRecovery takes the
-// smallest total that covers the request); NeedBlocks 0 (all) when no
-// held-back name carries a block count.
-func (ru *run) fetchVolume() error {
+// fetchVolume asks the engine for the blocks of the smallest of the
+// given held-back volumes, so it releases one volume (its pickRecovery
+// takes the smallest total that covers the request; an equal-sized volume
+// of another set may be taken instead, and the next round asks again);
+// NeedBlocks 0 (all) when no name carries a block count.
+func fetchVolume(volumes []string) error {
 	smallest := 0
-	for _, f := range ru.j.Files {
-		if !f.HeldBack || f.Kind != nzb.KindPar2Volume {
-			continue
-		}
-		m := par2VolumeName.FindStringSubmatch(f.Name)
+	for _, name := range volumes {
+		m := par2VolumeName.FindStringSubmatch(name)
 		if m == nil {
 			continue
 		}

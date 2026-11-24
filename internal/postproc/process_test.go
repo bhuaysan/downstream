@@ -2716,3 +2716,37 @@ func TestProcess_DamagedIndexWithHeldBackVolumesFetchesOne(t *testing.T) {
 		t.Fatalf("Outcome = %+v, want %+v\nlog:\n%s", out, want, e.st.dump())
 	}
 }
+
+func TestProcess_MissingIndexOfOneSetOfTwoFetchesAVolumeOfThatSet(t *testing.T) {
+	// Two par2 sets: cd1 has its index on disk, cd2's index was missing on
+	// every server and its volumes are held back. cd2 is not covered, so a
+	// volume of cd2 (not of cd1) is fetched before anything is verified.
+	e := newProcEnv(t, recordingPar2(t, t.TempDir(), `exit 0`))
+	e.add("cd1.par2", []byte("index"))
+	e.add("a.bin", []byte("a"))
+	e.addHeldBack("cd1.vol00+01.par2", 1)
+	e.addHeldBack("cd2.vol00+02.par2", 2)
+	e.addHeldBack("cd2.vol02+04.par2", 4)
+	e.job.MissingArticles = 1
+
+	out := e.process()
+
+	if want := (Outcome{Status: store.StateDownloading, NeedBlocks: 2}); out != want {
+		t.Fatalf("Outcome = %+v, want %+v\nlog:\n%s", out, want, e.st.dump())
+	}
+}
+
+func TestProcess_DamagedIndexFetchesOnlyAVolumeOfItsSet(t *testing.T) {
+	// par2 exit 4 for cd1's index while only cd2's volumes are held back:
+	// a volume of another set does not help, the verify fails.
+	e := newProcEnv(t, fakePar2(t, `echo 'Main packet not found.'; exit 4`))
+	e.add("cd1.par2", make([]byte, 100))
+	e.add("cd2.par2", []byte("index"))
+	e.add("a.bin", []byte("a"))
+	e.addHeldBack("cd2.vol00+01.par2", 1)
+	e.job.MissingArticles = 1
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonVerify, 4))
+}
