@@ -2721,7 +2721,8 @@ func TestProcess_MissingIndexOfOneSetOfTwoFetchesAVolumeOfThatSet(t *testing.T) 
 	// Two par2 sets: cd1 has its index on disk, cd2's index was missing on
 	// every server and its volumes are held back. cd2 is not covered, so a
 	// volume of cd2 (not of cd1) is fetched before anything is verified.
-	e := newProcEnv(t, recordingPar2(t, t.TempDir(), `exit 0`))
+	rec := t.TempDir()
+	e := newProcEnv(t, recordingPar2(t, rec, `exit 0`))
 	e.add("cd1.par2", []byte("index"))
 	e.add("a.bin", []byte("a"))
 	e.addHeldBack("cd1.vol00+01.par2", 1)
@@ -2733,6 +2734,9 @@ func TestProcess_MissingIndexOfOneSetOfTwoFetchesAVolumeOfThatSet(t *testing.T) 
 
 	if want := (Outcome{Status: store.StateDownloading, NeedBlocks: 2}); out != want {
 		t.Fatalf("Outcome = %+v, want %+v\nlog:\n%s", out, want, e.st.dump())
+	}
+	if calls := par2Calls(t, rec); len(calls) != 0 {
+		t.Errorf("par2 ran %v, want no verify before the volume is fetched", calls)
 	}
 }
 
