@@ -465,9 +465,11 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 		}
 	}
 	// The retry is a new run, and RequeueJob cleared its start. A download
-	// starts it with its first segment (startDownloading), post-processing
-	// with its first stage (postReporter.Stage), as SetJobState does in
-	// the store.
+	// with segments left starts it with its first segment
+	// (startDownloading). Every other retry starts now in memory, so a
+	// Process that fails before its first stage still counts from here;
+	// the store saves the start with the first active state (SetJobState),
+	// so after a restart the run counts from that.
 
 	e.mu.Lock()
 	if e.run == nil { // shutdown began: Run loads the job on the next start
@@ -480,10 +482,11 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	switch {
 	case j.postStart != "":
 		j.postStart = state // the stage asked for, not the restart stage
+		j.rec.StartedAt = now
 		e.wakePost()
 	case j.downloaded():
 		finish = true
-		j.rec.StartedAt = now // the store saves the start with the first post stage
+		j.rec.StartedAt = now
 	}
 	e.publishJob(j)
 	e.publishStatus()
@@ -513,10 +516,12 @@ func retryState(stage RetryStage) (store.JobState, bool) {
 // history as it was, so it does not vanish from both lists until the
 // next restart, and then restores the file bits RequeueJob cleared, so a
 // later retry from repair sees the download as it ended. When FinishJob
-// fails, the job stays queued in the store with cleared bits, which is a
-// retried download the next start loads. When only the restore fails,
-// the failed job lacks its missing bits: a retry of the download fetches
-// them again anyway, a retry from repair downloads them first.
+// fails, the job stays requeued in the store and the next start loads
+// it: a download retry with cleared missing bits, a repair or extract
+// retry with its bits untouched, run from verifying. When only the
+// restore of a download retry fails, the failed job lacks its missing
+// bits: a retry of the download fetches them again anyway, a retry from
+// repair downloads them first.
 func (e *Engine) undoRetry(ctx context.Context, h store.HistoryEntry, bits []store.FileProgress) {
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
 		e.log.ErrorContext(ctx, "undo a retry that could not be loaded; the job runs after a restart", "job", h.JobID, "err", err)
