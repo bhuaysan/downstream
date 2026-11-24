@@ -605,9 +605,10 @@ func (ru *run) extractSet(ctx context.Context, u *unpacker, s ArchiveSet, dest s
 		return ru.tooLarge(byDisk, nil)
 	}
 	bin, _ := ru.p.deps.Tools.Path(toolOf(s))
-	s.First = argName(s.First)
-	ru.log(ctx, levelInfo, strings.Join(maskPassword(append([]string{filepath.Base(bin)}, extractArgs(s, dest, ru.j.Password)...)), " "))
-	res, err := ru.p.deps.Tools.Extract(ctx, ru.j.Dir, s, dest, ru.j.Password, limit)
+	arg := s
+	arg.First = argName(s.First)
+	ru.log(ctx, levelInfo, strings.Join(maskPassword(append([]string{filepath.Base(bin)}, extractArgs(arg, dest, ru.j.Password)...)), " "))
+	res, err := ru.p.deps.Tools.Extract(ctx, ru.j.Dir, arg, dest, ru.j.Password, limit)
 	ru.logOutput(ctx, string(toolOf(s)), res.Output)
 	if err != nil {
 		switch {
@@ -766,7 +767,10 @@ func (ru *run) renameFree(from, to string) error {
 		if info, err := ru.root.Lstat(cand); err == nil {
 			// Folders of the same name from several archives are merged,
 			// as one extraction into a shared folder would.
-			if src, serr := ru.root.Lstat(from); n == 1 && serr == nil && src.IsDir() && info.IsDir() {
+			// Never into a folder that holds from (an archive folder
+			// named like the temporary folder it was extracted into).
+			inside := strings.HasPrefix(from, cand+"/")
+			if src, serr := ru.root.Lstat(from); n == 1 && !inside && serr == nil && src.IsDir() && info.IsDir() {
 				return ru.mergeDir(from, cand)
 			}
 			continue
@@ -858,6 +862,10 @@ func (ru *run) clean(ctx context.Context) (string, error) {
 		if err := ru.moveContent(ctx, dest); err != nil {
 			return "", err
 		}
+		if err := removePartials(dest); err != nil {
+			// Safe to go on: only an empty staging folder is left.
+			ru.log(ctx, levelWarn, fmt.Sprintf("The staging folder of the move could not be deleted: %v", err))
+		}
 		if err := ru.removeJobDir(); err != nil {
 			// Safe to go on: everything is at the destination; only
 			// files that are not needed stay in the incomplete folder.
@@ -936,6 +944,15 @@ func (ru *run) moveContent(ctx context.Context, dest string) error {
 		}
 	}
 	for i, src := range srcs {
+		if ru.j.OutputPath != "" {
+			done, err := ru.alreadyMoved(src, filepath.Join(dest, filepath.Base(src)))
+			if err != nil {
+				return fail(nil, reasonMove, dest, err)
+			}
+			if done {
+				continue
+			}
+		}
 		if _, err := moveEntry(ctx, filepath.Join(ru.j.Dir, src), filepath.Join(dest, filepath.Base(src))); err != nil {
 			if ctx.Err() != nil {
 				return errStopped
@@ -945,6 +962,31 @@ func (ru *run) moveContent(ctx context.Context, dest string) error {
 		ru.r.Progress(ru.j.ID, float64(i+1)/float64(len(srcs)))
 	}
 	return nil
+}
+
+// alreadyMoved handles a file that a crashed cleaning had copied to dst
+// but not yet removed from the job directory: a regular file of the same
+// size at dst is the finished copy (copies are renamed into place only
+// when complete), so the source is removed instead of copied again.
+func (ru *run) alreadyMoved(src, dst string) (bool, error) {
+	si, err := ru.root.Lstat(src)
+	if err != nil {
+		return false, fmt.Errorf("check %s: %w", src, err)
+	}
+	di, err := os.Lstat(dst)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check %s: %w", dst, err)
+	}
+	if !si.Mode().IsRegular() || !di.Mode().IsRegular() || si.Size() != di.Size() {
+		return false, nil
+	}
+	if err := ru.root.Remove(src); err != nil {
+		return false, fmt.Errorf("remove %s, which was moved already: %w", src, err)
+	}
+	return true, nil
 }
 
 // junk returns the top-level names that are not moved: par2 backups

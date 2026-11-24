@@ -2426,19 +2426,56 @@ func TestProcess_FoldersOfTheSameNameFromTwoSetsAreMerged(t *testing.T) {
 }
 
 func TestProcess_ResumeAtCleaningRemovesPartialCopies(t *testing.T) {
-	// move.go: a copy to another file system is made under partialName and
+	// move.go: a copy to another file system is made in partialDir and
 	// renamed when complete; a resumed cleaning removes what a crash left.
+	// Content with the staging prefix is kept.
 	e := newProcEnv(t, toolsWith(t))
 	e.job.Start = stClean
 	dest := filepath.Join(e.job.CompletedDir, "Some.Release")
 	e.job.OutputPath = dest
-	writeTestFile(t, filepath.Join(dest, partialName("movie.mkv")), []byte("trunc"))
+	writeTestFile(t, filepath.Join(partialDir(dest), "movie.mkv"), []byte("trunc"))
+	e.add("movie.mkv", []byte("the whole movie"))
+	e.add(partialPrefix+"x", []byte("content"))
+
+	out := e.process()
+
+	e.wantCompleted(t, out, dest)
+	assertFiles(t, dest, map[string][]byte{"movie.mkv": []byte("the whole movie"), partialPrefix + "x": []byte("content")})
+	if _, err := os.Lstat(partialDir(dest)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("staging folder: %v, want it removed", err)
+	}
+}
+
+func TestProcess_ResumeAtCleaningDoesNotCopyAMovedFileAgain(t *testing.T) {
+	// A crash after a copy was renamed into place but before the source
+	// was removed: the resumed cleaning removes the source, no ".2" copy.
+	e := newProcEnv(t, toolsWith(t))
+	e.job.Start = stClean
+	dest := filepath.Join(e.job.CompletedDir, "Some.Release")
+	e.job.OutputPath = dest
+	writeTestFile(t, filepath.Join(dest, "movie.mkv"), []byte("the whole movie"))
 	e.add("movie.mkv", []byte("the whole movie"))
 
 	out := e.process()
 
 	e.wantCompleted(t, out, dest)
 	assertFiles(t, dest, map[string][]byte{"movie.mkv": []byte("the whole movie")})
+}
+
+func TestProcess_ArchiveFolderNamedLikeTheTemporaryFolder(t *testing.T) {
+	// An archive folder ".nested-0" is extracted into the temporary folder
+	// of the same name; it must be moved up, not merged into itself.
+	e := newProcEnv(t, toolsWith(t, ToolUnrar))
+	writeRAR5(t, e.job.Dir, "r.rar", []rarEntry{{Name: ".nested-0/x.txt", Data: []byte("x")}})
+	e.scan()
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	got := treeFiles(t, e.dest())
+	if len(got) != 1 {
+		t.Errorf("destination holds %v, want x.txt in one folder", sortedKeys(got))
+	}
 }
 
 func TestProcess_ObfuscatedPar2FilesAreJunk(t *testing.T) {
