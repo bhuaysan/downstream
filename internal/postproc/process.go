@@ -11,7 +11,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -314,10 +316,44 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 			extra = slices.DeleteFunc(extra, func(n string) bool { return n == argName(f.Name) })
 		}
 	}
+	// A recovery volume carries the critical packets too: one on disk
+	// stands in for a missing index of its set (the index article can be
+	// missing on every server while a volume was fetched).
+	covered := map[string]bool{}
+	for _, idx := range indexes {
+		covered[par2Base(idx)] = true
+	}
+	var volumes []string
+	for _, n := range files {
+		if nzb.Classify(n) == nzb.KindPar2Volume {
+			volumes = append(volumes, n)
+		}
+	}
+	for _, f := range ru.j.Files {
+		if f.Kind == nzb.KindPar2Volume && !f.HeldBack && onDisk[f.Name] && !slices.Contains(volumes, f.Name) {
+			volumes = append(volumes, f.Name)
+		}
+	}
+	slices.Sort(volumes)
+	for _, v := range volumes {
+		if b := par2Base(v); !covered[b] {
+			covered[b] = true
+			indexes = append(indexes, v)
+			extra = slices.DeleteFunc(extra, func(n string) bool { return n == argName(v) })
+		}
+	}
 	slices.Sort(indexes)
 
 	missing, damaged := ru.j.MissingArticles, ru.j.DamagedArticles
+	_, havePar2 := ru.p.deps.Tools.Path(ToolPar2)
 	if len(indexes) == 0 {
+		if (missing > 0 || damaged > 0) && ru.heldBackVolumes() {
+			if !havePar2 {
+				return nil, fail(nil, reasonPar2Missing)
+			}
+			ru.log(ctx, levelInfo, "The par2 index is missing; fetching a recovery volume to verify with.")
+			return nil, ru.fetchVolume()
+		}
 		if missing > 0 {
 			return nil, fail(nil, reasonNoPar2, missing, ru.j.TotalArticles)
 		}
@@ -327,7 +363,7 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 		ru.log(ctx, levelInfo, "No par2 files, nothing to verify.")
 		return nil, nil
 	}
-	if _, ok := ru.p.deps.Tools.Path(ToolPar2); !ok {
+	if !havePar2 {
 		if missing > 0 || damaged > 0 {
 			return nil, fail(nil, reasonPar2Missing)
 		}
@@ -350,6 +386,13 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 			toRepair = append(toRepair, idx)
 		case Par2RepairNotPossible:
 			need.add(res.NeedBlocks)
+		case par2NoCriticalData:
+			if ru.heldBackVolumes() {
+				// The index is damaged; a volume has the critical packets.
+				ru.log(ctx, levelInfo, "The par2 index is damaged; fetching a recovery volume to verify with.")
+				return nil, ru.fetchVolume()
+			}
+			return nil, fail(res.Output, reasonVerify, res.Code)
 		default:
 			return nil, fail(res.Output, reasonVerify, res.Code)
 		}
@@ -418,6 +461,52 @@ func (ru *run) par2Error(ctx context.Context, what string, err error, res Par2Re
 		return fail(nil, reasonPar2Missing)
 	}
 	return fail(res.Output, "%s failed: %v", what, err)
+}
+
+// par2NoCriticalData is par2's exit code for "insufficient critical data
+// to verify" (docs/specs/external-tools.md, exit code 4), for example an
+// index without its main packet.
+const par2NoCriticalData Par2Code = 4
+
+// par2VolumeName matches a recovery volume name and captures its set
+// name and block count.
+var par2VolumeName = regexp.MustCompile(`(?i)^(.*)\.vol[0-9]+\+([0-9]+)\.par2$`)
+
+// par2Base is the set name of a par2 file: the name without ".par2" and
+// without ".volNN+MM", lower case.
+func par2Base(name string) string {
+	if m := par2VolumeName.FindStringSubmatch(name); m != nil {
+		return strings.ToLower(m[1])
+	}
+	lower := strings.ToLower(name)
+	return strings.TrimSuffix(lower, ".par2")
+}
+
+// heldBackVolumes reports whether a par2 recovery volume of the job is
+// still held back.
+func (ru *run) heldBackVolumes() bool {
+	return slices.ContainsFunc(ru.j.Files, func(f File) bool { return f.HeldBack && f.Kind == nzb.KindPar2Volume })
+}
+
+// fetchVolume asks the engine for the blocks of the smallest held-back
+// volume, so it releases exactly one (its pickRecovery takes the
+// smallest total that covers the request); NeedBlocks 0 (all) when no
+// held-back name carries a block count.
+func (ru *run) fetchVolume() error {
+	smallest := 0
+	for _, f := range ru.j.Files {
+		if !f.HeldBack || f.Kind != nzb.KindPar2Volume {
+			continue
+		}
+		m := par2VolumeName.FindStringSubmatch(f.Name)
+		if m == nil {
+			continue
+		}
+		if n, err := strconv.Atoi(m[2]); err == nil && n > 0 && (smallest == 0 || n < smallest) {
+			smallest = n
+		}
+	}
+	return &needBlocksError{n: smallest}
 }
 
 // blockCount adds up the blocks par2 asks for over several sets.

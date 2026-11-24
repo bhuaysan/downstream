@@ -225,8 +225,14 @@ const (
 //     even when there is nothing to do; repairing only when a repair runs.
 //   - verifying: the par2 index files are the regular files in j.Dir
 //     whose name nzb.Classify calls KindPar2Index (plus j.Files of that
-//     kind that exist and are not held back). Each index is verified
-//     with all other top-level regular files as extra files.
+//     kind that exist and are not held back). A set without an index on
+//     disk is verified with its first recovery volume on disk instead.
+//     Each index is verified with all other top-level regular files as
+//     extra files. No index and no volume on disk, missing or damaged
+//     articles, and volumes held back: NeedBlocks of the smallest
+//     held-back volume (0 when no name has a block count), so the engine
+//     fetches one; the same when par2 exits 4 (no critical data, a
+//     damaged index) and volumes are held back.
 //     No index: MissingArticles > 0 fails (reasonNoPar2),
 //     DamagedArticles > 0 fails (reasonDamagedNoPar2), else an info line
 //     and go on. par2 not installed: missing or damaged articles fail

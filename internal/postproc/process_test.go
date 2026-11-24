@@ -708,9 +708,11 @@ func TestProcess_AppendLogErrorsAreIgnored(t *testing.T) {
 // ---- 2. no par2, missing articles ------------------------------------------
 
 func TestProcess_MissingArticlesWithoutPar2(t *testing.T) {
-	// postproc.go: "No index: MissingArticles > 0 fails (reasonNoPar2)"; the
-	// check comes before par2 is looked up, so it does not matter whether
-	// par2 is installed.
+	// postproc.go: no index and no recovery volume (on disk or held back):
+	// MissingArticles > 0 fails (reasonNoPar2). The check comes before par2
+	// is looked up, so it does not matter whether par2 is installed. (A
+	// volume on disk stands in for a missing index, see
+	// TestProcess_VerifiesWithAVolumeWhenTheIndexIsMissing.)
 	tests := []struct {
 		name  string
 		tools func(t *testing.T) *Tools
@@ -722,7 +724,6 @@ func TestProcess_MissingArticlesWithoutPar2(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newProcEnv(t, tt.tools(t))
 			e.add("movie.mkv", pseudoRandom(3000, 4))
-			e.add("movie.vol00+05.par2", []byte("a volume is no index"))
 			e.job.MissingArticles, e.job.TotalArticles = 3, 10
 			before := e.before()
 
@@ -2597,5 +2598,121 @@ func TestProcess_FreeDiskSpaceCapsTheUnpack(t *testing.T) {
 			e.wantDirIs(t, before)
 			e.wantNothingMoved(t)
 		})
+	}
+}
+
+// ---- par2 index missing on disk -------------------------------------------------------------
+
+func TestProcess_MissingIndexWithHeldBackVolumesFetchesTheSmallest(t *testing.T) {
+	// The index article was missing on every server, so the index is not
+	// on disk, but recovery volumes are held back. A volume carries the
+	// critical packets too, so Process asks for the blocks of the smallest
+	// held-back volume: the engine's pickRecovery then releases exactly
+	// that one volume.
+	e := newProcEnv(t, allTools(t))
+	e.add("a.bin", pseudoRandom(3000, 1))
+	e.job.Files = append(e.job.Files, File{Name: "set.par2", Kind: nzb.KindPar2Index})
+	e.addHeldBack("set.vol03+04.par2", 4)
+	e.addHeldBack("set.vol00+01.par2", 1)
+	e.addHeldBack("set.vol01+02.par2", 2)
+	e.job.MissingArticles, e.job.TotalArticles = 1, 10
+	before := e.before()
+
+	out := e.process()
+
+	e.wantStages(t, stVerify)
+	if want := (Outcome{Status: store.StateDownloading, NeedBlocks: 1}); out != want {
+		t.Fatalf("Outcome = %+v, want %+v\nlog:\n%s", out, want, e.st.dump())
+	}
+	e.wantDirIs(t, before)
+	e.wantNothingMoved(t)
+}
+
+func TestProcess_MissingIndexHeldBackVolumeWithoutABlockCountAsksForAll(t *testing.T) {
+	// A held-back volume whose name has no block count: ask for all.
+	e := newProcEnv(t, allTools(t))
+	e.add("a.bin", []byte("a"))
+	e.addHeldBack("set.vol.par2", 0)
+	e.job.Files[len(e.job.Files)-1].Kind = nzb.KindPar2Volume
+	e.job.MissingArticles = 1
+
+	out := e.process()
+
+	if want := (Outcome{Status: store.StateDownloading, NeedBlocks: 0}); out != want {
+		t.Fatalf("Outcome = %+v, want %+v\nlog:\n%s", out, want, e.st.dump())
+	}
+}
+
+func TestProcess_MissingIndexWithoutHeldBackVolumesFails(t *testing.T) {
+	// Neither an index nor a held-back volume: the M2 reason.
+	e := newProcEnv(t, allTools(t))
+	e.add("a.bin", []byte("a"))
+	e.job.Files = append(e.job.Files, File{Name: "set.par2", Kind: nzb.KindPar2Index})
+	e.job.MissingArticles, e.job.TotalArticles = 1, 10
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonNoPar2, 1, 10))
+}
+
+func TestProcess_MissingIndexWithHeldBackVolumesButNoPar2Fails(t *testing.T) {
+	// Fetching a volume is no use without par2.
+	e := newProcEnv(t, toolsWith(t))
+	e.add("a.bin", []byte("a"))
+	e.addHeldBack("set.vol00+01.par2", 1)
+	e.job.MissingArticles = 1
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, reasonPar2Missing)
+}
+
+func TestProcess_MissingIndexWithNothingMissingDoesNotFetch(t *testing.T) {
+	// Nothing to repair: no index is needed and nothing is fetched.
+	e := newProcEnv(t, allTools(t))
+	e.add("a.bin", []byte("a"))
+	e.addHeldBack("set.vol00+01.par2", 1)
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+}
+
+func TestProcess_VerifiesWithAVolumeWhenTheIndexIsMissing(t *testing.T) {
+	// The second Process call after the engine released a volume: the
+	// index is still missing, the volume is on disk; par2 verifies and
+	// repairs with the volume as its par2 file.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	orig := makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 10, "a.bin", "b.bin")
+	if err := os.Remove(filepath.Join(e.job.Dir, "set.par2")); err != nil {
+		t.Fatal(err)
+	}
+	damageBlocks(t, filepath.Join(e.job.Dir, "a.bin"), 2, 3)
+	e.scan()
+	e.job.Files = append(e.job.Files, File{Name: "set.par2", Kind: nzb.KindPar2Index})
+	e.job.MissingArticles, e.job.TotalArticles = 1, 40
+
+	out := e.process()
+
+	e.wantStages(t, stVerify, stRepair, stExtract, stClean)
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), orig)
+}
+
+func TestProcess_DamagedIndexWithHeldBackVolumesFetchesOne(t *testing.T) {
+	// The index is on disk but its critical packets are gone (par2 exit 4,
+	// "Main packet not found"): with volumes held back, one is fetched;
+	// par2 reads the critical packets from it on the next verify.
+	e := newProcEnv(t, fakePar2(t, `echo 'Main packet not found.'; exit 4`))
+	e.add("set.par2", make([]byte, 100))
+	e.add("a.bin", []byte("a"))
+	e.addHeldBack("set.vol01+02.par2", 2)
+	e.addHeldBack("set.vol00+01.par2", 1)
+	e.job.MissingArticles = 1
+
+	out := e.process()
+
+	if want := (Outcome{Status: store.StateDownloading, NeedBlocks: 1}); out != want {
+		t.Fatalf("Outcome = %+v, want %+v\nlog:\n%s", out, want, e.st.dump())
 	}
 }
