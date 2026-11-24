@@ -251,12 +251,15 @@ func checkArg(name string) error {
 }
 
 // checkArchiveName is checkArg plus what 7z and unrar read as more than a
-// name: wildcards and a leading "@" (a list file).
+// name: the wildcards "*" and "?" and a leading "@" (a list file). "["
+// is not special to 7z or unrar (checked against 7-Zip 26.04 and UnRAR
+// 7.23: "Show [1].7z" does not match "Show 1.7z"), and release names
+// carry it ("[x265]"), so it is allowed.
 func checkArchiveName(name string) error {
 	if err := checkArg(name); err != nil {
 		return err
 	}
-	if strings.ContainsAny(name, "*?[") || strings.HasPrefix(name, "@") {
+	if strings.ContainsAny(name, "*?") || strings.HasPrefix(name, "@") {
 		return fmt.Errorf("file name %q has a wildcard or list-file character", name)
 	}
 	return nil

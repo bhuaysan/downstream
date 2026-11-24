@@ -398,7 +398,7 @@ func TestHardening2_ArchiveNamesAreRejectedBeforeAnyToolRuns(t *testing.T) {
 	// "@name" as a list file, and a leading "-" is an option. The name
 	// comes from the NZB, so Extract rejects it without running anything.
 	names := []string{
-		"a*.rar", "*", "*.rar", "a?.rar", "?", "a[1].rar", "a[.rar", "a].rar[",
+		"a*.rar", "*", "*.rar", "a?.rar", "?",
 		"-a.rar", "--", "-p", "-o/tmp/x",
 		"@list.rar", "@", "@/etc/passwd",
 	}
@@ -427,7 +427,7 @@ func TestHardening2_ArchiveNamesAreRejectedBeforeAnyToolRuns(t *testing.T) {
 
 	// Names that merely look similar are fine.
 	for _, f := range hardFormats {
-		for _, name := range []string{"a-b.rar", "a@b.rar", "a.part01.rar", "My Release (2024).7z", "a}.rar", "a.b-c"} {
+		for _, name := range []string{"a-b.rar", "a@b.rar", "a.part01.rar", "My Release (2024).7z", "a}.rar", "a.b-c", "a[1].rar", "a[.rar", "a].rar[", "Movie [x265].part01.rar", "Show [1080p].7z"} {
 			t.Run(fmt.Sprintf("%s ok %q", f.name, name), func(t *testing.T) {
 				rec := t.TempDir()
 				tools := scriptedWith(t, f, rec, okList(f), `exit 0`)
