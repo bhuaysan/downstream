@@ -251,9 +251,11 @@ func (r *runner) report(ctx context.Context, t task, l *lease, res fetchResult, 
 	switch res.outcome {
 	case outcomeDone:
 		r.transient.Store(0)
+		r.refused.reset()
 		e.settle(ctx, t, e.sched.complete(t), &delivery{server: r.srv.ID, bytes: res.bytes, damaged: res.damaged})
 	case outcomeMiss:
 		r.transient.Store(0)
+		r.refused.reset()
 		e.log.DebugContext(ctx, "segment not on server", "server", r.srv.Name, "job", t.Job, "file", t.File, "segment", t.Seg, "err", res.err)
 		e.settle(ctx, t, e.sched.miss(t, r.srv.ID), nil)
 	case outcomeRetry:

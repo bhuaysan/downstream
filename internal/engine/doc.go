@@ -66,12 +66,15 @@
 //     resets it (see below). Disabled and removed servers
 //     are not candidates either. A 502 is not a failure at first:
 //     providers send it when the account is at its connection limit, so it
-//     counts as a transient error and leads to unreachable. When the
-//     recovery probe of an unreachable server gets 502 six times in a row
-//     (about 20 minutes), the account is refused for good and the server
-//     becomes failed ("refused the service"). ReloadServers resets a failed
-//     server only when its definition changed or its stored status is
-//     "ok" (a passed connection test).
+//     counts as a transient error and leads to unreachable. Six 502
+//     replies in a row without a delivered segment in between, from
+//     recovery probes or from BODY commands that made the server
+//     unreachable, refuse the account for good (15 to 20 minutes with the
+//     probe pauses): the server becomes failed ("refused the service"). So
+//     an account that answers the probe's DATE but sends 502 on every BODY
+//     does not cycle between unreachable and usable for ever.
+//     ReloadServers resets a failed server only when its definition
+//     changed or its stored status is "ok" (a passed connection test).
 //
 // A segment starts in the best tier that has a usable server. On 430 (or a
 // body that is not usable yEnc) the server is added to the segment's tried
