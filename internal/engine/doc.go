@@ -186,8 +186,13 @@
 // and the stage timing, then publishes job.updated; it refuses once the
 // call was cancelled, so a pause or delete is never overwritten. Progress
 // is kept in an atomic and published by the reporter goroutine. A job in
-// post-processing has no bytes left, gets no segments and stays out of
-// checkpoints and their on-disk rechecks: repair renames files.
+// post-processing has no bytes left, gets no segments and is left out of
+// the checkpoints' on-disk rechecks: repair renames files. Its bits still
+// reach a checkpoint, in case the one before the hand-off failed. A
+// restart tells a queued or paused job that waits for post-processing by
+// its last stage row: a pause or resume records none, RetryJob records
+// the stage it starts at, and a request for more blocks records
+// downloading.
 //
 // The Outcome decides what follows (postEnded): completed and failed
 // finish the job; NeedBlocks releases the volumes pickRecovery chooses

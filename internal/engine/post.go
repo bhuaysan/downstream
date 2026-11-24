@@ -56,8 +56,9 @@ func restartStage(s store.JobState) store.JobState {
 // postStageOf returns where post-processing starts for a job loaded from
 // the store, "" when its download is not finished (doc.go "Hand-off to
 // post-processing"). A job saved in a post-processing state restarts
-// there; a paused job does when the last stage it entered was one, since a
-// pause does not record a stage.
+// there; a paused or queued job does when the last stage it entered was
+// one: a pause and a resume record no stage, and RetryJob records the
+// stage it puts the job in.
 func (e *Engine) postStageOf(ctx context.Context, rec store.Job) (store.JobState, error) {
 	if e.deps.PostProc == nil {
 		return "", nil
@@ -65,7 +66,7 @@ func (e *Engine) postStageOf(ctx context.Context, rec store.Job) (store.JobState
 	if isPostState(rec.State) {
 		return restartStage(rec.State), nil
 	}
-	if rec.State != store.StatePaused {
+	if rec.State != store.StatePaused && rec.State != store.StateQueued {
 		return "", nil
 	}
 	stages, err := e.deps.Store.JobStages(ctx, rec.ID)
@@ -144,8 +145,7 @@ func (e *Engine) nextPost(ctx context.Context, cancel context.CancelFunc) (postR
 		}
 		pj, err := e.postJob(ctx, j)
 		if err != nil {
-			e.log.ErrorContext(ctx, "prepare post-processing, retrying", "job", j.rec.ID, "err", err)
-			j.postStalled = true
+			e.stall(ctx, j, "prepare post-processing, retrying", err)
 			continue
 		}
 		run := postRun{job: j, pj: pj, done: make(chan struct{})}
@@ -221,6 +221,11 @@ func (e *Engine) postEnded(ctx context.Context, run postRun, out postproc.Outcom
 	if !isPostState(stage) {
 		stage = store.StateVerifying
 	}
+	if stopped && out.Status != store.StateCompleted {
+		// A pause, delete or shutdown killed the tool: whatever Process
+		// made of that, the job is not failed and needs nothing.
+		out = postproc.Outcome{}
+	}
 	switch out.Status {
 	case "":
 		// A paused job starts again at verifying (set by the pause); an
@@ -229,8 +234,7 @@ func (e *Engine) postEnded(ctx context.Context, run postRun, out postproc.Outcom
 			j.postStart = restartStage(j.rec.State)
 		}
 		if !stopped {
-			e.log.ErrorContext(ctx, "post-processing stopped without a result, retrying", "job", j.rec.ID)
-			j.postStalled = true
+			e.stall(ctx, j, "post-processing stopped without a result, retrying", nil)
 		}
 		return
 	case store.StateDownloading:
@@ -255,7 +259,7 @@ func (e *Engine) postEnded(ctx context.Context, run postRun, out postproc.Outcom
 			FailureReason: "Post-processing ended in an unexpected state.",
 		}
 	}
-	j.outcome, j.postStart = &out, ""
+	j.outcome, j.postStart, j.postStalls = &out, "", 0
 	if j.holds > 0 {
 		j.doneReported = true // the last unhold finishes it, unless it is deleted
 		return
@@ -274,11 +278,11 @@ func (e *Engine) needBlocks(ctx context.Context, j *job, stage store.JobState, n
 	}
 	_, files, err := e.releaseRecoveryLocked(ctx, j, need)
 	if err != nil {
-		e.log.ErrorContext(ctx, "release recovery volumes", "job", j.rec.ID, "err", err)
 		if files == 0 {
-			j.postStalled = true // the flusher's next tick runs Process again
+			e.stall(ctx, j, "release recovery volumes, retrying", err)
 			return
 		}
+		e.log.ErrorContext(ctx, "release recovery volumes", "job", j.rec.ID, "err", err)
 	}
 	if files == 0 {
 		reason := fmt.Sprintf("Repair failed: needs %d more recovery blocks, none left on any server.", n)
@@ -289,16 +293,20 @@ func (e *Engine) needBlocks(ctx context.Context, j *job, stage store.JobState, n
 		return
 	}
 	e.appendLog(ctx, j, stage, "info", fmt.Sprintf("Fetching %d more recovery blocks (%d files).", n, files))
-	j.postStart = ""
+	j.postStart, j.postStalls = "", 0
 	if j.rec.State != store.StatePaused {
+		// Even when saving fails, the job downloads now: a restart finds
+		// it in a post state with files left and downloads them first
+		// (loadJob).
 		if err := e.deps.Store.SetJobState(ctx, j.rec.ID, store.StateDownloading, ""); err != nil {
 			e.log.ErrorContext(ctx, "save job state", "job", j.rec.ID, "err", err)
-		} else {
-			j.rec.State = store.StateDownloading
-			if err := e.deps.Store.StartStage(ctx, j.rec.ID, store.StateDownloading, time.Now()); err != nil {
-				e.log.ErrorContext(ctx, "save job stage", "job", j.rec.ID, "err", err)
-			}
 		}
+		j.rec.State = store.StateDownloading
+	}
+	// Also for a paused job: the last stage row tells a restart that the
+	// job is downloading again, not waiting for post-processing.
+	if err := e.deps.Store.StartStage(ctx, j.rec.ID, store.StateDownloading, time.Now()); err != nil {
+		e.log.ErrorContext(ctx, "save job stage", "job", j.rec.ID, "err", err)
 	}
 	e.publishJob(j)
 	e.publishStatus()
@@ -311,6 +319,20 @@ func (e *Engine) appendLog(ctx context.Context, j *job, stage store.JobState, le
 	if err != nil {
 		e.log.ErrorContext(ctx, "save job log", "job", j.rec.ID, "err", err)
 	}
+}
+
+// stall marks a job whose post-processing could not run or ended without
+// a result; the flusher's next tick lets it try again. Only the first
+// stall in a row is logged as an error, the repeats at debug level. The
+// caller holds e.mu.
+func (e *Engine) stall(ctx context.Context, j *job, msg string, err error) {
+	j.postStalled = true
+	j.postStalls++
+	if j.postStalls == 1 {
+		e.log.ErrorContext(ctx, msg, "job", j.rec.ID, "err", err)
+		return
+	}
+	e.log.DebugContext(ctx, msg, "job", j.rec.ID, "err", err, "attempt", j.postStalls)
 }
 
 // retryStalledPost lets the post-processing goroutine try the stalled
@@ -354,11 +376,14 @@ func (r postReporter) Stage(ctx context.Context, jobID string, stage store.JobSt
 	if err := e.deps.Store.SetJobState(sctx, jobID, stage, ""); err != nil {
 		return fmt.Errorf("save stage %s of job %s: %w", stage, jobID, err)
 	}
+	again := j.rec.State == stage // a retry or restart already recorded the stage
 	j.rec.State = stage
 	j.stageProgress.Store(0)
-	if err := e.deps.Store.StartStage(sctx, jobID, stage, time.Now()); err != nil {
-		// The state is saved; only the timing of the stage is missing.
-		e.log.ErrorContext(sctx, "save job stage", "job", jobID, "err", err)
+	if !again {
+		if err := e.deps.Store.StartStage(sctx, jobID, stage, time.Now()); err != nil {
+			// The state is saved; only the timing of the stage is missing.
+			e.log.ErrorContext(sctx, "save job stage", "job", jobID, "err", err)
+		}
 	}
 	e.publishJob(j)
 	e.publishStatus()
@@ -399,7 +424,8 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	if stage != RetryDownload && e.deps.PostProc == nil {
 		return JobView{}, fmt.Errorf("retry job %s: no post-processing: %w", id, ErrInvalidState)
 	}
-	if err := e.checkRetry(ctx, id, stage); err != nil {
+	failed, err := e.checkRetry(ctx, id, stage)
+	if err != nil {
 		return JobView{}, err
 	}
 	rec, err := e.deps.Store.RequeueJob(ctx, id, state)
@@ -412,14 +438,30 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	// The job is queued in the store: the rest must not stop half-way.
 	ctx, cancel := detached(ctx)
 	defer cancel()
+	now := time.Now()
+	if state != store.StateQueued {
+		// The stage row tells a restart that the job waits for
+		// post-processing even when it is paused before Process starts.
+		if err := e.deps.Store.StartStage(ctx, id, state, now); err != nil {
+			e.log.ErrorContext(ctx, "save job stage", "job", id, "err", err)
+		}
+	}
 	j, sj, err := e.loadRetried(ctx, rec)
+	if errors.Is(err, errUnloadable) { // failed again by loadRetried
+		return JobView{}, fmt.Errorf("retry job %s: %w: %w", id, ErrInvalidState, err)
+	}
 	if err != nil {
+		e.undoRetry(ctx, failed)
 		return JobView{}, fmt.Errorf("retry job %s: %w", id, err)
 	}
-	if stage == RetryDownload {
-		j.rec.StartedAt = time.Time{} // the first segment starts the download again
+	// The retry is a new run: its duration counts from now. A download
+	// starts it with its first segment (startDownloading), or below when
+	// nothing is left to fetch. The store keeps the first start, so after
+	// a restart the history duration counts from there.
+	if state != store.StateQueued {
+		j.rec.StartedAt = now
 	} else {
-		j.rec.StartedAt = time.Now()
+		j.rec.StartedAt = time.Time{}
 	}
 
 	e.mu.Lock()
@@ -436,6 +478,7 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 		e.wakePost()
 	case j.downloaded():
 		finish = true
+		j.rec.StartedAt = now
 	}
 	e.publishJob(j)
 	e.publishStatus()
@@ -461,21 +504,31 @@ func retryState(stage RetryStage) (store.JobState, bool) {
 	return "", false
 }
 
+// undoRetry puts a requeued job that could not be loaded back into the
+// history as it was, so it does not vanish from both lists until the
+// next restart. When that fails too, the job stays queued in the store
+// and the next start loads it.
+func (e *Engine) undoRetry(ctx context.Context, h store.HistoryEntry) {
+	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
+		e.log.ErrorContext(ctx, "undo a retry that could not be loaded; the job runs after a restart", "job", h.JobID, "err", err)
+	}
+}
+
 // checkRetry checks that a job is failed and that stage is not later than
-// the stage it failed in.
-func (e *Engine) checkRetry(ctx context.Context, id string, stage RetryStage) error {
+// the stage it failed in, and returns its history entry.
+func (e *Engine) checkRetry(ctx context.Context, id string, stage RetryStage) (store.HistoryEntry, error) {
 	h, err := e.deps.Store.HistoryEntry(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		if _, err := e.deps.Store.Job(ctx, id); err != nil {
-			return jobErr(id, err)
+			return h, jobErr(id, err)
 		}
-		return fmt.Errorf("job %s is still in the queue: %w", id, ErrInvalidState)
+		return h, fmt.Errorf("job %s is still in the queue: %w", id, ErrInvalidState)
 	}
 	if err != nil {
-		return jobErr(id, err)
+		return h, jobErr(id, err)
 	}
 	if h.Status != store.StateFailed {
-		return fmt.Errorf("job %s is not failed: %w", id, ErrInvalidState)
+		return h, fmt.Errorf("job %s is not failed: %w", id, ErrInvalidState)
 	}
 	var allowed []store.JobState
 	switch stage {
@@ -485,9 +538,9 @@ func (e *Engine) checkRetry(ctx context.Context, id string, stage RetryStage) er
 		allowed = []store.JobState{store.StateExtracting, store.StateCleaning}
 	}
 	if allowed != nil && !slices.Contains(allowed, h.FailedStage) {
-		return fmt.Errorf("job %s failed in %q, it cannot be retried from %q: %w", id, h.FailedStage, stage, ErrInvalidState)
+		return h, fmt.Errorf("job %s failed in %q, it cannot be retried from %q: %w", id, h.FailedStage, stage, ErrInvalidState)
 	}
-	return nil
+	return h, nil
 }
 
 // loadRetried reads a job RequeueJob put back in the queue, as Run's

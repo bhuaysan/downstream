@@ -70,8 +70,8 @@ type job struct {
 
 	// postStart is set once the job's download is finished and its files
 	// were found intact: the stage Process starts at. From then on the
-	// job waits for or is in post-processing, has no bytes left, and
-	// stays out of checkpoints; it leaves the queue through finishLocked
+	// job waits for or is in post-processing, has no bytes left, and is
+	// not rechecked on disk; it leaves the queue through finishLocked
 	// with its outcome (doc.go "Post-processing").
 	postStart store.JobState
 	// postCancel cancels the running Process of the job, and postDone is
@@ -82,6 +82,8 @@ type job struct {
 	// cancelled, or could not be prepared; the flusher's next tick lets
 	// the post-processing goroutine try again.
 	postStalled bool
+	// postStalls counts the stalls in a row, for logging.
+	postStalls int
 	// outcome is how post-processing ended; finishLocked saves it.
 	outcome *postproc.Outcome
 	// stageProgress holds the progress of the running stage as

@@ -82,10 +82,11 @@ func (e *Engine) save(ctx context.Context, p store.Progress, syncs []fileSync) e
 // data may be gone; ResumeJob saves them after its reset); their files
 // are marked dirty again. The caller holds e.mu.
 func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job) (store.Progress, []fileSync) {
-	out := func(j *job) bool { return (j.holds > 0 || j.untrusted || j.postStart != "") && j != include }
+	out := func(j *job) bool { return (j.holds > 0 || j.untrusted) && j != include }
 	for _, fp := range snap {
 		j, ok := e.jobs[fp.Job]
-		if !ok || out(j) {
+		// A job in post-processing is not rechecked: repair renames files.
+		if !ok || out(j) || j.postStart != "" {
 			continue
 		}
 		if f := j.files[fp.File]; f.writer != nil && !e.intact(j, f) {
