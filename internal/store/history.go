@@ -47,7 +47,8 @@ type LogEntry struct {
 // FinishJob moves a job out of the queue in one transaction: it sets the
 // job state to h.Status, FinishedAt, FailureReason, FailureOutput and
 // OutputPath from h, sets Position to -1 and renumbers the queue, inserts
-// the history row, and, for a completed job, drops the stored NZB and the
+// the history row (its category name read from the job's category, so
+// h.Category is ignored), and, for a completed job, drops the stored NZB and the
 // bitmaps. A failed job keeps both, so a retry only fetches what is
 // missing. Unknown job: ErrNotFound; a job that already left the queue:
 // ErrConflict.
@@ -72,9 +73,11 @@ func (s *Store) FinishJob(ctx context.Context, h HistoryEntry) error {
 		}
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO history (job_id, name, category, status, size_bytes, finished_at, duration,
-			 output_path, failure_reason, failed_stage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			h.JobID, h.Name, h.Category, h.Status, h.SizeBytes, formatTime(h.FinishedAt), h.Duration.Seconds(),
-			h.OutputPath, h.FailureReason, h.FailedStage); err != nil {
+			 output_path, failure_reason, failed_stage)
+			 SELECT ?, ?, c.name, ?, ?, ?, ?, ?, ?, ? FROM jobs j JOIN categories c ON c.id = j.category_id
+			 WHERE j.id = ?`,
+			h.JobID, h.Name, h.Status, h.SizeBytes, formatTime(h.FinishedAt), h.Duration.Seconds(),
+			h.OutputPath, h.FailureReason, h.FailedStage, h.JobID); err != nil {
 			return fmt.Errorf("insert history: %w", err)
 		}
 		if h.Status == StateFailed {

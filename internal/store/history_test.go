@@ -450,3 +450,33 @@ func TestLogKeepsAppendOrderForEqualTimes(t *testing.T) {
 		}
 	}
 }
+
+// FinishJob takes the history category from the job's category row, not
+// from the caller's in-memory name, so a rename that the caller has not
+// seen yet cannot leave a stale name in the history.
+func TestFinishJobUsesCurrentCategoryName(t *testing.T) {
+	st, path := openTestStorePath(t)
+	cat := mustCategory(t, st, store.CategoryInput{Name: "Movies", PostProcess: true})
+	in := newJobInput("renamed")
+	in.Category = "Movies"
+	j, err := st.CreateJob(t.Context(), in)
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if _, err := st.UpdateCategory(t.Context(), cat.ID, store.CategoryInput{Name: "Films", PostProcess: true}); err != nil {
+		t.Fatalf("UpdateCategory: %v", err)
+	}
+	h := finishInput(j, store.StateCompleted, baseTime)
+	h.Category = "Movies" // the engine's stale in-memory name
+	if err := st.FinishJob(t.Context(), h); err != nil {
+		t.Fatalf("FinishJob: %v", err)
+	}
+	row, n := readHistory(t, path, j.ID)
+	if n != 1 || row.category != "Films" {
+		t.Errorf("history category = %q (rows %d), want %q", row.category, n, "Films")
+	}
+	page, err := st.ListHistory(t.Context(), store.HistoryFilter{Category: "Films"})
+	if err != nil || len(page.Items) != 1 {
+		t.Errorf("ListHistory(Category=Films) = %d items, err %v; want 1", len(page.Items), err)
+	}
+}
