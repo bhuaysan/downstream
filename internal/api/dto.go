@@ -132,10 +132,11 @@ type patchJobRequest struct {
 	Category *string `json:"category"`
 }
 
-// speedLimitRequest is the body of PUT /api/settings/speed-limit; null
-// removes the limit.
-type speedLimitRequest struct {
-	BytesPerSecond *int64 `json:"bytesPerSecond"`
+// downloadSettingsDTO is DownloadSettings: SpeedLimit null means no limit
+// (stored as 0).
+type downloadSettingsDTO struct { //nolint:unused // contract stub; the settings handlers use it next
+	SpeedLimit          *int64 `json:"speedLimit"`
+	CleanupAfterSuccess bool   `json:"cleanupAfterSuccess"`
 }
 
 // serverDTO is Server. The password is never returned; HasPassword says

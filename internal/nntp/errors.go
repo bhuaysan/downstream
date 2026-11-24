@@ -66,3 +66,6 @@ func (e *ResponseError) Is(target error) bool {
 	}
 	return false
 }
+
+// errNotImplemented marks API stubs until they are implemented.
+var errNotImplemented = errors.New("nntp: not implemented")

@@ -114,6 +114,18 @@ func (s *Store) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error {
 	return nil
 }
 
+// CleanupAfterSuccess reports whether par2 files and archives are deleted
+// after a successful unpack (DownloadSettings.cleanupAfterSuccess in
+// docs/api.md). It is true when never set.
+func (s *Store) CleanupAfterSuccess(ctx context.Context) (bool, error) {
+	return false, errNotImplemented
+}
+
+// SetCleanupAfterSuccess stores the cleanup setting.
+func (s *Store) SetCleanupAfterSuccess(ctx context.Context, on bool) error {
+	return errNotImplemented
+}
+
 // Paths returns the stored download folders, or zero Paths when none were
 // set.
 func (s *Store) Paths(ctx context.Context) (Paths, error) {

@@ -178,6 +178,17 @@ func (p *Pool) Close() error {
 	return nil
 }
 
+// TestConnections opens up to n connections to the server at the same
+// time (each: dial, greeting, AUTHINFO, DATE), keeps every one that opened
+// until all attempts are done, then closes them with QUIT. It returns how
+// many opened. err is nil when at least one opened, else the error of the
+// first attempt (wrapped like TestConnection's), so callers can map it.
+// n < 1 counts as 1. The whole call is bounded like TestConnection. It
+// backs the "Test" button in the UI, which reports the number.
+func TestConnections(ctx context.Context, cfg Config, n int) (opened int, err error) {
+	return 0, errNotImplemented
+}
+
 // TestConnection dials the server, authenticates, sends DATE and QUIT. It
 // backs the "Test" button in the UI. The whole call is bounded by
 // cfg.ReadTimeout (DefaultReadTimeout when 0) on top of ctx, so a server

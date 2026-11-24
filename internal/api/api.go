@@ -69,7 +69,8 @@ func apiRouter(d Deps) http.Handler {
 		r.Delete("/queue/{id}", h.deleteJob)
 		r.Get("/jobs/{id}", h.getJob)
 		r.Post("/nzb", h.addNZB)
-		r.Put("/settings/speed-limit", h.putSpeedLimit)
+		r.Get("/settings/downloads", h.getDownloadSettings)
+		r.Put("/settings/downloads", h.putDownloadSettings)
 
 		r.Get("/servers", h.listServers)
 		r.Post("/servers", h.createServer)

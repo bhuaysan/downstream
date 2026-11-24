@@ -33,10 +33,13 @@ const (
 // category, paused) adds each file as its own job with the file name
 // without .nzb/.nzb.gz as name and source "upload"; JSON {url, category,
 // paused} fetches the URL with Deps.HTTPClient (http and https only, body
-// capped at nzb.MaxSize, source "url", name from Content-Disposition or
-// the last path element). One bad file does not stop the others: each
-// gets an item with jobId or a plain error: "Not an NZB file" for parse
-// errors, "The URL returned a web page, not an NZB. Check that the link
+// capped at nzb.MaxSize, source "url"). Uploads pass their file name and
+// URLs the Content-Disposition file name, else the last path segment
+// without the query, as engine.AddRequest.FileName; the engine then names
+// the job (<meta type="name"> first, docs/api.md "Queue"). One bad file
+// does not stop the others: each gets an item with jobId or a plain error
+// with the texts of docs/api.md: "This is not a valid NZB file." for parse
+// errors, "The link returned a web page, not an NZB. Check that it
 // includes your indexer key." for an HTML response, the HTTP status for
 // other failed fetches. An unknown category is 400 for the whole request.
 // The response is 200 with addNZBResultDTO. The URL is never logged with

@@ -129,8 +129,12 @@ func (h *handlers) deleteServer(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// testServer serves POST /api/servers/{id}/test: runs nntp.TestConnection
-// on the stored server, saves the status (ok, login-failed or
+// testServer serves POST /api/servers/{id}/test: runs nntp.TestConnections
+// with the server's connection count on the stored server; a passing test
+// returns ok with the number of connections that opened and the message
+// "Connected and logged in with N connections." (fewer than configured:
+// "Connected and logged in, but only N of M connections opened." — still
+// ok). It saves the status (ok, login-failed or
 // unreachable) with the test time, calls ReloadServers when the status
 // changed, and returns 200 with serverTestResultDTO even when the test
 // fails. Error codes: nntp.ErrAuthFailed and ErrInsecureAuth
