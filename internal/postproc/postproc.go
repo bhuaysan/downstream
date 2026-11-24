@@ -95,6 +95,9 @@ type Job struct {
 	// SizeBytes is the job's download size, the base of the unpack cap.
 	SizeBytes       int64
 	MissingArticles int
+	// DamagedArticles counts the delivered articles whose data was damaged
+	// (yEnc CRC mismatch). Like missing ones, they need par2.
+	DamagedArticles int
 	TotalArticles   int
 	Files           []File
 	// HeldBackBlocks is the sum of the recovery blocks of the held-back
@@ -154,6 +157,9 @@ const (
 	// reasonNoPar2 is the M2 reason (engine.historyOf): missing articles
 	// and nothing to repair them with. Arguments: missing, total.
 	reasonNoPar2 = "%d of %d articles are missing on every server, and there is no par2 file to repair them."
+	// reasonDamagedNoPar2: damaged articles, none missing, and no par2
+	// file. Argument: damaged.
+	reasonDamagedNoPar2 = "%d articles arrived damaged, and there is no par2 file to repair them."
 	// reasonPar2Missing: articles are missing or par2 says a repair is
 	// needed, but par2 is not installed.
 	reasonPar2Missing = "par2 is needed to repair this download, but it is not installed."
@@ -163,6 +169,9 @@ const (
 	// reasonFewBlocksLeft: par2 needs N more blocks, fewer are held
 	// back. Arguments: N, held back.
 	reasonFewBlocksLeft = "Repair failed: needs %d more recovery blocks, only %d are left to download."
+	// reasonBlocksUnknown: par2 needs more blocks without saying how
+	// many, and none are held back.
+	reasonBlocksUnknown = "Repair failed: par2 needs more recovery blocks, and none are left on any server."
 	// reasonVerify: par2 verify exited with a code other than 0, 1, 2.
 	// Argument: the code.
 	reasonVerify = "Verify failed: par2 exited with code %d."
@@ -215,8 +224,9 @@ const (
 //     whose name nzb.Classify calls KindPar2Index (plus j.Files of that
 //     kind that exist and are not held back). Each index is verified
 //     with all other top-level regular files as extra files.
-//     No index: MissingArticles > 0 fails (reasonNoPar2), else an info
-//     line and go on. par2 not installed: MissingArticles > 0 fails
+//     No index: MissingArticles > 0 fails (reasonNoPar2),
+//     DamagedArticles > 0 fails (reasonDamagedNoPar2), else an info line
+//     and go on. par2 not installed: missing or damaged articles fail
 //     (reasonPar2Missing), else a warn line and go on.
 //     Exit 0 for every index goes on to extracting; exit 1 for one goes
 //     to repairing (those indexes); exit 2 asks for blocks (below); any
@@ -226,8 +236,9 @@ const (
 //     NeedBlocks of the indexes that exited 2. N > 0 and HeldBackBlocks
 //     >= N: Outcome{Status: StateDownloading, NeedBlocks: N}. N unknown
 //     (a NeedBlocks of -1) and HeldBackBlocks > 0: NeedBlocks 0 (all).
-//     Otherwise the job fails (ErrNotEnoughBlocks): reasonNoBlocksLeft
-//     when nothing is held back, reasonFewBlocksLeft when some is.
+//     Otherwise the job fails (ErrNotEnoughBlocks): reasonBlocksUnknown
+//     when N is unknown, reasonNoBlocksLeft when nothing is held back,
+//     reasonFewBlocksLeft when some is.
 //   - repairing: par2 repair per index that exited 1. Exit 0 goes on;
 //     exit 2 asks for blocks; any other code fails (reasonRepair). The
 //     "<name>.N" backups it returns are deleted in cleaning.

@@ -132,6 +132,9 @@ func (ru *run) loadSettings(ctx context.Context) error {
 	case errors.Is(err, store.ErrNotFound):
 		ru.postProcess = true
 		ru.stage = ru.j.Start
+		if ru.stage == store.StateRepairing {
+			ru.stage = store.StateVerifying
+		}
 		ru.log(ctx, levelWarn, fmt.Sprintf("The category %q does not exist; the files go to the completed folder and are post-processed.", ru.j.Category))
 	default:
 		ru.p.deps.Logger.ErrorContext(ctx, "read category for post-processing", "job", ru.j.ID, "err", err)
@@ -168,7 +171,7 @@ func (ru *run) outcome(ctx context.Context, err error) Outcome {
 		Status:        store.StateFailed,
 		FailedStage:   ru.stage,
 		FailureReason: reason,
-		FailureOutput: ru.mask(string(tail(f.output, MaxOutput))),
+		FailureOutput: ru.mask(cleanOutput(f.output)),
 	}
 }
 
@@ -209,10 +212,21 @@ func (ru *run) log(ctx context.Context, level, msg string) {
 
 // logOutput writes a tool's output tail as an info line.
 func (ru *run) logOutput(ctx context.Context, tool string, out []byte) {
-	text := strings.TrimSpace(strings.ToValidUTF8(string(tail(out, MaxOutput)), "�"))
-	if text != "" {
+	if text := strings.TrimSpace(cleanOutput(out)); text != "" {
 		ru.log(ctx, levelInfo, tool+" output:\n"+text)
 	}
+}
+
+// cleanOutput returns the tail of a tool's output as valid UTF-8 without
+// control characters other than newlines and tabs (unrar draws its
+// progress with backspaces).
+func cleanOutput(out []byte) string {
+	return strings.Map(func(r rune) rune {
+		if (r < ' ' && r != '\n' && r != '\t') || r == 0x7f {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(string(tail(out, MaxOutput)), "\uFFFD"))
 }
 
 // mask hides the job password in s.
@@ -251,6 +265,15 @@ func (ru *run) topLevel() (files, all []string, err error) {
 	return files, all, nil
 }
 
+// argName returns a top-level file name as a tool argument: "./" in
+// front of a name that starts with "-", so it is not read as an option.
+func argName(name string) string {
+	if strings.HasPrefix(name, "-") {
+		return "./" + name
+	}
+	return name
+}
+
 // isPar2 reports whether name is a par2 index or recovery volume.
 func isPar2(name string) bool {
 	k := nzb.Classify(name)
@@ -277,31 +300,33 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 		switch {
 		case nzb.Classify(n) == nzb.KindPar2Index:
 			indexes = append(indexes, n)
-		case isPar2(n), strings.HasPrefix(n, "-"):
-			// Recovery volumes are found by par2 itself; a name that
-			// would be read as an option is not passed.
+		case isPar2(n):
+			// Recovery volumes are found by par2 itself.
 		default:
-			extra = append(extra, n)
+			extra = append(extra, argName(n))
 		}
 	}
 	for _, f := range ru.j.Files {
 		if f.Kind == nzb.KindPar2Index && !f.HeldBack && onDisk[f.Name] && !slices.Contains(indexes, f.Name) {
 			indexes = append(indexes, f.Name)
-			extra = slices.DeleteFunc(extra, func(n string) bool { return n == f.Name })
+			extra = slices.DeleteFunc(extra, func(n string) bool { return n == argName(f.Name) })
 		}
 	}
 	slices.Sort(indexes)
 
-	missing := ru.j.MissingArticles
+	missing, damaged := ru.j.MissingArticles, ru.j.DamagedArticles
 	if len(indexes) == 0 {
 		if missing > 0 {
 			return nil, fail(nil, reasonNoPar2, missing, ru.j.TotalArticles)
+		}
+		if damaged > 0 {
+			return nil, fail(nil, reasonDamagedNoPar2, damaged)
 		}
 		ru.log(ctx, levelInfo, "No par2 files, nothing to verify.")
 		return nil, nil
 	}
 	if _, ok := ru.p.deps.Tools.Path(ToolPar2); !ok {
-		if missing > 0 {
+		if missing > 0 || damaged > 0 {
 			return nil, fail(nil, reasonPar2Missing)
 		}
 		ru.log(ctx, levelWarn, "par2 is not installed, so the download was not verified.")
@@ -312,7 +337,7 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 	var need blockCount
 	for i, idx := range indexes {
 		ru.log(ctx, levelInfo, fmt.Sprintf("par2 v -q %s (and %d other files)", idx, len(extra)))
-		res, err := ru.p.deps.Tools.Verify(ctx, ru.j.Dir, idx, extra)
+		res, err := ru.p.deps.Tools.Verify(ctx, ru.j.Dir, argName(idx), extra)
 		ru.logOutput(ctx, "par2", res.Output)
 		if err != nil {
 			return nil, ru.par2Error(ctx, "Verify", err, res)
@@ -351,14 +376,14 @@ func (ru *run) repair(ctx context.Context, indexes []string) error {
 	}
 	var extra []string
 	for _, n := range files {
-		if !isPar2(n) && !strings.HasPrefix(n, "-") && !slices.Contains(indexes, n) {
-			extra = append(extra, n)
+		if !isPar2(n) && !slices.Contains(indexes, n) {
+			extra = append(extra, argName(n))
 		}
 	}
 	var need blockCount
 	for i, idx := range indexes {
 		ru.log(ctx, levelInfo, fmt.Sprintf("par2 r -q %s (and %d other files)", idx, len(extra)))
-		res, backups, err := ru.p.deps.Tools.Repair(ctx, ru.j.Dir, idx, extra)
+		res, backups, err := ru.p.deps.Tools.Repair(ctx, ru.j.Dir, argName(idx), extra)
 		ru.backups = append(ru.backups, backups...)
 		ru.logOutput(ctx, "par2", res.Output)
 		if err != nil {
@@ -421,6 +446,8 @@ func (ru *run) askBlocks(ctx context.Context, need blockCount) error {
 	case need.n <= held && held > 0:
 		ru.log(ctx, levelInfo, fmt.Sprintf("par2 needs %d more recovery blocks; %d are held back.", need.n, held))
 		return &needBlocksError{n: need.n}
+	case need.unknown:
+		return fmt.Errorf("%w: %w", ErrNotEnoughBlocks, fail(nil, reasonBlocksUnknown))
 	case held <= 0:
 		return fmt.Errorf("%w: %w", ErrNotEnoughBlocks, fail(nil, reasonNoBlocksLeft, need.n))
 	}
@@ -578,6 +605,7 @@ func (ru *run) extractSet(ctx context.Context, u *unpacker, s ArchiveSet, dest s
 		return ru.tooLarge(byDisk, nil)
 	}
 	bin, _ := ru.p.deps.Tools.Path(toolOf(s))
+	s.First = argName(s.First)
 	ru.log(ctx, levelInfo, strings.Join(maskPassword(append([]string{filepath.Base(bin)}, extractArgs(s, dest, ru.j.Password)...)), " "))
 	res, err := ru.p.deps.Tools.Extract(ctx, ru.j.Dir, s, dest, ru.j.Password, limit)
 	ru.logOutput(ctx, string(toolOf(s)), res.Output)
@@ -604,7 +632,7 @@ func (ru *run) extractSet(ctx context.Context, u *unpacker, s ArchiveSet, dest s
 	if res.Code == 1 {
 		ru.log(ctx, levelWarn, fmt.Sprintf("%s finished %s with a warning (exit code 1).", toolOf(s), displayName(s.First)))
 	}
-	return ru.checkUnpack(ctx, u, byDisk)
+	return ru.checkUnpack(ctx, u)
 }
 
 // tooLarge is the failure of a set beyond the cap.
@@ -617,7 +645,7 @@ func (ru *run) tooLarge(byDisk bool, output []byte) error {
 
 // checkUnpack runs checkTree on _unpack, logs what it removed and
 // updates the counts.
-func (ru *run) checkUnpack(ctx context.Context, u *unpacker, byDisk bool) error {
+func (ru *run) checkUnpack(ctx context.Context, u *unpacker) error {
 	removed, entries, size, err := checkTree(ctx, ru.root, UnpackDir)
 	for i, rm := range removed {
 		if i == maxRemovedLines {
@@ -636,7 +664,7 @@ func (ru *run) checkUnpack(ctx context.Context, u *unpacker, byDisk bool) error 
 	}
 	u.entries, u.used = entries, size
 	if size > u.ratioCap {
-		return ru.tooLarge(byDisk, nil)
+		return ru.tooLarge(false, nil)
 	}
 	return nil
 }
@@ -735,7 +763,12 @@ func (ru *run) renameFree(from, to string) error {
 		if n > 1 {
 			cand = path.Join(dir, numbered(base, n, true))
 		}
-		if _, err := ru.root.Lstat(cand); err == nil {
+		if info, err := ru.root.Lstat(cand); err == nil {
+			// Folders of the same name from several archives are merged,
+			// as one extraction into a shared folder would.
+			if src, serr := ru.root.Lstat(from); n == 1 && serr == nil && src.IsDir() && info.IsDir() {
+				return ru.mergeDir(from, cand)
+			}
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("move %s: %w", from, err)
@@ -746,6 +779,29 @@ func (ru *run) renameFree(from, to string) error {
 		return nil
 	}
 	return fmt.Errorf("move %s: all names up to .%d are taken", from, maxSuffix)
+}
+
+// mergeDir moves the entries of the folder from into the folder to and
+// removes from.
+func (ru *run) mergeDir(from, to string) error {
+	d, err := ru.root.Open(from)
+	if err != nil {
+		return fmt.Errorf("move %s: %w", from, err)
+	}
+	entries, err := d.ReadDir(-1)
+	_ = d.Close()
+	if err != nil {
+		return fmt.Errorf("move %s: %w", from, err)
+	}
+	for _, e := range entries {
+		if err := ru.renameFree(path.Join(from, e.Name()), path.Join(to, e.Name())); err != nil {
+			return err
+		}
+	}
+	if err := ru.root.Remove(from); err != nil {
+		return fmt.Errorf("move %s: %w", from, err)
+	}
+	return nil
 }
 
 // toolOf returns the tool that extracts s.
@@ -819,6 +875,10 @@ func (ru *run) clean(ctx context.Context) (string, error) {
 func (ru *run) claimDestination(ctx context.Context) (string, error) {
 	if ru.j.OutputPath != "" {
 		if err := os.MkdirAll(ru.j.OutputPath, completedDirMode); err != nil {
+			return "", fail(nil, reasonMove, ru.j.OutputPath, err)
+		}
+		// A copy to another file system that a crash interrupted.
+		if err := removePartials(ru.j.OutputPath); err != nil {
 			return "", fail(nil, reasonMove, ru.j.OutputPath, err)
 		}
 		return ru.j.OutputPath, nil
@@ -900,8 +960,13 @@ func (ru *run) junk(all []string) (map[string]bool, error) {
 	// the repair: a "<name>.N" next to a file of the NZB that is not
 	// itself one is a backup.
 	nzbNames := make(map[string]bool, len(ru.j.Files))
+	nzbPar2 := map[string]bool{}
 	for _, f := range ru.j.Files {
 		nzbNames[f.Name] = true
+		if f.Kind == nzb.KindPar2Index || f.Kind == nzb.KindPar2Volume {
+			// An obfuscated par2 file has no .par2 name.
+			nzbPar2[f.Name] = true
+		}
 	}
 	for _, n := range all {
 		if m := backupSuffix.FindStringSubmatch(n); m != nil && nzbNames[m[1]] && !nzbNames[n] {
@@ -915,10 +980,14 @@ func (ru *run) junk(all []string) (map[string]bool, error) {
 	}
 	var files []string
 	for _, n := range all {
-		if isPar2(n) {
+		if isPar2(n) || nzbPar2[n] {
 			junk[n] = true
 		}
-		if info, err := ru.root.Lstat(n); err == nil && info.Mode().IsRegular() {
+		info, err := ru.root.Lstat(n)
+		if err != nil {
+			return nil, fmt.Errorf("check %s: %w", n, err)
+		}
+		if info.Mode().IsRegular() {
 			files = append(files, n)
 		}
 	}
@@ -937,18 +1006,29 @@ func (ru *run) junk(all []string) (map[string]bool, error) {
 	return junk, nil
 }
 
-// removeJobDir deletes what is left in the job directory: the junk
-// first and _unpack last, so a cleaning resumed after a crash still
-// tells the extracted volumes from content, then the folder itself.
+// removeJobDir deletes what is left in the job directory: the junk,
+// the first volumes of archive sets after the other volumes, and _unpack
+// last, so a cleaning resumed after a crash still finds the extracted
+// sets and tells their volumes from content; then the folder itself.
 func (ru *run) removeJobDir() error {
 	_, all, err := ru.topLevel()
 	if err != nil {
 		return err
 	}
+	var firsts []string
 	for _, n := range all {
 		if n == UnpackDir {
 			continue
 		}
+		if v, ok := classify(n); ok && v.first {
+			firsts = append(firsts, n)
+			continue
+		}
+		if err := ru.root.RemoveAll(n); err != nil {
+			return fmt.Errorf("remove %s: %w", n, err)
+		}
+	}
+	for _, n := range firsts {
 		if err := ru.root.RemoveAll(n); err != nil {
 			return fmt.Errorf("remove %s: %w", n, err)
 		}

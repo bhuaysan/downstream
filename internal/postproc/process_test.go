@@ -938,9 +938,8 @@ func TestProcess_AsksForBlocksFakePar2(t *testing.T) {
 }
 
 func TestProcess_ExitTwoWithoutTheLineAndNothingHeldBackFails(t *testing.T) {
-	// The count is unknown (-1) and nothing is held back: the job fails
-	// with reasonNoBlocksLeft. The reason must not print the unknown count
-	// as "-1" (ambiguity: the contract does not say which number to print).
+	// The count is unknown and nothing is held back: the job fails with
+	// reasonBlocksUnknown, which prints no number.
 	e := newProcEnv(t, fakePar2(t, `echo 'Repair is not possible.'; exit 2`))
 	e.add("set.par2", []byte("index"))
 	e.add("a.bin", pseudoRandom(3000, 5))
@@ -948,10 +947,7 @@ func TestProcess_ExitTwoWithoutTheLineAndNothingHeldBackFails(t *testing.T) {
 	out := e.process()
 
 	e.wantStages(t, stVerify)
-	e.wantFailedStage(t, out, stVerify)
-	if strings.Contains(out.FailureReason, "-1") {
-		t.Errorf("FailureReason = %q, must not contain the unknown count -1", out.FailureReason)
-	}
+	e.wantFailed(t, out, stVerify, reasonBlocksUnknown)
 }
 
 func TestProcess_BlockRequestsOfSeveralIndexes(t *testing.T) {
@@ -1541,8 +1537,9 @@ func TestProcess_UnpackCap(t *testing.T) {
 	// cap of the second ("its entries and bytes count for the caps"). The
 	// cap is on everything in _unpack, so 3000 + 3000 must pass at a cap of
 	// 6000 or more. (Extract sums its whole destination folder, so a limit
-	// of "cap minus what _unpack holds" would count the first set twice and
-	// reject the second set at SizeBytes 2000; see the report.)
+	// of "cap minus what _unpack holds" into _unpack itself would count the
+	// first set twice and reject the second set at SizeBytes 2000; Process
+	// extracts every set into a fresh folder for that reason.)
 	for _, tt := range []struct {
 		size int64
 		fail bool
@@ -1784,8 +1781,8 @@ func TestProcess_DestinationNameClash(t *testing.T) {
 
 func TestProcess_CategoryFolderOutsideTheCompletedPathIsRefused(t *testing.T) {
 	// docs/postproc.md: "The category folder must pass filepath.IsLocal".
-	// The contract does not say how the job ends (see the report); it must
-	// not complete and must not write outside the completed path.
+	// The contract does not name a reason for this; the job must not
+	// complete and must not write outside the completed path.
 	e := newProcEnv(t, toolsWith(t))
 	e.category("Evil", "../escape", true)
 	e.add("f.bin", []byte("data"))
@@ -2386,4 +2383,121 @@ func TestProcess_ExtractFailureReasonNamesTheArchive(t *testing.T) {
 		t.Errorf("FailureOutput = %q, want the output of unrar", out.FailureOutput)
 	}
 	e.wantDirIs(t, before)
+}
+
+// ---- review follow-ups -------------------------------------------------------
+
+func TestProcess_DamagedArticlesNeedPar2(t *testing.T) {
+	// postproc.go: DamagedArticles count like missing ones.
+	t.Run("no index", func(t *testing.T) {
+		e := newProcEnv(t, allTools(t))
+		e.add("a.bin", []byte("a"))
+		e.job.DamagedArticles = 4
+		out := e.process()
+		e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonDamagedNoPar2, 4))
+		e.wantNothingMoved(t)
+	})
+	t.Run("par2 not installed", func(t *testing.T) {
+		e := newProcEnv(t, toolsWith(t))
+		e.add("set.par2", []byte("index"))
+		e.add("a.bin", []byte("a"))
+		e.job.DamagedArticles = 1
+		out := e.process()
+		e.wantFailed(t, out, stVerify, reasonPar2Missing)
+	})
+}
+
+func TestProcess_FoldersOfTheSameNameFromTwoSetsAreMerged(t *testing.T) {
+	// Every set extracts into its own folder; folders of the same name are
+	// merged as one shared extraction would, and a folder name with a dot
+	// is not split.
+	e := newProcEnv(t, toolsWith(t, ToolUnrar))
+	writeRAR5(t, e.job.Dir, "a.rar", []rarEntry{{Name: "Subs/en.srt", Data: []byte("en")}, {Name: "Sub.Folder/x", Data: []byte("x")}})
+	writeRAR5(t, e.job.Dir, "b.rar", []rarEntry{{Name: "Subs/de.srt", Data: []byte("de")}, {Name: "Sub.Folder/y", Data: []byte("y")}})
+	e.scan()
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), map[string][]byte{
+		"Subs/en.srt": []byte("en"), "Subs/de.srt": []byte("de"),
+		"Sub.Folder/x": []byte("x"), "Sub.Folder/y": []byte("y"),
+	})
+}
+
+func TestProcess_ResumeAtCleaningRemovesPartialCopies(t *testing.T) {
+	// move.go: a copy to another file system is made under partialName and
+	// renamed when complete; a resumed cleaning removes what a crash left.
+	e := newProcEnv(t, toolsWith(t))
+	e.job.Start = stClean
+	dest := filepath.Join(e.job.CompletedDir, "Some.Release")
+	e.job.OutputPath = dest
+	writeTestFile(t, filepath.Join(dest, partialName("movie.mkv")), []byte("trunc"))
+	e.add("movie.mkv", []byte("the whole movie"))
+
+	out := e.process()
+
+	e.wantCompleted(t, out, dest)
+	assertFiles(t, dest, map[string][]byte{"movie.mkv": []byte("the whole movie")})
+}
+
+func TestProcess_ObfuscatedPar2FilesAreJunk(t *testing.T) {
+	// A par2 file whose NZB kind says par2 but whose name does not is not
+	// moved when cleanup is on.
+	e := newProcEnv(t, toolsWith(t))
+	e.add("a.bin", []byte("a"))
+	writeTestFile(t, filepath.Join(e.job.Dir, "a8f7e6d5"), []byte("PAR2"))
+	e.job.Files = append(e.job.Files, File{Name: "a8f7e6d5", Kind: nzb.KindPar2Volume})
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), map[string][]byte{"a.bin": []byte("a")})
+}
+
+func TestProcess_ArchiveNameWithLeadingDash(t *testing.T) {
+	// A name that starts with "-" is passed as "./name", not rejected.
+	e := newProcEnv(t, toolsWith(t, ToolUnrar))
+	writeRAR5(t, e.job.Dir, "-release.rar", []rarEntry{{Name: "x.txt", Data: []byte("x")}})
+	e.scan()
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), map[string][]byte{"x.txt": []byte("x")})
+}
+
+func TestProcess_CancelAfterReachingCleaningKeepsUnpack(t *testing.T) {
+	// A run that started at verifying and is stopped in cleaning keeps
+	// _unpack: the stage is cleaning, which restarts at cleaning.
+	e := newProcEnv(t, toolsWith(t, ToolUnrar))
+	writeRAR5(t, e.job.Dir, "r.rar", []rarEntry{{Name: "x.txt", Data: []byte("x")}})
+	e.scan()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	e.st.onSetOutputPath = func(string) { cancel() }
+
+	out := e.processCtx(ctx)
+
+	e.wantNoOutcome(t, out)
+	if _, err := os.Stat(filepath.Join(e.job.Dir, UnpackDir, "x.txt")); err != nil {
+		t.Errorf("_unpack/x.txt: %v, want it kept for the resumed cleaning", err)
+	}
+}
+
+func TestProcess_SetOutputPathErrorGivesNoOutcomeAndFreesTheFolder(t *testing.T) {
+	// Without the saved path a restart would claim another folder: the
+	// claimed one is removed and the engine runs cleaning again.
+	e := newProcEnv(t, toolsWith(t))
+	e.add("a.bin", []byte("a"))
+	before := e.before()
+	e.st.errOutput = errors.New("disk I/O error")
+
+	out := e.process()
+
+	e.wantNoOutcome(t, out)
+	e.wantDirIs(t, before)
+	if entries, err := os.ReadDir(e.job.CompletedDir); err != nil || len(entries) != 0 {
+		t.Errorf("completed folder holds %v (%v), want nothing", entries, err)
+	}
 }

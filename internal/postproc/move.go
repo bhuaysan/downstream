@@ -156,18 +156,74 @@ func copyAndRemove(ctx context.Context, src, dst string) error {
 	}
 	defer func() { _ = dstRoot.Close() }()
 
-	if err := copyNode(ctx, srcRoot, srcName, dstRoot, dstName, true); err != nil {
-		if !errors.Is(err, errDestTaken) {
-			if rmErr := dstRoot.RemoveAll(dstName); rmErr != nil {
-				err = errors.Join(err, fmt.Errorf("remove the partial copy %s: %w", dst, rmErr))
-			}
+	// The copy is made under a partial name and renamed when complete, so
+	// a crash never leaves a truncated file under the real name; a resumed
+	// cleaning removes the partial copies (removePartials).
+	partial := partialName(dstName)
+	if err := dstRoot.RemoveAll(partial); err != nil {
+		return fmt.Errorf("remove an old partial copy of %s: %w", dst, err)
+	}
+	if err := copyNode(ctx, srcRoot, srcName, dstRoot, partial); err != nil {
+		if rmErr := dstRoot.RemoveAll(partial); rmErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove the partial copy of %s: %w", dst, rmErr))
 		}
 		return err
+	}
+	// Rename replaces an existing file, so look first; the folder belongs
+	// to this job, nothing else creates names in it.
+	if _, err := dstRoot.Lstat(dstName); err == nil {
+		if rmErr := dstRoot.RemoveAll(partial); rmErr != nil {
+			return errors.Join(errDestTaken, fmt.Errorf("remove the partial copy of %s: %w", dst, rmErr))
+		}
+		return errDestTaken
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("check %s: %w", dst, err)
+	}
+	if err := dstRoot.Rename(partial, dstName); err != nil {
+		return fmt.Errorf("rename the copy of %s: %w", dst, err)
 	}
 	// Everything is on disk (copyFile syncs each file) before the source
 	// goes.
 	if err := srcRoot.RemoveAll(srcName); err != nil {
 		return fmt.Errorf("remove %s after copying: %w", src, err)
+	}
+	return nil
+}
+
+// partialPrefix starts the name of a copy in progress (copyAndRemove).
+const partialPrefix = ".ds-partial-"
+
+// partialName is the name a copy to name is made under, shortened to
+// maxNameBytes.
+func partialName(name string) string {
+	p := partialPrefix + name
+	if len(p) <= maxNameBytes {
+		return p
+	}
+	cut := maxNameBytes
+	for cut > 0 && !utf8.RuneStart(p[cut]) {
+		cut--
+	}
+	return p[:cut]
+}
+
+// removePartials removes the partial copies a crash left in dir.
+func removePartials(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", dir, err)
+	}
+	defer func() { _ = root.Close() }()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list %s: %w", dir, err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), partialPrefix) {
+			if err := root.RemoveAll(e.Name()); err != nil {
+				return fmt.Errorf("remove the partial copy %s: %w", e.Name(), err)
+			}
+		}
 	}
 	return nil
 }
@@ -183,10 +239,8 @@ func openParent(p string) (*os.Root, string, error) {
 	return root, name, nil
 }
 
-// copyNode copies the entry sname of sr to dname of dr. top is set for
-// the entry the caller named: when its name is taken, copyNode returns
-// errDestTaken and has created nothing.
-func copyNode(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname string, top bool) error {
+// copyNode copies the entry sname of sr to dname of dr.
+func copyNode(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -194,23 +248,19 @@ func copyNode(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname
 	if err != nil {
 		return fmt.Errorf("stat %s: %w", sname, err)
 	}
-	create := func(err error) error {
-		if top && errors.Is(err, fs.ErrExist) {
-			return errDestTaken
-		}
-		return err
-	}
-
 	switch mode := info.Mode(); {
 	case mode&fs.ModeSymlink != 0:
 		target, err := sr.Readlink(sname)
 		if err != nil {
 			return fmt.Errorf("read link %s: %w", sname, err)
 		}
-		return create(dr.Symlink(target, dname))
+		if err := dr.Symlink(target, dname); err != nil {
+			return fmt.Errorf("create link %s: %w", dname, err)
+		}
+		return nil
 	case mode.IsDir():
 		if err := dr.Mkdir(dname, dirMode); err != nil {
-			return create(err)
+			return fmt.Errorf("create %s: %w", dname, err)
 		}
 		if err := copyDir(ctx, sr, sname, dr, dname); err != nil {
 			return err
@@ -220,7 +270,7 @@ func copyNode(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname
 		}
 		return nil
 	case mode.IsRegular():
-		return copyFile(ctx, sr, sname, dr, dname, mode.Perm(), top)
+		return copyFile(ctx, sr, sname, dr, dname, mode.Perm())
 	}
 	return fmt.Errorf("%s is neither a file, a folder nor a link", sname)
 }
@@ -245,7 +295,7 @@ func copyDir(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname 
 	for {
 		batch, rerr := d.ReadDir(readDirBatch)
 		for _, e := range batch {
-			if err := copyNode(ctx, srcDir, e.Name(), dstDir, e.Name(), false); err != nil {
+			if err := copyNode(ctx, srcDir, e.Name(), dstDir, e.Name()); err != nil {
 				return fmt.Errorf("%s: %w", e.Name(), err)
 			}
 		}
@@ -260,7 +310,7 @@ func copyDir(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname 
 
 // copyFile copies one regular file in blocks of copyBlock, checking ctx
 // between blocks, and fsyncs it.
-func copyFile(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname string, perm fs.FileMode, top bool) error {
+func copyFile(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname string, perm fs.FileMode) error {
 	in, err := sr.Open(sname)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", sname, err)
@@ -273,9 +323,6 @@ func copyFile(ctx context.Context, sr *os.Root, sname string, dr *os.Root, dname
 	}
 	out, err := dr.OpenFile(dname, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
-		if top && errors.Is(err, fs.ErrExist) {
-			return errDestTaken
-		}
 		return fmt.Errorf("create %s: %w", dname, err)
 	}
 	buf := make([]byte, copyBlock)
