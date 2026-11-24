@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"downstream/internal/postproc"
 	"downstream/internal/store"
 )
 
@@ -61,6 +62,17 @@ type Deps struct {
 	// Nil uses the system defaults. Tests use it to trust nntptest's
 	// self-signed certificate.
 	TLSConfig *tls.Config
+	// PostProc verifies, repairs, extracts and moves a job whose download
+	// is finished (docs/postproc.md). Nil keeps the M2 end of a job: it is
+	// saved as completed or failed in the job directory.
+	PostProc PostProcessor
+}
+
+// PostProcessor runs post-processing for one job; *postproc.Processor
+// implements it. The engine calls it from one goroutine, one job at a
+// time, and cancels ctx to pause or delete the job or to stop.
+type PostProcessor interface {
+	Process(ctx context.Context, j postproc.Job, r postproc.Reporter) postproc.Outcome
 }
 
 // Engine is the download engine. Create it with New and start it with Run.

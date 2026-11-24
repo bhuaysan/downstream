@@ -121,3 +121,12 @@ func inside(root, target string) bool {
 	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(target))
 	return err == nil && rel != "." && filepath.IsLocal(rel)
 }
+
+// retryHistory serves POST /api/history/{id}/retry with an optional
+// {"stage": "download"|"repair"|"extract"} body (empty body or no stage:
+// "download"): 200 with the requeued jobDTO, 400 for an unknown stage,
+// 404 for an unknown job, 409 when the job is not failed or the stage is
+// later than where it failed.
+func (h *handlers) retryHistory(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotImplemented, "not implemented")
+}
