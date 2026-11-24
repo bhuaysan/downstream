@@ -9,9 +9,14 @@ package engine_test
 // articles are set up with dmgServer (engine_postproc_damaged_test.go).
 
 import (
+	"bufio"
 	"context"
 	"fmt"
+	"io"
+	"net"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -327,24 +332,157 @@ func TestPostProcBadArticlesReleasedVolume(t *testing.T) {
 	env.waitCompleted(t, r, id)
 }
 
-// baSlowServer is dmgServer with a delay before every response, so a test
-// can stop or disturb the engine in the middle of a download.
-func baSlowServer(t *testing.T, delay time.Duration, files []e2eFile, damage, missing map[string][]int) *nntptest.Server {
+// baHoldProxy forwards TCP connections to target and holds the BODY
+// commands for chosen message ids: the command is not passed on, so the
+// client gets no answer, until the test calls release. That makes "the
+// download is still running" true by construction: an article that is held
+// is never delivered, so the job cannot finish. A test lets all of them
+// through with release; a hold that is released stays released.
+//
+// A held command also holds back the commands behind it on its connection
+// (the engine pipelines BODY commands), so a test only relies on articles
+// far below the first held one, which the engine has handed out and sent
+// long before: with a few connections it keeps well under 20 commands in
+// flight.
+type baHoldProxy struct {
+	ln      net.Listener
+	target  *nntptest.Server
+	wg      sync.WaitGroup
+	done    chan struct{}
+	freed   chan struct{}
+	freeOne sync.Once
+
+	mu    sync.Mutex
+	held  map[string]bool
+	conns map[net.Conn]struct{}
+}
+
+// baStartHoldProxy listens on 127.0.0.1 and forwards to target; t.Cleanup
+// releases every hold, closes the proxy and waits for its goroutines.
+func baStartHoldProxy(t *testing.T, target *nntptest.Server) *baHoldProxy {
 	t.Helper()
-	srv := nntptest.Start(t, nntptest.Config{Delay: delay})
-	for _, f := range files {
-		for i, art := range f.Post.Articles {
-			switch {
-			case dmgHas(missing[f.Name], i):
-				continue
-			case dmgHas(damage[f.Name], i):
-				srv.AddArticle(art.MessageID, e2eBreakCRC(t, art.Body))
-			default:
-				srv.AddArticle(art.MessageID, art.Body)
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("proxy listen: %v", err)
+	}
+	p := &baHoldProxy{
+		ln: ln, target: target, done: make(chan struct{}), freed: make(chan struct{}),
+		held: map[string]bool{}, conns: map[net.Conn]struct{}{},
+	}
+	p.wg.Add(1)
+	go p.accept()
+	t.Cleanup(func() {
+		p.release()
+		close(p.done)
+		_ = ln.Close()
+		p.mu.Lock()
+		for c := range p.conns {
+			_ = c.Close()
+		}
+		p.mu.Unlock()
+		p.wg.Wait()
+	})
+	return p
+}
+
+// hold makes BODY commands for the articles of f at the given segment
+// indexes wait for release.
+func (p *baHoldProxy) hold(f e2eFile, segs ...int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, i := range segs {
+		p.held[f.Post.Articles[i].MessageID] = true
+	}
+}
+
+// holdFrom holds every article of f from segment from on.
+func (p *baHoldProxy) holdFrom(f e2eFile, from int) {
+	for i := from; i < f.segments(); i++ {
+		p.hold(f, i)
+	}
+}
+
+// release ends every hold, now and for good.
+func (p *baHoldProxy) release() { p.freeOne.Do(func() { close(p.freed) }) }
+
+func (p *baHoldProxy) isHeld(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.held[id]
+}
+
+func (p *baHoldProxy) track(c net.Conn, add bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if add {
+		p.conns[c] = struct{}{}
+	} else {
+		delete(p.conns, c)
+	}
+}
+
+func (p *baHoldProxy) accept() {
+	defer p.wg.Done()
+	for {
+		in, err := p.ln.Accept()
+		if err != nil {
+			return
+		}
+		out, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", fmt.Sprintf("%s:%d", p.target.Host(), p.target.Port()))
+		if err != nil {
+			_ = in.Close()
+			continue
+		}
+		p.track(in, true)
+		p.track(out, true)
+		var once sync.Once
+		closeBoth := func() {
+			once.Do(func() {
+				_ = in.Close()
+				_ = out.Close()
+				p.track(in, false)
+				p.track(out, false)
+			})
+		}
+		p.wg.Add(2)
+		go func() { defer p.wg.Done(); defer closeBoth(); p.forwardCommands(out, in) }()
+		go func() { defer p.wg.Done(); defer closeBoth(); _, _ = io.Copy(in, out) }()
+	}
+}
+
+// forwardCommands copies the command lines of the client to the server,
+// and waits before a BODY command for a held message id. Commands behind a
+// held one on the same connection wait with it.
+func (p *baHoldProxy) forwardCommands(server io.Writer, client io.Reader) {
+	rd := bufio.NewReader(client)
+	for {
+		line, err := rd.ReadString('\n')
+		if line != "" {
+			if f := strings.Fields(line); len(f) >= 2 && strings.EqualFold(f[0], "BODY") {
+				if p.isHeld(strings.Trim(f[1], "<>")) {
+					select {
+					case <-p.freed:
+					case <-p.done:
+						return
+					}
+				}
+			}
+			if _, werr := io.WriteString(server, line); werr != nil {
+				return
 			}
 		}
+		if err != nil {
+			return
+		}
 	}
-	return srv
+}
+
+// baAddProxied stores a server that reaches the fake through the proxy.
+func baAddProxied(t *testing.T, env *e2eEnv, p *baHoldProxy, conns int) {
+	t.Helper()
+	env.addServerInput(t, store.ServerInput{
+		Name: "Primary", Host: "127.0.0.1", Port: p.ln.Addr().(*net.TCPAddr).Port, Connections: conns, Priority: 0, Enabled: true,
+	})
 }
 
 // baStoredFile returns the stored file of the job called name.
@@ -366,41 +504,47 @@ func baStoredFile(t *testing.T, env *e2eEnv, id, name string) store.JobFile {
 // articles already missing and damaged before the stop and more of them in
 // the same and another file after it, ends with BadArticles = all of them,
 // matching the stored bitmaps.
+//
+// The server is behind a baHoldProxy that holds every article from segment
+// 30 of a.bin on and all of b.bin, so the download cannot finish until the
+// test releases them after the stop.
 func TestPostProcBadArticlesRestartMidDownload(t *testing.T) {
 	env := e2eNewEnv(t)
 	a := e2eNewFile("a.bin", 400_000, 8_000, 921) // 50 segments
 	b := e2eNewFile("b.bin", 160_000, 8_000, 922) // 20 segments
 	files := []e2eFile{a, b}
-	// Segments are handed out in order, a.bin first: 0, 1 and 3 are seen
-	// before the stop, 40, 45 and all of b.bin after it.
+	// 0, 1 and 3 are seen before the stop; 40, 45 and all of b.bin after.
 	damage := map[string][]int{"a.bin": {3, 45}, "b.bin": {5}}
 	missing := map[string][]int{"a.bin": {0, 1, 40}, "b.bin": {2}}
 	want := baWant(files, damage, missing)
-	srv := baSlowServer(t, 20*time.Millisecond, files, damage, missing)
-	env.addServer(t, srv, "Primary", 0, 2)
+	srv := dmgServer(t, files, damage, missing)
+	proxy := baStartHoldProxy(t, srv)
+	proxy.holdFrom(a, 30)
+	proxy.holdFrom(b, 0)
+	baAddProxied(t, env, proxy, 2)
 
 	fk1 := newPPFake(t, env)
 	r1 := ppStart(t, env, fk1)
 	id := e2eAdd(t, r1.eng, engine.AddRequest{Data: e2eNZB(t, "Bad Articles Mid Download", files...)}).ID
-	handled := func() int {
+	e2eWait(t, r1, e2eWaitTimeout, "the early articles of a.bin to be saved", func() (bool, string) {
 		f := baStoredFile(t, env, id, "a.bin")
-		return f.Done.Count() + f.Missing.Count()
-	}
-	e2eWait(t, r1, e2eWaitTimeout, "the early bad articles of a.bin to be saved", func() (bool, string) {
-		f := baStoredFile(t, env, id, "a.bin")
-		return f.Missing.Has(0) && f.Missing.Has(1) && f.Damaged == 1 && handled() >= 8, fmt.Sprintf("missing %d, damaged %d", f.Missing.Count(), f.Damaged)
+		return f.Missing.Has(0) && f.Missing.Has(1) && f.Done.Has(3) && f.Damaged == 1,
+			fmt.Sprintf("done %d, missing %d, damaged %d", f.Done.Count(), f.Missing.Count(), f.Damaged)
 	})
-	if handled() >= 36 {
-		t.Fatal("a.bin was nearly finished before the stop; the test needs the download in progress")
-	}
 	r1.stop(t)
 	if got := fk1.count(); got != 0 {
 		t.Fatalf("Process was called %d times before the restart, want 0 (the download was not finished)", got)
 	}
-	if f := baStoredFile(t, env, id, "a.bin"); f.Missing.Has(40) || f.Missing.Count() != 2 || f.Damaged != 1 {
-		t.Fatalf("stored a.bin after the stop: missing %d (bit 40 %v), damaged %d; want exactly the 2 early missing and 1 damaged article, the rest still to come",
-			f.Missing.Count(), f.Missing.Has(40), f.Damaged)
+	// Nothing from segment 30 on was served, so the stored bad articles are
+	// exactly the early ones.
+	if f := baStoredFile(t, env, id, "a.bin"); f.Missing.Count() != 2 || !f.Missing.Has(0) || !f.Missing.Has(1) || f.Damaged != 1 {
+		t.Fatalf("stored a.bin after the stop: missing %d, damaged %d; want the 2 early missing and 1 damaged article, the rest still to come",
+			f.Missing.Count(), f.Damaged)
 	}
+	if f := baStoredFile(t, env, id, "b.bin"); f.Done.Count() != 0 || f.Missing.Count() != 0 {
+		t.Fatalf("stored b.bin after the stop: done %d, missing %d; want nothing downloaded", f.Done.Count(), f.Missing.Count())
+	}
+	proxy.release()
 
 	fk2 := newPPFake(t, env)
 	g := fk2.gate()
@@ -423,31 +567,39 @@ func TestPostProcBadArticlesRestartMidDownload(t *testing.T) {
 // missing and segment 1 damaged, is replaced on disk during the download
 // and is resumed. The server now serves segment 1 intact and segment 2
 // damaged: BadArticles = 1 missing + 1 damaged, not 3.
+//
+// The server is behind a baHoldProxy that holds every article from segment
+// 30 on, so the download is certainly running while the file is replaced.
+// The holds are released after the replacement. The job then pauses, either
+// at a checkpoint or, when the download ends first, when it checks its
+// files; ResumeJob waits for the segments in flight, so it needs the holds
+// gone.
 func TestPostProcBadArticlesResumeJobResetsDamageKeepsMissing(t *testing.T) {
 	env := e2eNewEnv(t)
 	a := e2eNewFile("a.bin", 400_000, 8_000, 931) // 50 segments
 	files := []e2eFile{a}
-	srv := baSlowServer(t, 20*time.Millisecond, files, map[string][]int{"a.bin": {1}}, map[string][]int{"a.bin": {0}})
-	env.addServer(t, srv, "Primary", 0, 2)
+	srv := dmgServer(t, files, map[string][]int{"a.bin": {1}}, map[string][]int{"a.bin": {0}})
+	proxy := baStartHoldProxy(t, srv)
+	proxy.holdFrom(a, 30)
+	baAddProxied(t, env, proxy, 2)
 
 	fk := newPPFake(t, env)
 	g := fk.gate()
 	fk.scripts = []ppFunc{baHold(fk, g)}
 	r := ppStart(t, env, fk)
 	id := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "Bad Articles Reset", files...)}).ID
-	e2eWait(t, r, e2eWaitTimeout, "the first segments to be saved", func() (bool, string) {
+	e2eWait(t, r, e2eWaitTimeout, "the early articles to be saved", func() (bool, string) {
 		f := baStoredFile(t, env, id, a.Name)
-		return f.Missing.Has(0) && f.Done.Has(1) && f.Done.Has(2) && f.Damaged == 1, fmt.Sprintf("missing %d, damaged %d, done %d", f.Missing.Count(), f.Damaged, f.Done.Count())
+		return f.Missing.Has(0) && f.Done.Has(1) && f.Done.Has(2) && f.Damaged == 1,
+			fmt.Sprintf("done %d, missing %d, damaged %d", f.Done.Count(), f.Missing.Count(), f.Damaged)
 	})
-	if f := baStoredFile(t, env, id, a.Name); f.Done.Count() >= a.segments()-1 {
-		t.Fatal("a.bin was finished before its file could be replaced; the test needs it in progress")
-	}
 	path := env.filePath(t, id, a.Name)
 	content, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	e2eReplace(t, path, content) // the same bytes, but another file
+	proxy.release()
 	e2eWaitPausedForReset(t, env, r, id)
 
 	// The second download sees other damage than the first.
