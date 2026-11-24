@@ -66,7 +66,9 @@ func TestAccountReportsUnderEngineLock(t *testing.T) {
 // TestAccountCountsEarlierDamageBeforeJobDone: the last two segments k and
 // m of a file are leased; k is damaged or missing, m finishes the file and
 // the job. When the booking that carries JobDone returns, k's damage is
-// already counted, and the next checkpoint stores it.
+// already counted, and the next checkpoint stores it. It books k and m
+// one after the other, so it documents the ordering; the regression guard
+// against booking outside e.mu is TestAccountReportsUnderEngineLock.
 func TestAccountCountsEarlierDamageBeforeJobDone(t *testing.T) {
 	for _, tc := range []struct {
 		name        string

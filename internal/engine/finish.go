@@ -170,8 +170,9 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 		return
 	}
 	if !j.downloaded() {
-		// A worker has not recorded its complete file yet, or volumes
-		// were released; account finishes the job once it is.
+		// Volumes were released (account books each FileDone with its
+		// scheduler result, so a JobDone never comes before one; this
+		// also guards that); account finishes the job once it is.
 		j.doneReported = true
 		return
 	}
