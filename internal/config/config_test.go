@@ -86,6 +86,108 @@ func TestLoad(t *testing.T) {
 			env:  map[string]string{"DOWNSTREAM_LISTEN": "", "DOWNSTREAM_API_KEY": ""},
 			want: Config{Listen: ":9000", DataDir: "./data", APIKey: "test.key.alpha.01", LogLevel: "info"},
 		},
+		// docs/postproc.md "Tools: discovery, paths, status": the tools
+		// section of config.yaml (par2, unrar, sevenzip) and
+		// DOWNSTREAM_PAR2, DOWNSTREAM_UNRAR, DOWNSTREAM_7Z.
+		{
+			name: "tools default to empty, which means look on PATH",
+			file: "listen: :9000\n",
+			want: Config{Listen: ":9000", DataDir: "./data", LogLevel: "info"},
+		},
+		{
+			name: "yaml tools section loads",
+			file: "tools:\n  par2: /opt/par2/bin/par2\n  unrar: /opt/rar/unrar\n  sevenzip: /usr/local/bin/7zz\n",
+			want: Config{
+				Listen: ":8080", DataDir: "./data", LogLevel: "info",
+				Tools: Tools{Par2: "/opt/par2/bin/par2", Unrar: "/opt/rar/unrar", SevenZip: "/usr/local/bin/7zz"},
+			},
+		},
+		{
+			name: "yaml tools section with one tool",
+			file: "tools:\n  unrar: /opt/rar/unrar\n",
+			want: Config{Listen: ":8080", DataDir: "./data", LogLevel: "info", Tools: Tools{Unrar: "/opt/rar/unrar"}},
+		},
+		{
+			name: "yaml tools section next to the other settings",
+			file: "listen: :9000\ntools:\n  par2: par2cmdline-turbo\nlog_level: debug\n",
+			want: Config{Listen: ":9000", DataDir: "./data", LogLevel: "debug", Tools: Tools{Par2: "par2cmdline-turbo"}},
+		},
+		{
+			name: "tool env variables without a file",
+			env: map[string]string{
+				"DOWNSTREAM_PAR2":  "/env/par2",
+				"DOWNSTREAM_UNRAR": "/env/unrar",
+				"DOWNSTREAM_7Z":    "/env/7z",
+			},
+			want: Config{
+				Listen: ":8080", DataDir: "./data", LogLevel: "info",
+				Tools: Tools{Par2: "/env/par2", Unrar: "/env/unrar", SevenZip: "/env/7z"},
+			},
+		},
+		{
+			name: "tool env variables override the yaml tools section",
+			file: "tools:\n  par2: /file/par2\n  unrar: /file/unrar\n  sevenzip: /file/7z\n",
+			env: map[string]string{
+				"DOWNSTREAM_PAR2":  "/env/par2",
+				"DOWNSTREAM_UNRAR": "/env/unrar",
+				"DOWNSTREAM_7Z":    "/env/7z",
+			},
+			want: Config{
+				Listen: ":8080", DataDir: "./data", LogLevel: "info",
+				Tools: Tools{Par2: "/env/par2", Unrar: "/env/unrar", SevenZip: "/env/7z"},
+			},
+		},
+		{
+			name: "DOWNSTREAM_PAR2 overrides only par2",
+			file: "tools:\n  par2: /file/par2\n  unrar: /file/unrar\n  sevenzip: /file/7z\n",
+			env:  map[string]string{"DOWNSTREAM_PAR2": "/env/par2"},
+			want: Config{
+				Listen: ":8080", DataDir: "./data", LogLevel: "info",
+				Tools: Tools{Par2: "/env/par2", Unrar: "/file/unrar", SevenZip: "/file/7z"},
+			},
+		},
+		{
+			name: "DOWNSTREAM_UNRAR overrides only unrar",
+			file: "tools:\n  par2: /file/par2\n  unrar: /file/unrar\n  sevenzip: /file/7z\n",
+			env:  map[string]string{"DOWNSTREAM_UNRAR": "/env/unrar"},
+			want: Config{
+				Listen: ":8080", DataDir: "./data", LogLevel: "info",
+				Tools: Tools{Par2: "/file/par2", Unrar: "/env/unrar", SevenZip: "/file/7z"},
+			},
+		},
+		{
+			name: "DOWNSTREAM_7Z overrides only sevenzip",
+			file: "tools:\n  par2: /file/par2\n  unrar: /file/unrar\n  sevenzip: /file/7z\n",
+			env:  map[string]string{"DOWNSTREAM_7Z": "/env/7z"},
+			want: Config{
+				Listen: ":8080", DataDir: "./data", LogLevel: "info",
+				Tools: Tools{Par2: "/file/par2", Unrar: "/file/unrar", SevenZip: "/env/7z"},
+			},
+		},
+		{
+			name: "empty tool env variables are ignored",
+			file: "tools:\n  par2: /file/par2\n  unrar: /file/unrar\n  sevenzip: /file/7z\n",
+			env:  map[string]string{"DOWNSTREAM_PAR2": "", "DOWNSTREAM_UNRAR": "", "DOWNSTREAM_7Z": ""},
+			want: Config{
+				Listen: ":8080", DataDir: "./data", LogLevel: "info",
+				Tools: Tools{Par2: "/file/par2", Unrar: "/file/unrar", SevenZip: "/file/7z"},
+			},
+		},
+		{
+			name: "empty tool env variables leave the tools empty",
+			env:  map[string]string{"DOWNSTREAM_PAR2": "", "DOWNSTREAM_UNRAR": "", "DOWNSTREAM_7Z": ""},
+			want: Default(),
+		},
+		{
+			name:    "the tools section rejects an unknown tool",
+			file:    "tools:\n  7z: /usr/bin/7z\n",
+			wantErr: "field 7z not found",
+		},
+		{
+			name:    "the tools section rejects a misspelled key",
+			file:    "tools:\n  unar: /usr/bin/unar\n",
+			wantErr: "field unar not found",
+		},
 		{
 			name:    "unknown field is rejected",
 			file:    "listn: :9000\n",
