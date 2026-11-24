@@ -616,3 +616,222 @@ func TestPostProcRetryDownloadFetchesMissingBeforeProcessWhenFailedStageRowIsMis
 	}
 	env.assertFile(t, id, data)
 }
+
+// ---------------------------------------------------------------------------
+// Retry of a download when a complete file is gone.
+
+// frGoneFile is what the retry tests of a missing complete file leave for the
+// assertions.
+type frGoneFile struct {
+	env   *e2eEnv
+	id    string
+	proxy *frProxy
+	gone  e2eFile
+	kept  e2eFile
+	fk    *ppFake
+	// onDiskAtProcess is set by the retried Process call: the size of the
+	// deleted file on disk when Process started, -1 when it was absent.
+	mu            sync.Mutex
+	onDiskAtStart int64
+}
+
+func (g *frGoneFile) sizeAtProcess() int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.onDiskAtStart
+}
+
+// frRetryGoneFile fails a fully downloaded job in post-processing, deletes a
+// complete data file from its directory and retries the download. With
+// restart, the queue is paused before the retry, so nothing downloads, and
+// the engine is stopped and replaced by a new one that unpauses the queue.
+// It returns after the job completed.
+func frRetryGoneFile(t *testing.T, failStage store.JobState, restart bool) *frGoneFile {
+	t.Helper()
+	env := e2eNewEnv(t)
+	g := &frGoneFile{
+		env:           env,
+		gone:          e2eNewFile("data.bin", 40_000, 8_000, 931),
+		kept:          e2eNewFile("other.bin", 24_000, 8_000, 932),
+		onDiskAtStart: -1,
+	}
+	srv := e2eFakeServer(t, nntptest.Config{}, g.gone, g.kept)
+	g.proxy = frStartProxy(t, srv)
+	frAddProxied(t, env, g.proxy, 4)
+
+	// The retried Process call records whether the file is back.
+	record := func(fk *ppFake) ppFunc {
+		return func(ctx context.Context, j postproc.Job, rep postproc.Reporter) postproc.Outcome {
+			size := int64(-1)
+			if st, err := os.Stat(filepath.Join(j.Dir, g.gone.Name)); err == nil {
+				size = st.Size()
+			}
+			g.mu.Lock()
+			g.onDiskAtStart = size
+			g.mu.Unlock()
+			return fk.complete(ctx, j, rep)
+		}
+	}
+	fk1 := newPPFake(t, env)
+	fk1.scripts = []ppFunc{fk1.failAt(failStage, "It failed."), record(fk1)}
+	g.fk = fk1
+	r := ppStart(t, env, fk1)
+	g.id = e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "Retry Gone File", g.gone, g.kept)}).ID
+	ppWaitFailed(t, env, r, g.id)
+	frAssertFetchedOnce(t, g.proxy, g.gone, 1, "first run")
+
+	// Post-processing ran: stage rows with post states exist.
+	if err := os.Remove(env.filePath(t, g.id, g.gone.Name)); err != nil {
+		t.Fatalf("delete the complete file: %v", err)
+	}
+
+	if restart {
+		e2eMust(t, r, "SetPaused(true)", func() error { return r.eng.SetPaused(t.Context(), true) })
+	}
+	e2eMust(t, r, "RetryJob(download)", func() error {
+		_, err := r.eng.RetryJob(t.Context(), g.id, engine.RetryDownload)
+		return err
+	})
+	if restart {
+		ppNoMoreCalls(t, fk1, 1, "nothing is downloaded or post-processed while the queue is paused")
+		r.stop(t)
+		fk2 := newPPFake(t, env)
+		fk2.def = record(fk2)
+		g.fk = fk2
+		r = ppStart(t, env, fk2)
+		e2eMust(t, r, "SetPaused(false) after the restart", func() error { return r.eng.SetPaused(t.Context(), false) })
+	}
+	wantCalls := 2
+	if restart {
+		wantCalls = 1
+	}
+	ppWaitCalls(t, env, r, g.fk, g.id, wantCalls)
+	env.waitCompleted(t, r, g.id)
+	return g
+}
+
+// postproc.md "Retry": a download retry fetches the segments that were
+// missing and the files that are gone. A complete file that vanished from
+// the job directory after post-processing ran is gone: its articles are
+// fetched again, and Process runs from verifying only after that.
+func TestPostProcRetryDownloadFetchesGoneCompleteFiles(t *testing.T) {
+	tests := []struct {
+		name      string
+		failStage store.JobState
+		restart   bool
+	}{
+		{name: "failed in verifying", failStage: store.StateVerifying},
+		{name: "failed in cleaning", failStage: store.StateCleaning},
+		// The engine stops right after the retry and a new one downloads.
+		{name: "failed in verifying, restart after the retry", failStage: store.StateVerifying, restart: true},
+		{name: "failed in cleaning, restart after the retry", failStage: store.StateCleaning, restart: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			g := frRetryGoneFile(t, tc.failStage, tc.restart)
+
+			frAssertFetchedOnce(t, g.proxy, g.gone, 2, "the deleted file is fetched again")
+			frAssertFetchedOnce(t, g.proxy, g.kept, 1, "the file that is still there is not")
+			g.env.assertFile(t, g.id, g.gone)
+			g.env.assertFile(t, g.id, g.kept)
+			if got := g.sizeAtProcess(); got != int64(len(g.gone.Data)) {
+				t.Errorf("size of %s when the retried Process call started = %d, want %d: the download comes first",
+					g.gone.Name, got, len(g.gone.Data))
+			}
+			want := 2
+			if tc.restart {
+				want = 1 // the fake of the second engine
+			}
+			if n := g.fk.count(); n != want {
+				t.Fatalf("Process was called %d times (by the last engine), want %d", n, want)
+			}
+			if got := g.fk.call(want - 1).Job.Start; got != store.StateVerifying {
+				t.Errorf("the retried Process call started at %q, want verifying", got)
+			}
+		})
+	}
+}
+
+// postproc.md "Retry" and "Restart": the stage row of the failed run says
+// "cleaning" (or "verifying") when the "failed" row was not saved. A download
+// retry that is interrupted before Process enters a stage must not make a
+// restart go on with that stage: the retry is a new run and starts at
+// verifying. Process is called with Start verifying, not cleaning, and the job
+// completes.
+func TestPostProcRetryDownloadWhenFailedStageRowIsMissingSurvivesRestart(t *testing.T) {
+	tests := []struct {
+		name      string
+		failStage store.JobState
+		// pause: the retried job is paused (PauseJob) while Process is held, and
+		// resumed after the restart; otherwise the engine stops with the job
+		// queued.
+		pause bool
+	}{
+		{name: "failed in cleaning, paused", failStage: store.StateCleaning, pause: true},
+		{name: "failed in cleaning, stopped while queued", failStage: store.StateCleaning},
+		{name: "failed in verifying, paused", failStage: store.StateVerifying, pause: true},
+		{name: "failed in verifying, stopped while queued", failStage: store.StateVerifying},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			env := e2eNewEnv(t)
+			data := e2eNewFile("data.bin", 40_000, 8_000, 941)
+			srv := e2eFakeServer(t, nntptest.Config{}, data)
+			env.addServer(t, srv, "Primary", 0, 4)
+			env.rawExec(t, frBlockFailedRow)
+
+			fk1 := newPPFake(t, env)
+			held := fk1.gate()
+			fk1.scripts = []ppFunc{
+				fk1.failAt(tc.failStage, "It failed."),
+				// The retried run: held before its first Stage.
+				func(ctx context.Context, j postproc.Job, r postproc.Reporter) postproc.Outcome {
+					held.wait(ctx)
+					return postproc.Outcome{}
+				},
+			}
+			r1 := ppStart(t, env, fk1)
+			id := e2eAdd(t, r1.eng, engine.AddRequest{Data: e2eNZB(t, "Retry Missing Row Restart", data)}).ID
+			ppWaitFailed(t, env, r1, id)
+			if got := frLastStage(t, env, id); got != tc.failStage {
+				t.Fatalf("last stage row after the failure = %q, want %q", got, tc.failStage)
+			}
+			env.rawExec(t, `DROP TRIGGER fr_block_failed_stage`)
+			base := e2eBodies(srv)
+
+			e2eMust(t, r1, "RetryJob(download)", func() error {
+				_, err := r1.eng.RetryJob(t.Context(), id, engine.RetryDownload)
+				return err
+			})
+			ppAwait(t, env, r1, id, held, "the retried Process call")
+			if got := fk1.call(1).Job.Start; got != store.StateVerifying {
+				t.Errorf("the retried Process call started at %q, want verifying", got)
+			}
+			if tc.pause {
+				e2eMust(t, r1, "PauseJob", func() error { return r1.eng.PauseJob(t.Context(), id) })
+			}
+			r1.stop(t)
+
+			fk2 := newPPFake(t, env)
+			r2 := ppStart(t, env, fk2)
+			if tc.pause {
+				e2eMust(t, r2, "SetPaused(false) after the restart", func() error { return r2.eng.SetPaused(t.Context(), false) })
+				ppNoMoreCalls(t, fk2, 0, "a paused job stays paused after a restart")
+				e2eMust(t, r2, "ResumeJob", func() error { return r2.eng.ResumeJob(t.Context(), id) })
+			}
+			ppWaitCalls(t, env, r2, fk2, id, 1)
+			env.waitCompleted(t, r2, id)
+
+			if n := fk2.count(); n != 1 {
+				t.Errorf("the second engine called Process %d times, want 1", n)
+			}
+			if got := fk2.call(0).Job.Start; got != store.StateVerifying {
+				t.Errorf("Process after the restart started at %q, want verifying (the retry is a new run; the stage row of the failed run is not where it goes on)", got)
+			}
+			if got := e2eBodies(srv); got != base {
+				t.Errorf("%d BODY commands after the retry, want 0: nothing was missing", got-base)
+			}
+			env.assertFile(t, id, data)
+		})
+	}
+}
