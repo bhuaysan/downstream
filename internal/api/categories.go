@@ -57,8 +57,6 @@ func decodeCategoryInput(w http.ResponseWriter, r *http.Request) (in store.Categ
 	}, true
 }
 
-// createCategory serves POST /api/categories: 201 with the categoryDTO,
-// 409 when the name is taken (ignoring case).
 // failCategory answers the store errors of the category routes; conflict
 // is the message for store.ErrConflict.
 func (h *handlers) failCategory(w http.ResponseWriter, r *http.Request, err error, conflict string, what string) {
@@ -69,6 +67,8 @@ func (h *handlers) failCategory(w http.ResponseWriter, r *http.Request, err erro
 	h.failConflict(w, r, err, conflict, fmt.Errorf("%s: %w", what, err))
 }
 
+// createCategory serves POST /api/categories: 201 with the categoryDTO,
+// 409 when the name is taken (ignoring case).
 func (h *handlers) createCategory(w http.ResponseWriter, r *http.Request) {
 	in, ok := decodeCategoryInput(w, r)
 	if !ok {

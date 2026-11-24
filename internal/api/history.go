@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -79,6 +80,8 @@ func (h *handlers) deleteHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `deleteFiles must be "true" or "false".`)
 		return
 	}
+	h.historyMu.Lock()
+	defer h.historyMu.Unlock()
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
 	job, err := h.deps.Store.Job(ctx, id)
@@ -130,23 +133,26 @@ func (h *handlers) removeJobFiles(r *http.Request, entry store.HistoryEntry, job
 	}
 	ctx := r.Context()
 	keep := func(ctx context.Context, reason string) error {
-		h.log.WarnContext(ctx, "history delete: "+reason+", files kept", "job", job.ID)
+		h.log.WarnContext(ctx, "history delete: files kept", "job", job.ID, "reason", reason)
 		return nil
 	}
 	var target string
 	if entry.Status == store.StateCompleted {
 		target = entry.OutputPath
-		if !inside(paths.Completed, target) {
-			return keep(ctx, "output path is not inside the completed folder")
+		if paths.Completed == "" || !inside(paths.Completed, target) {
+			return keep(ctx, "the output path is empty or not inside the completed folder")
 		}
 	} else {
 		if job.Dir == "" || !filepath.IsLocal(job.Dir) {
 			return keep(ctx, "the job folder name is not a local name")
 		}
-		target = filepath.Join(paths.Incomplete, job.Dir)
-		if !inside(paths.Incomplete, target) {
-			return keep(ctx, "the job folder is not inside the incomplete folder")
+		if paths.Incomplete == "" {
+			return keep(ctx, "the incomplete folder is not configured")
 		}
+		target = filepath.Join(paths.Incomplete, job.Dir)
+	}
+	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
+		return keep(ctx, "the folder does not exist")
 	}
 	if err := os.RemoveAll(target); err != nil {
 		return fmt.Errorf("delete files of job %s: %w", job.ID, err)
@@ -188,7 +194,13 @@ func (h *handlers) retryHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `stage must be "download", "repair" or "extract".`)
 		return
 	}
+	h.historyMu.Lock()
+	defer h.historyMu.Unlock()
 	v, err := h.deps.Engine.RetryJob(r.Context(), chi.URLParam(r, "id"), stage)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, errHistoryGone)
+		return
+	}
 	if errors.Is(err, engine.ErrInvalidState) {
 		writeError(w, http.StatusConflict, msgCannotRetry)
 		return
