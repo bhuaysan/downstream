@@ -166,7 +166,7 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
     - A failed checkpoint fsync is retried; on Linux the retry can report success for lost pages, and the bits get saved. Treat it like a failed close.
     - The replaced-file and `unsynced` reset behaviour has no tests yet.
 
-**Done when:** end-to-end tests cover these cases:
+**Done when:** (met: `TestPostProcE2ECleanDownload`, `TestPostProcE2ERepairWithMissingArticles`, `TestPostProcE2E7zExtraction`, `TestPostProcE2ERarExtraction`, `TestPostProcE2EFailedRepair`) end-to-end tests cover these cases:
 - A clean download
 - A corrupted download that par2 repairs
 - Extraction of a 7z archive and of a rar archive
@@ -212,6 +212,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
   - [x] Known from the M2 merge (M2 was built against the first draft): download settings route, NZB item texts, URL job naming, server test connection count, paused-state and `job.updated` payload checks — aligned on `fix/m2-api-contract`.
   - [ ] Testing a saved server while the engine downloads from it opens the full configured count on top of the engine's connections; at the provider's limit the test reports too-many-connections (stored as unreachable) and the engine's pool backs off. Count the engine's open connections, test only the remainder, or keep the stored status on too-many-connections.
 - [ ] Show a job that the engine paused because its files changed on disk (folder removed, file replaced, failed fsync or close). Today the warning is only in its job log; the queue and status bar need a field or warning kind in `docs/api.md` (from the M3 engine rework).
+- [ ] A job that failed because of damaged articles and no par2 cannot be fixed by "Retry download": `RequeueJob` clears only the missing bits, so the damaged segments still count as done and the retry fails the same way. Either track damaged bits per segment or do not offer "Retry download" for this failure (from M3).
 - [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 
