@@ -21,7 +21,8 @@ func NameFromSubject(subject string) string {
 // SanitizeFileName makes an untrusted name safe to use as a single path
 // element inside a job directory. It splits the name on '/' and '\',
 // drops empty, "." and ".." elements and joins the rest with '_'. Then it
-// strips leading dots from the result, removes control characters and
+// strips leading dots from the result, removes control characters,
+// replaces the wildcards "*" and "?" with "_" and
 // trims whitespace. A result longer than 255 bytes is shortened to 255
 // bytes at a UTF-8 boundary, keeping the extension (the part from the
 // last '.') when it is at most 32 bytes. It returns "unnamed" when nothing
@@ -36,8 +37,13 @@ func SanitizeFileName(name string) string {
 		}
 	}
 	s := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		switch {
+		case unicode.IsControl(r):
 			return -1
+		case r == '*' || r == '?':
+			// Wildcards: 7-Zip expands "*" in its -o path, and names
+			// become job folders.
+			return '_'
 		}
 		return r
 	}, strings.Join(kept, "_"))

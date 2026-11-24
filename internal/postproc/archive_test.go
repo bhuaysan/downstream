@@ -834,7 +834,7 @@ func TestExtract_ExitCodesWithoutPasswordTextAreNotPasswordErrors(t *testing.T) 
 func TestExtract_Arguments(t *testing.T) {
 	// docs/postproc.md "Running the tools":
 	//   unrar x -o+ -y -p- <first volume> <job>/_unpack/   (-p<password> as ONE argument)
-	//   7z x -y -bd -p -o<job>/_unpack <first volume>      (-p<password> as ONE argument)
+	//   7z x -y -bd -p -o_unpack <first volume>           (-o relative to the job dir; -p<password> as ONE argument)
 	passwords := []string{"", "secret", "with space", `we"ird;$(x)`, "-x"}
 	for _, c := range extractCases {
 		for _, pw := range passwords {
@@ -861,7 +861,13 @@ func TestExtract_Arguments(t *testing.T) {
 					if pw != "" {
 						p = "-p" + pw
 					}
-					want = []string{"x", "-y", "-bd", p, "-o" + dest, set.First}
+					// 7z replaces "*" in an absolute -o path with the archive
+					// name, so -o is relative to the job directory.
+					rel, err := filepath.Rel(dir, dest)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want = []string{"x", "-y", "-bd", p, "-o" + rel, set.First}
 				}
 				got := strings.Split(strings.TrimSuffix(string(readTestFile(t, filepath.Join(rec, "args"))), "\n"), "\n")
 				// A password with a quote or newline would not survive the

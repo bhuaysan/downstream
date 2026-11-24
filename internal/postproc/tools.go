@@ -120,7 +120,14 @@ func discoverOne(ctx context.Context, s toolSpec) ToolStatus {
 		st.Message = fmt.Sprintf("%s version command exited with code %d. %s", s.name, code, s.disables)
 		return st
 	}
-	st.Available, st.Path = true, path
+	// The tools run with the job directory as working directory, so a
+	// relative configured path must be fixed now.
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		st.Message = fmt.Sprintf("%s: cannot make %q absolute: %v. %s", s.name, path, err, s.disables)
+		return st
+	}
+	st.Available, st.Path = true, abs
 	for _, line := range strings.Split(string(out), "\n") {
 		if l := strings.TrimSpace(line); l != "" {
 			st.Version = l

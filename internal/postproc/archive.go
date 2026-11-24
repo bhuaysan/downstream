@@ -211,15 +211,27 @@ func (t *Tools) Extract(ctx context.Context, dir string, set ArchiveSet, dest, p
 	if err := checkArchiveName(set.First); err != nil {
 		return ExtractResult{}, fmt.Errorf("extract: %w", err)
 	}
-	if rel, err := filepath.Rel(dir, dest); err != nil || !filepath.IsAbs(dest) || rel == "." || !filepath.IsLocal(rel) {
+	rel, err := filepath.Rel(dir, dest)
+	if err != nil || !filepath.IsAbs(dest) || rel == "." || !filepath.IsLocal(rel) {
 		return ExtractResult{}, fmt.Errorf("extract %s: destination %q is not an absolute folder inside %q", set.First, dest, dir)
+	}
+	// 7-Zip replaces every "*" in its -o path with the archive name
+	// (checked with 7-Zip 26.04: -o/x/Best*Of/_unpack extracts to
+	// /x/BestMovieOf/_unpack, outside the job). The tool runs in dir, so
+	// -o is relative and only a "*" inside the relative part is a problem.
+	if set.Format == Format7z && strings.Contains(rel, "*") {
+		return ExtractResult{}, fmt.Errorf("extract %s: destination %q contains a *, which 7z expands", set.First, rel)
 	}
 
 	if err := listArchive(ctx, bin, dir, set, password, limit); err != nil {
 		return ExtractResult{}, fmt.Errorf("list %s: %w", set.First, err)
 	}
 
-	args := extractArgs(set, dest, password)
+	outArg := dest
+	if set.Format == Format7z {
+		outArg = rel
+	}
+	args := extractArgs(set, outArg, password)
 	out, code, err := runWatched(ctx, bin, dir, args, dest, limit)
 	if err != nil {
 		return ExtractResult{}, fmt.Errorf("extract %s: %w", set.First, err)
@@ -279,7 +291,8 @@ func passwordFailure(format ArchiveFormat, code int, out []byte) bool {
 }
 
 // extractArgs builds the command line (docs/postproc.md, "Running the
-// tools"). The password is one argument.
+// tools"). The password is one argument. dest is used as given: Extract
+// passes 7z a path relative to the job directory (see there).
 func extractArgs(set ArchiveSet, dest, password string) []string {
 	if set.Format == FormatRar {
 		return []string{"x", "-o+", "-y", rarPassword(password), set.First, dest + "/"}
