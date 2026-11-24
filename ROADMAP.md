@@ -150,9 +150,9 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
   - [x] `GET /api/history`, `DELETE /api/history/{id}`
   - [x] `POST /api/history/{id}/retry`
 - Open from T5 (engine integration), to fix before the M3 merge:
-  - [ ] `store.RequeueJob` does not reset `started_at`; after a restart a retried job counts its duration from the first run.
-  - [ ] Tests missing: retry repair/extract, pause before `Process` enters a stage, then restart; a load failure after requeue that restores the history entry.
-  - [ ] Undoing a download retry leaves the missing bits that `RequeueJob` cleared.
+  - [x] `store.RequeueJob` does not reset `started_at`; after a restart a retried job counts its duration from the first run.
+  - [x] Tests missing: retry repair/extract, pause before `Process` enters a stage, then restart; a load failure after requeue that restores the history entry.
+  - [x] Undoing a download retry leaves the missing bits that `RequeueJob` cleared.
 - [x] `/api/categories` CRUD (name, output folder). No default priority: jobs have no priority field and `docs/api.md` has none (decided 2026-11-24, see `docs/postproc.md`)
   - [x] Store methods to create, update and delete categories. Until then the M2 API tests insert categories with raw SQL (`internal/api/helpers_test.go`); switch them to the new API.
 - Carried over from the M2 review (accepted, low impact):
