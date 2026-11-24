@@ -643,14 +643,18 @@ func (e *Engine) checkRetry(ctx context.Context, id string, stage RetryStage) (s
 // loadRetried reads a job RequeueJob put back in the queue, as Run's
 // start does, and saves its recomputed counters and the files whose done
 // bits were cleared because they are gone on disk. A job that cannot be
-// loaded is failed again.
+// loaded is failed again (ErrJobDamaged); when saving that fails, the
+// error does not wrap ErrJobDamaged, so RetryJob undoes the retry.
 func (e *Engine) loadRetried(ctx context.Context, rec store.Job) (*job, schedJob, error) {
 	e.mu.Lock()
 	incomplete := e.paths.Incomplete
 	e.mu.Unlock()
 	l, err := e.loadJob(ctx, rec, incomplete)
 	if errors.Is(err, ErrJobDamaged) {
-		e.failUnloadable(ctx, rec, incomplete, err)
+		if ferr := e.failUnloadable(ctx, rec, incomplete, err); ferr != nil {
+			// Not failed again: RetryJob puts the history entry back.
+			return nil, schedJob{}, ferr
+		}
 		return nil, schedJob{}, err
 	}
 	if err != nil {

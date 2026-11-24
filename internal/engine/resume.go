@@ -206,7 +206,8 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 		case err == nil:
 			out = append(out, l)
 		case errors.Is(err, ErrJobDamaged) && ctx.Err() == nil:
-			e.failUnloadable(ctx, rec, incomplete, err)
+			// On error it was logged, and the next start tries again.
+			_ = e.failUnloadable(ctx, rec, incomplete, err)
 		default:
 			for _, x := range out {
 				x.job.cancel()
@@ -218,18 +219,19 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 }
 
 // failUnloadable saves a job that cannot be loaded as failed and
-// publishes it. When that fails too, the job stays in the store and the
-// next start tries again.
-func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete string, cause error) {
+// publishes it. When that fails too, it returns the error, and the job
+// stays in the store for the next start to try again.
+func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete string, cause error) error {
 	e.log.ErrorContext(ctx, "job cannot be loaded, failing it", "job", rec.ID, "err", cause)
 	reason := fmt.Sprintf("Downstream could not load this job: %v.", cause)
 	h := historyEntry(rec, incomplete, time.Now(), reason)
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
 		e.log.ErrorContext(ctx, "fail unloadable job", "job", rec.ID, "err", err)
-		return
+		return fmt.Errorf("fail the damaged job: %w", err)
 	}
 	e.events.publish(EventJobRemoved, JobRemoved{ID: rec.ID})
 	e.events.publish(EventHistoryAdded, h)
+	return nil
 }
 
 // loadJob reads one job. A file whose done bits are set but which is
@@ -367,5 +369,5 @@ func onDisk(incomplete, dir, name string, size int64) bool {
 // singleElement reports whether name is one local path element: not
 // empty, ".", "..", and without a separator or NUL.
 func singleElement(name string) bool {
-	return filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\\x00")
+	return name != "." && filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\\x00")
 }

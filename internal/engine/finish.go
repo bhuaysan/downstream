@@ -339,7 +339,8 @@ func historyEntry(rec store.Job, incomplete string, now time.Time, failure strin
 		FinishedAt: now,
 		Duration:   now.Sub(start),
 	}
-	// The files stay in the job directory until M3 moves them.
+	// Without post-processing the files stay in the job directory; an
+	// Outcome sets the output path instead (historyOf).
 	if path, err := jobPath(incomplete, rec.Dir); err == nil {
 		h.OutputPath = path
 	}
