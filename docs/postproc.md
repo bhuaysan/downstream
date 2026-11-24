@@ -1,0 +1,122 @@
+# Post-processing (M3)
+
+How a downloaded job is verified, repaired, extracted, cleaned up and moved. The tool facts (flags, exit codes, output lines) are in [specs/external-tools.md](specs/external-tools.md); this note says what we do with them.
+
+## Who owns what
+
+- **The engine owns the job.** The job stays in the engine's queue until it is completed or failed. The engine saves every state change, publishes it on SSE, handles pause, delete and retry, and calls `store.FinishJob`. Post-processing never writes job state itself.
+- **`internal/postproc` does the work.** `Processor.Process(ctx, Job, Reporter) Outcome` runs the stages for one job and returns what happened. It calls the tools, writes the job log and moves the files. It does not import `engine`.
+- Dependencies: `engine → postproc → store`. postproc defines the small interfaces it needs (`Reporter`, `Store`, see `internal/postproc/doc.go`). The engine implements `Reporter`; `*store.Store` implements `Store`.
+- The engine runs **one** post-processing goroutine, owned by `Run`. It takes jobs whose download is finished in queue order, one at a time. Verify, repair and extraction are disk-bound, so running two at once only makes both slower. Downloads of other jobs go on meanwhile.
+
+## State machine
+
+```
+queued → downloading → verifying ─┬─────────────→ extracting → cleaning → completed
+             ▲                    ├→ repairing ──┘
+             │                    └→ (need N blocks) ── release volumes ──┐
+             └────────────────────────────────────────────────────────────┘
+any stage ─→ failed            verifying/repairing/extracting ⇄ paused
+```
+
+| Stage | What runs | Next |
+|---|---|---|
+| `verifying` | `par2 v -q <index> <other files>` | 0 → `extracting`; 1 → `repairing`; 2 → ask for N blocks (below); other → `failed` |
+| `repairing` | `par2 r -q <index> <other files>` | 0 → `extracting`; 2 → ask for N blocks; other → `failed` |
+| `extracting` | `unrar x` / `7z x` per archive set, then nested archives | `cleaning`, or `failed` |
+| `cleaning` | delete par2/archives (if the setting is on), move to the category folder | `completed`, or `failed` |
+
+- **Skips.** No par2 index in the job: no verify. Then missing articles fail the job in `verifying` with the M2 reason ("... there is no par2 file to repair them."). No archives: `extracting` is entered, logs "Nothing to extract" and moves on, so the stage list stays the same for every job.
+- **Category `postProcess: false`**: verify and repair still run (a "completed" job must be intact), but extraction and the deletion of par2 files and archives are skipped. The files are moved as downloaded. (Open decision 4 in the M3 plan report.)
+- **Missing tool.** No `par2`: verify is skipped with a warning when no article is missing; with missing or damaged articles the job fails in `verifying` with "par2 is needed to repair this download, but it is not installed." No `unrar` (or `7z`) while the job has a rar (or 7z/zip) set: the job fails in `extracting` with "This download has rar archives, but unrar is not installed. Install it, restart Downstream and retry the extract." Tools are looked up at startup only.
+- **Pause.** The global queue pause stops downloads, not post-processing. Pausing a job in `verifying`, `repairing` or `extracting` cancels the running tool (context), deletes the partial `_unpack` folder and saves `paused`. Resume saves `queued`; the engine sees the download is finished and starts again at `verifying`. Every stage before `cleaning` is safe to restart. Pausing a job in `cleaning` returns `ErrInvalidState` (409): cleaning deletes par2 files, so it cannot restart at verify.
+- **Delete** during post-processing cancels `Process`, waits for it to return, then deletes as in M2.
+- **Restart after a crash or shutdown.** A job saved in `verifying`, `repairing` or `extracting` starts again at `verifying`. A job saved in `cleaning` resumes cleaning (`Job.ResumeCleaning`). Jobs in a post-processing state skip the M2 on-disk check: par2 repair renames and rewrites files, so the NZB file list no longer matches the disk.
+- **Retry** (`POST /api/history/{id}/retry`) puts a failed job back at the end of the queue under its own id:
+  - `download`: state `queued`. The done bits were kept (see store changes), the missing bits are cleared, so only missing segments and files that are gone are fetched again. Then post-processing runs from `verifying`.
+  - `repair`: state `verifying` (repair always starts with a verify).
+  - `extract`: state `extracting`.
+  - The stage must not be later than the stage the job failed in: `repair` needs `failedStage` ∈ {verifying, repairing, extracting, cleaning}, `extract` needs {extracting, cleaning}. Otherwise 409. Completed jobs cannot be retried (409). The UI maps `cleaning` and `verifying` to `download`, which is always allowed.
+
+## Asking the engine for more recovery blocks
+
+M2 holds back par2 recovery volumes and has `pickRecovery` plus `Engine.ReleaseRecovery(ctx, jobID, blocks)`. M3 reuses both and drops the M2 stop-gap that releases every volume when a segment is missing.
+
+1. The download finishes with volumes still held back. The engine does **not** release them; it starts post-processing.
+2. `par2 v` exits 2 and prints `You need N more recovery blocks to be able to repair.` N counts only blocks that are not on disk, so held-back volumes are exactly what is missing.
+3. `Process` returns `Outcome{NeedBlocks: N}` when `Job.HeldBackBlocks > 0`. When nothing is held back it fails the job: "Repair failed: needs N more recovery blocks, none left on any server."
+4. The engine releases volumes for N blocks (same choice as `ReleaseRecovery`), logs "Fetching N more recovery blocks (k files)" and sets the job back to `downloading`. When the download is finished again, post-processing starts again at `verifying`.
+5. This ends: each round releases at least one volume, and the set is finite. If the line is missing but the exit code is 2, ask for all held-back blocks.
+
+If the released volumes themselves have missing articles, the next verify asks again for what is still short, or the job fails when nothing is left.
+
+## Extraction
+
+**Finding archive sets.** After repair, par2 has renamed obfuscated files to their real names, so detection by name is enough:
+- rar: `*.part01.rar` / `*.part1.rar` (first volume of the new style), or `*.rar` with `*.r00`, `*.r01`, … (old style), or a single `*.rar`.
+- 7z: `*.7z`, `*.7z.001`. zip: `*.zip`, `*.zip.001` (7z handles zip).
+- Only the first volume is passed. A set is "all files of the same base name". The file's first bytes must carry the format's magic (`Rar!\x1a\x07`, `7z\xbc\xaf\x27\x1c`, `PK\x03\x04`); a file with an archive name but no magic is logged and left alone.
+
+**Running the tools.** `exec.CommandContext` with an argument list, working directory = job directory, stdin empty, `WaitDelay` set so a killed tool cannot hang `Wait`. Output goes to the job log (see below). Commands:
+- `unrar x -o+ -y -p- <first volume> <job>/_unpack/`; with a job password `-p<password>` (one argument).
+- `7z x -y -bd -p -o<job>/_unpack <first volume>`; with a password `-p<password>`.
+- Log lines show the command with every `-p…` argument replaced by `-p***`.
+
+**Results.** unrar 0 and 7z 0 are success. unrar 1 and 7z 1 are success with a warning line (unrar uses 1 for skipped unsafe links). A password failure (unrar 11, or "Wrong password" in the output, or exit 255) fails with "The archive needs a password." Every other code fails with the tool's last error line, cleaned up.
+
+**Security.** The tools already strip `..` and leading `/`, and unrar skips unsafe links (local checks in the spec). 7z still creates symlinks. So after every extraction pass, postproc checks `_unpack` itself; the tools are not trusted:
+- Walk `_unpack` with `os.Lstat` (never following links), through an `os.Root` opened on the job directory, so no later file operation can leave it.
+- Remove every symlink, device, FIFO and socket, and every regular file with more than one hard link. Log each one as a warning ("Removed link ok/link-out from the archive."). Downloads never need them.
+- **Size cap:** before a set is extracted, the total unpacked size from the listing (`unrar lt`, `7z l -slt`) must fit `maxUnpackRatio × job size` and the free space on the disk. While a tool runs, a watcher sums `_unpack` every 2 s and cancels the tool when the cap is passed. `maxUnpackRatio` = 4 (video releases are stored, about 1×); 7z/zip sets of text compress more, but 4× still leaves room. Failure: "The archive unpacks to more than 4 × the download size. It was not extracted."
+- **Entry cap:** at most 100 000 entries per job.
+- **Nesting:** after a pass, archive sets found in `_unpack` are extracted next to themselves and the nested archive files are deleted after success. Depth limit 3 (the outer archive is 1). Deeper sets are left as files with a warning. The checks above run after every pass, so a nested pass never writes through a link from an earlier one.
+- **Names from the archive** are kept as given (the tools already sanitized them). The final move checks each name with `filepath.IsLocal` again.
+
+## Cleanup and move
+
+`cleaning` runs in this order:
+
+1. **Choose the destination.** `<completed path>/<category folder>/<job name>`. The category folder must pass `filepath.IsLocal` ("" = the completed path itself); the job name goes through `nzb.SanitizeFileName`. If the name is taken, add `.2`, `.3`, … (as `engine.withCounter` does for files), up to `.999`. The destination is claimed with `os.Mkdir`, so two jobs cannot take the same name. Save it with `store.SetOutputPath` **before** moving anything; a resumed cleaning reuses the stored path.
+2. **Pick the content.** If anything was extracted: the contents of `_unpack` plus every job file that is not a par2 file, a par2 backup (`<name>.1`, … created by repair) or a volume of an extracted set. Without extraction: every job file except par2 files and backups. With `cleanupAfterSuccess` off, par2 files and archives are content too (moved into the destination).
+3. **Move** each top-level entry with `os.Rename`. On `EXDEV` (different file systems, common with Docker volumes), copy with `ctx` checks, fsync, then delete the source. A name clash inside the destination gets the same `.N` suffix.
+4. **Delete the job directory** with what is left (par2 files, archives when cleanup is on, the empty `_unpack`).
+
+A move that fails (disk full, permission) fails the job in `cleaning`. Entries already moved stay at the destination; the reason names the destination. Failed jobs are never moved: their files stay in the incomplete folder for retry.
+
+## Job log and history
+
+- Each stage starts with `Reporter.Stage`, which the engine saves (`SetJobState` + `StartStage`) and publishes. `StageProgress` (0–1) comes from `Reporter.Progress`: par2 and 7z print percentages, unrar prints per-file percentages. Parse them where available; otherwise leave it at 0.
+- postproc writes `job_log` lines through `Store.AppendLog`, with the stage and a level:
+  - info: the command (passwords masked), the decisive tool lines ("Repair is possible.", "All OK", "Extracted 3 files, 4.2 GB"), "Moved to /downloads/complete/TV/Name".
+  - warn: removed links, deeper nesting, unrar/7z warning exits.
+  - error: the failure reason.
+- The raw tool output is kept in memory, capped to the last 64 KiB per call. It becomes `Outcome.FailureOutput` for a failed stage, saved in `jobs.failure_output` and shown collapsed in the UI. It is not stored for successful stages.
+- The engine writes the history entry with `FinishJob`: `completed` with `OutputPath`, or `failed` with `FailedStage`, the plain `FailureReason` and `FailureOutput`.
+
+## Tools: discovery, paths, status
+
+- **Paths live in `config.yaml`**, section `tools` (`par2`, `unrar`, `sevenzip`), with `DOWNSTREAM_PAR2`, `DOWNSTREAM_UNRAR`, `DOWNSTREAM_7Z`. Empty means look up on `PATH` (`par2`; `unrar`; `7z`, then `7zz`). Why not SQLite: the "Where settings live" rule puts what the user edits in the UI (servers, indexers, categories, download folders) in SQLite and startup settings in `config.yaml`. A tool path belongs to the installation (Docker image or host packages), is read once at startup and changes only with a restart, like the listen address and the data dir. The UI only shows it.
+- **Discovery** (`postproc.Discover`) runs once at startup: `exec.LookPath`, then the version command with a 5 s timeout (`par2 -V`, `unrar`, `7z`; all exit 0) and the first non-empty output line as version. A missing or broken tool is logged at warn and disables only its stage.
+- **Status endpoint:** `GET /api/tools` → `ToolStatus[]` (`name`, `available`, `path`, `version`, `message`). Added to `docs/api.md`, `types.ts` and both clients in M3 planning.
+
+## Changes outside postproc
+
+**Engine** (after the recovery-path rework is merged):
+- `Deps.PostProc` (an interface in `engine`: `Process(ctx, postproc.Job, postproc.Reporter) postproc.Outcome`). Nil keeps the M2 end of a job, so the M2 tests stay valid.
+- `finishDownload`: start post-processing instead of `releaseAllRecovery` + `finishLocked`; close the job's files first and leave the job out of rechecks and checkpoints from then on.
+- The post-processing goroutine, the `Reporter` implementation, the `Outcome` handling (finish, fail, release N blocks).
+- Pause, resume, delete and startup for the post-processing states, as above. Post-processing jobs count as active with 0 bytes left.
+- `RetryJob(ctx, id, stage)` and `CategoriesChanged(ctx)` (reloads the category names of queued jobs after a category rename or delete and publishes `job.updated` for changed jobs).
+
+**Store** (signatures in `internal/store/postproc.go`): categories CRUD, `ListHistory`, `HistoryEntry`, `DeleteHistory`, `RequeueJob`, `SetOutputPath`; `FinishJob` keeps the NZB and the bitmaps of failed jobs and saves `HistoryEntry.FailureOutput`. No new migration is needed.
+
+**Config:** the `tools` section above.
+
+**API:** `GET /api/history`, `POST /api/history/{id}/retry`, `DELETE /api/history/{id}`, `/api/categories` CRUD, `GET /api/tools`.
+
+## Test fixtures
+
+- **par2:** created at test time with `par2 c` in `t.TempDir()`; the test skips when `par2` is missing.
+- **7z/zip:** created at test time with `7z a` (skip without `7z`). Malicious zips (`../x`, absolute paths, symlinks) are built in Go with `archive/zip`.
+- **rar:** we have no `rar`, and we download nothing. Tests build **RAR5 archives with the "store" method** in Go: a test helper writes the signature, main header, file headers (with CRC32, Unix mode, optional symlink redirection record) and the end header, as described in [specs/rar5.md](specs/rar5.md). Store-method RAR5 needs no compression code. A prototype of exactly this was accepted by `unrar` 7.23: single archives, a two-volume `.part1.rar`/`.part2.rar` set, a rar inside a rar, and archives with `../`, absolute and symlink entries. The `test-writer` writes the helper as `internal/postproc/rar5_test.go`; no binary fixture is committed. Encrypted rar cannot be built this way (it needs AES), so the rar password path is tested with a fake tool script, and against real unrar only by hand.
+- **Fake tools** for exit-code and output handling: small shell scripts written to `t.TempDir()` that print a given output and exit with a given code. They are run directly (never through `sh -c` by our code; the script's own `#!/bin/sh` line is fine).
