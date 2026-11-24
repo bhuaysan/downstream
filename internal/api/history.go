@@ -22,6 +22,7 @@ const (
 	errHistoryGone = "This item is no longer in the history."
 	msgJobInQueue  = "The job is still in the queue. Remove it from the queue instead."
 	msgCannotRetry = "This job cannot be retried from that step. Only failed jobs can be retried, and not from a later step than the one that failed."
+	msgJobDamaged  = "The stored job is damaged and cannot be retried."
 )
 
 // listHistory serves GET /api/history: a historyPageDTO. Invalid status,
@@ -199,6 +200,10 @@ func (h *handlers) retryHistory(w http.ResponseWriter, r *http.Request) {
 	v, err := h.deps.Engine.RetryJob(r.Context(), chi.URLParam(r, "id"), stage)
 	if errors.Is(err, store.ErrNotFound) {
 		writeError(w, http.StatusNotFound, errHistoryGone)
+		return
+	}
+	if errors.Is(err, engine.ErrJobDamaged) {
+		writeError(w, http.StatusConflict, msgJobDamaged)
 		return
 	}
 	if errors.Is(err, engine.ErrInvalidState) {

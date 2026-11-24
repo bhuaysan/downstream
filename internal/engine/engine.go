@@ -29,6 +29,11 @@ var (
 	// and Subscribe work without a running engine; every other command
 	// returns ErrNotRunning then.
 	ErrNotRunning = errors.New("engine: not running")
+	// ErrJobDamaged means the stored job cannot be loaded: its NZB cannot
+	// be read or parsed, or its stored files no longer match it. RetryJob
+	// wraps it together with ErrInvalidState. Its text has no "engine:"
+	// prefix because it ends up in the failure reason users read.
+	ErrJobDamaged = errors.New("the stored job is damaged")
 )
 
 // Defaults used when the matching Deps field is zero.

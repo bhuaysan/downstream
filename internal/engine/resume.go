@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"downstream/internal/nzb"
@@ -189,12 +190,8 @@ type loadedJob struct {
 	post store.JobState
 }
 
-// errUnloadable marks a job whose stored NZB cannot be parsed or whose
-// stored files no longer match it.
-var errUnloadable = errors.New("the stored job is damaged")
-
 // loadQueue reads every job in the queue with its NZB and bitmaps. A job
-// that is damaged (errUnloadable) is saved as failed; any other error, a
+// that is damaged (ErrJobDamaged) is saved as failed; any other error, a
 // store error, fails the start and leaves every job as it is (doc.go "End
 // of a download").
 func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob, error) {
@@ -208,7 +205,7 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 		switch {
 		case err == nil:
 			out = append(out, l)
-		case errors.Is(err, errUnloadable) && ctx.Err() == nil:
+		case errors.Is(err, ErrJobDamaged) && ctx.Err() == nil:
 			e.failUnloadable(ctx, rec, incomplete, err)
 		default:
 			for _, x := range out {
@@ -225,7 +222,7 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 // next start tries again.
 func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete string, cause error) {
 	e.log.ErrorContext(ctx, "job cannot be loaded, failing it", "job", rec.ID, "err", cause)
-	reason := fmt.Sprintf("Downstream could not load this job after a restart: %v.", cause)
+	reason := fmt.Sprintf("Downstream could not load this job: %v.", cause)
 	h := historyEntry(rec, incomplete, time.Now(), reason)
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
 		e.log.ErrorContext(ctx, "fail unloadable job", "job", rec.ID, "err", err)
@@ -247,13 +244,13 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 		// The job came from the queue, so ErrNotFound means its NZB is
 		// missing, not the job.
 		if errors.Is(err, store.ErrNotFound) || corruptGzip(err) {
-			return loadedJob{}, fmt.Errorf("%w: read nzb: %w", errUnloadable, err)
+			return loadedJob{}, fmt.Errorf("%w: read nzb: %w", ErrJobDamaged, err)
 		}
 		return loadedJob{}, fmt.Errorf("read nzb: %w", err)
 	}
 	doc, err := nzb.Parse(bytes.NewReader(raw))
 	if err != nil {
-		return loadedJob{}, fmt.Errorf("%w: parse nzb: %w", errUnloadable, err)
+		return loadedJob{}, fmt.Errorf("%w: parse nzb: %w", ErrJobDamaged, err)
 	}
 	files, err := e.deps.Store.JobFiles(ctx, rec.ID)
 	if err != nil {
@@ -289,7 +286,7 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	}
 	j, sj, err := buildJob(ctx, rec, doc, files)
 	if err != nil {
-		return loadedJob{}, fmt.Errorf("%w: %w", errUnloadable, err)
+		return loadedJob{}, fmt.Errorf("%w: %w", ErrJobDamaged, err)
 	}
 	if post != "" && !j.downloaded() {
 		// Its bitmaps say the download is not finished: download first.
@@ -356,9 +353,19 @@ func corruptGzip(err error) bool {
 // the given size.
 func onDisk(incomplete, dir, name string, size int64) bool {
 	path, err := jobPath(incomplete, dir)
-	if err != nil || size <= 0 || name != nzb.SanitizeFileName(name) {
+	// The stored name is a single local path element, sanitized when the
+	// job was added. A rule added to nzb.SanitizeFileName later (for
+	// example "*" and "?") must not count the file of an older job as
+	// gone, so this checks the shape, not the current rule.
+	if err != nil || size <= 0 || !singleElement(name) {
 		return false
 	}
 	fi, err := os.Lstat(filepath.Join(path, name))
 	return err == nil && fi.Mode().IsRegular() && fi.Size() == size
+}
+
+// singleElement reports whether name is one local path element: not
+// empty, ".", "..", and without a separator or NUL.
+func singleElement(name string) bool {
+	return filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\\x00")
 }

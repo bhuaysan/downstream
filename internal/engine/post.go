@@ -488,7 +488,7 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 		}
 	}
 	j, sj, err := e.loadRetried(ctx, rec)
-	if errors.Is(err, errUnloadable) { // failed again by loadRetried
+	if errors.Is(err, ErrJobDamaged) { // failed again by loadRetried
 		return JobView{}, fmt.Errorf("retry job %s: %w: %w", id, ErrInvalidState, err)
 	}
 	if err != nil {
@@ -649,7 +649,7 @@ func (e *Engine) loadRetried(ctx context.Context, rec store.Job) (*job, schedJob
 	incomplete := e.paths.Incomplete
 	e.mu.Unlock()
 	l, err := e.loadJob(ctx, rec, incomplete)
-	if errors.Is(err, errUnloadable) {
+	if errors.Is(err, ErrJobDamaged) {
 		e.failUnloadable(ctx, rec, incomplete, err)
 		return nil, schedJob{}, err
 	}
