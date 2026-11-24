@@ -173,7 +173,8 @@ type serverInputDTO struct {
 
 // serverTestResultDTO is ServerTestResult. Error is one of "unreachable",
 // "tls", "login-rejected", "too-many-connections", or null when OK.
-// Connections is 1 when the test connection opened, else null.
+// Connections is the number of connections that opened (1 up to the
+// configured count) when OK, else null.
 type serverTestResultDTO struct {
 	OK          bool    `json:"ok"`
 	Connections *int    `json:"connections"`

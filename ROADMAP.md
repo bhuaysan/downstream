@@ -204,6 +204,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] Every D1 screen switched from mock to real data: Queue, History, Search, Settings, status bar, onboarding
 - [ ] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
   - [x] Known from the M2 merge (M2 was built against the first draft): download settings route, NZB item texts, URL job naming, server test connection count, paused-state and `job.updated` payload checks — aligned on `fix/m2-api-contract`.
+  - [ ] Testing a saved server while the engine downloads from it opens the full configured count on top of the engine's connections; at the provider's limit the test reports too-many-connections (stored as unreachable) and the engine's pool backs off. Count the engine's open connections, test only the remainder, or keep the stored status on too-many-connections.
 - [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 

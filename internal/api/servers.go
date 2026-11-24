@@ -193,7 +193,8 @@ func (h *handlers) testServerInput(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.testConnection(r, srv))
 }
 
-// testConnection opens one connection to srv and reports the outcome.
+// testConnection opens up to srv.Connections connections to srv with
+// nntp.TestConnections and reports how many opened.
 func (h *handlers) testConnection(r *http.Request, srv store.Server) serverTestResultDTO {
 	ctx := r.Context()
 	// Built like engine.poolConfig: the base TLS configuration is cloned
@@ -227,7 +228,7 @@ func (h *handlers) testConnection(r *http.Request, srv store.Server) serverTestR
 	return serverTestResultDTO{Error: &code, Message: msg}
 }
 
-// describeConnectionError maps a TestConnection error to the error code of
+// describeConnectionError maps a TestConnections error to the error code of
 // docs/api.md and a message for the UI.
 func describeConnectionError(srv store.Server, err error) (code, msg string) {
 	switch {

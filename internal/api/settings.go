@@ -39,6 +39,9 @@ func (h *handlers) downloadSettings(r *http.Request) (downloadSettingsDTO, error
 // number is 400. The limit is applied with Engine.SetSpeedLimit, which
 // works only while the engine runs (503 otherwise, before anything is
 // stored). A missing field is 400. It answers 200 with the stored settings.
+// The two writes are not one transaction: if storing the cleanup flag
+// fails after the limit was applied, the request is 500 while the new
+// limit stays active. Accepted: the flag is a single-row upsert.
 func (h *handlers) putDownloadSettings(w http.ResponseWriter, r *http.Request) {
 	// RawMessage tells a missing speedLimit from an explicit null.
 	var body struct {
