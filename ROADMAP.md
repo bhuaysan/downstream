@@ -142,10 +142,10 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 
 ## M3: Post-processing (`feat/m3-postproc`)
 - [x] Tool discovery: `par2`, `unrar`, `7z`, with configurable paths and a status endpoint
-- [ ] Verify with `par2 v`. Run `par2 r` only when needed, and ask the engine for more recovery blocks if there are not enough.
-- [ ] Extract with `unrar x` or `7z x`: multi-volume and nested archives
-- [ ] Clean up archives and par2 files, then move the result to the category folder. If a name is already taken, add a suffix.
-- [ ] Save each stage's output to `job_log`, and make history entries
+- [x] Verify with `par2 v`. Run `par2 r` only when needed, and ask the engine for more recovery blocks if there are not enough.
+- [x] Extract with `unrar x` or `7z x`: multi-volume and nested archives
+- [x] Clean up archives and par2 files, then move the result to the category folder. If a name is already taken, add a suffix.
+- [x] Save each stage's output to `job_log`, and make history entries
 - [x] `GET /api/history`, `POST /api/history/{id}/retry`
   - [x] `GET /api/history`, `DELETE /api/history/{id}`
   - [x] `POST /api/history/{id}/retry`
@@ -230,6 +230,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 ---
 
 ## Later (not scheduled)
+- Post-processing: a crash while deleting the source of a cross-filesystem folder move leaves a leftover that resume copies again as `<name>.2` (M3 T3, accepted)
 - Detect a same-size file replaced while the daemon was stopped (startup checks only the size; M3 engine rework)
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
