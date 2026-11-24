@@ -18,6 +18,7 @@ import type {
   Server,
   ServerTestResult,
   Status,
+  ToolStatus,
 } from './types'
 
 const enc = encodeURIComponent
@@ -88,6 +89,7 @@ export function createRealClient(): ApiClient {
     updatePaths: (input) => apiPut<Paths>('/api/settings/paths', input),
     downloadSettings: (signal) => apiGet<DownloadSettings>('/api/settings/downloads', signal),
     updateDownloadSettings: (input) => apiPut<DownloadSettings>('/api/settings/downloads', input),
+    tools: (signal) => apiGet<ToolStatus[]>('/api/tools', signal),
 
     subscribe: openEventStream,
   }

@@ -187,7 +187,7 @@ export function queryHistory(ctx: MockContext, q: HistoryQuery): HistoryPage {
 
 const retryState: Record<RetryStage, JobState> = {
   download: 'queued',
-  repair: 'repairing',
+  repair: 'verifying',
   extract: 'extracting',
 }
 

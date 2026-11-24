@@ -20,11 +20,13 @@ Status: **final for D1**. It matches everything the finished prototype uses. M2 
 |---|---|---|---|
 | GET | `/api/health` | | `{"status":"ok"}` (no auth) |
 | GET | `/api/status` | | `Status` |
+| GET | `/api/tools` | | `ToolStatus[]` (par2, unrar, 7z) |
 
 `Status` is what the global status bar shows: current speed, the last 60 speed samples (one per second), paused flag, speed limit, active jobs, bytes left, ETA, the current stage of the top job, the download path with its free space, and a list of `StatusWarning`s (`no-server`, `server-login-failed`, `server-unreachable`, `disk-low`, `disk-full`), each with a plain message.
 
 - `jobsActive` counts jobs in an active state (`downloading` through `cleaning`). `queueLeftBytes` is what is still to download, including queued and paused jobs. The status line shows them as "3 active · 514 GB left".
 - `speedHistory` holds the last 60 samples, oldest first, one per second. The queue's speed chart and the status-line sparkline draw it; samples are 0 while paused.
+- `ToolStatus` is what the daemon found at startup for each post-processing tool: `available`, the resolved `path`, the first line of its `version` output, and a plain `message` when it is missing ("unrar is not installed. Jobs with rar archives fail at the extract step."). A missing tool disables only its stage. Tools are looked up again only on restart. Added in M3; the UI shows it under Settings in M5.
 - Warning messages are shown as they are, followed by a UI hint. Examples from the mock: "Login to Eweka failed. Downloads use your other servers.", "Downloads are paused: only 1.2 GB is free on /downloads/incomplete, and the current job needs about 8 GB."
 
 ## Queue
@@ -56,6 +58,8 @@ Status: **final for D1**. It matches everything the finished prototype uses. M2 
 | DELETE | `/api/history/{id}?deleteFiles=true\|false` | | 204 |
 
 Newest first. `failedCount` drives the "Failed (n)" filter and the navigation badge; it respects the `category` and `text` filters but ignores `status`, so the count stays visible while "Completed" is selected.
+
+Retry puts the job back at the end of the queue under the same id and removes the history item. `download` starts at `queued` and fetches only what is missing; `repair` starts at `verifying`; `extract` at `extracting` (details in [postproc.md](postproc.md)). 409 when the job is not failed, or when the stage is later than where the job failed (`repair` needs a failure in verifying or later, `extract` one in extracting or cleaning). `DELETE` with `deleteFiles=true` removes the output folder of a completed job, or the job folder in the incomplete path of a failed one.
 
 A history item's `id` is also its job id: `GET /api/jobs/{id}` returns the `JobDetail` of finished and failed jobs, so the same detail drawer serves Queue and History.
 
@@ -143,6 +147,6 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - **Testing an edited server or indexer:** a test takes either a saved id or unsaved input without the secret. Editing a saved entry and testing before saving needs both: proposal `{ id, input }` meaning "use these fields, fall back to the stored secret".
 - **Server order:** the UI renumbers priorities and sends one `PUT /api/servers/{id}` per changed server. A single `PUT /api/servers/order` would avoid half-applied reorders.
 - **Status after a passing test:** a server created right after a passing test still starts as `untested`. The daemon could test on create, or keep the last test result for the same input.
-- **par2 behaviour setting:** `docs/ux-flows.md` lists it under Downloads, but `DownloadSettings` has no field for it yet (decide in M3).
+- **par2 behaviour setting (decided in M3):** no setting. Recovery volumes are always held back and fetched as par2 asks; repair runs only when needed. A category with post-processing off still verifies and repairs, but does not extract or delete anything. `docs/ux-flows.md` still lists the setting under Downloads; drop it there in M5.
 - **Path checks:** free space and writability are only known for saved paths. A check endpoint would give feedback while typing.
 - **Large queues:** `GET /api/queue` returns every job. If 500+ jobs get slow, add paging then, not before.

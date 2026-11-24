@@ -13,6 +13,7 @@ import type {
   Server,
   ServerInput,
   ServerTestResult,
+  ToolStatus,
 } from '../types'
 import { checkIndexer, checkServer } from './checks'
 import { newId, type MockContext } from './state'
@@ -174,7 +175,7 @@ export function deleteCategory(ctx: MockContext, id: string): void {
     throw notFound('category')
   }
   if (category.isDefault) {
-    throw new ApiError(400, "The Default category can't be deleted.")
+    throw new ApiError(409, "The Default category can't be deleted.")
   }
   ctx.state.categories = ctx.state.categories.filter((c) => c.id !== id)
   moveJobs(ctx, category.name, 'Default')
@@ -194,3 +195,24 @@ export function updatePaths(ctx: MockContext, input: PathsInput): Paths {
   emitStatus(ctx)
   return structuredClone(ctx.state.paths)
 }
+
+// --- Tools -----------------------------------------------------------------
+
+/** What the daemon reports for its tools: all found, as on a typical install. */
+export const tools: ToolStatus[] = [
+  {
+    name: 'par2',
+    available: true,
+    path: '/usr/bin/par2',
+    version: 'par2cmdline version 1.1.1',
+    message: null,
+  },
+  {
+    name: 'unrar',
+    available: true,
+    path: '/usr/bin/unrar',
+    version: 'UNRAR 7.23 freeware',
+    message: null,
+  },
+  { name: '7z', available: true, path: '/usr/bin/7z', version: '7-Zip 26.04 (x64)', message: null },
+]
