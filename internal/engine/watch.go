@@ -108,7 +108,7 @@ func (w *watcher) take(ctx context.Context, root *os.Root, name string) (stuck b
 	log := w.e.log.With("file", name)
 	data, err := readCapped(root, name)
 	if err == nil {
-		_, err = w.e.AddNZB(ctx, AddRequest{Name: nzbStem(name), Data: data, Source: store.SourceWatch})
+		_, err = w.e.AddNZB(ctx, AddRequest{FileName: nzbStem(name), Data: data, Source: store.SourceWatch})
 	}
 	suffix := suffixQueued
 	switch {

@@ -305,7 +305,7 @@ func TestEventsStatus(t *testing.T) {
 	env := newEnv(t, envOpts{})
 	c := env.openSSE(t)
 
-	env.send(t, http.MethodPut, "/api/settings/speed-limit", `{"bytesPerSecond":123456}`).wantNoContent(t)
+	env.putDownloads(t, `{"speedLimit":123456,"cleanupAfterSuccess":true}`).want(t, http.StatusOK)
 	frame := c.next(t, "status with the new speed limit", 10*time.Second, func(f sseFrame) bool {
 		return f.Event == "status" && f.object(t)["speedLimit"] == float64(123456)
 	})

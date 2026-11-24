@@ -132,10 +132,11 @@ type patchJobRequest struct {
 	Category *string `json:"category"`
 }
 
-// speedLimitRequest is the body of PUT /api/settings/speed-limit; null
-// removes the limit.
-type speedLimitRequest struct {
-	BytesPerSecond *int64 `json:"bytesPerSecond"`
+// downloadSettingsDTO is DownloadSettings: SpeedLimit null means no limit
+// (stored as 0).
+type downloadSettingsDTO struct {
+	SpeedLimit          *int64 `json:"speedLimit"`
+	CleanupAfterSuccess bool   `json:"cleanupAfterSuccess"`
 }
 
 // serverDTO is Server. The password is never returned; HasPassword says
@@ -172,7 +173,8 @@ type serverInputDTO struct {
 
 // serverTestResultDTO is ServerTestResult. Error is one of "unreachable",
 // "tls", "login-rejected", "too-many-connections", or null when OK.
-// Connections is 1 when the test connection opened, else null.
+// Connections is the number of connections that opened (1 up to the
+// configured count) when OK, else null.
 type serverTestResultDTO struct {
 	OK          bool    `json:"ok"`
 	Connections *int    `json:"connections"`

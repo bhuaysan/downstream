@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	errNotNZB   = "Not an NZB file"
-	errWebPage  = "The URL returned a web page, not an NZB. Check that the link includes your indexer key."
+	errNotNZB   = "This is not a valid NZB file."
+	errWebPage  = "The link returned a web page, not an NZB. Check that it includes your indexer key."
 	secretQuery = "secretvalue"
 )
 
@@ -159,7 +159,7 @@ func TestUploadTwoValidOneGarbage(t *testing.T) {
 	if got := items[0]["name"]; got != "First.Release" {
 		t.Errorf("items[0].name = %v, want First.Release", got)
 	}
-	// docs/api.md: "Not an NZB file". The item name of a rejected file is
+	// docs/api.md: "This is not a valid NZB file.". The item name of a rejected file is
 	// not specified; it must at least say which file it is.
 	if msg := wantItemError(t, "items[1]", items[1]); msg != errNotNZB {
 		t.Errorf("items[1].error = %q, want %q", msg, errNotNZB)
@@ -364,7 +364,7 @@ func TestUploadOverLimitIsRejected(t *testing.T) {
 	env.wantQueueEmpty(t)
 }
 
-// handlers.go addNZB: parse errors are "Not an NZB file", per file.
+// handlers.go addNZB: parse errors are "This is not a valid NZB file.", per file.
 func TestUploadRejectedFiles(t *testing.T) {
 	validData, _ := smallNZB(t, "ok", 3)
 	tests := []struct {
@@ -680,7 +680,7 @@ func TestURLHTTPErrorStatus(t *testing.T) {
 	}
 }
 
-// handlers.go addNZB: other bodies that are not NZB are "Not an NZB file".
+// handlers.go addNZB: other bodies that are not NZB are "This is not a valid NZB file.".
 func TestURLNotAnNZB(t *testing.T) {
 	tests := []struct {
 		name        string

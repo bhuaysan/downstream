@@ -26,7 +26,7 @@ func TestEngineNotRunningIs503(t *testing.T) {
 		{name: "move a job", method: http.MethodPatch, target: "/api/queue/" + id, body: `{"position":0}`},
 		{name: "change the category", method: http.MethodPatch, target: "/api/queue/" + id, body: `{"category":"Movies"}`},
 		{name: "delete a job", method: http.MethodDelete, target: "/api/queue/" + id, body: nil},
-		{name: "set the speed limit", method: http.MethodPut, target: "/api/settings/speed-limit", body: `{"bytesPerSecond":1000}`},
+		{name: "save the download settings", method: http.MethodPut, target: "/api/settings/downloads", body: `{"speedLimit":1000,"cleanupAfterSuccess":true}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

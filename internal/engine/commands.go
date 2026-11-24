@@ -15,11 +15,17 @@ import (
 
 // AddRequest is one NZB to queue.
 type AddRequest struct {
-	// Name is the job name. "" uses the NZB title meta value, then the
-	// first file name. Callers that know a file name (upload, watch
-	// folder) pass it without .nzb / .nzb.gz. The result is passed through
+	// Name is an explicit job name and wins over everything else. When it
+	// is "", the name is, in this order: the NZB's <meta type="name">,
+	// FileName, the NZB's <meta type="title">, the first file name
+	// (docs/api.md, Queue). The result is passed through
 	// nzb.SanitizeFileName for the job dir.
 	Name string
+	// FileName is the name the caller knows the NZB by, without .nzb /
+	// .nzb.gz and without any URL query: the upload or watch-folder file
+	// name, or for a URL the Content-Disposition file name, else the last
+	// path segment.
+	FileName string
 	// Data is the raw NZB, gzip or plain, at most nzb.MaxSize after
 	// decompression.
 	Data []byte
@@ -50,7 +56,7 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	if err != nil {
 		return JobView{}, fmt.Errorf("add nzb: %w", err)
 	}
-	name := jobName(req.Name, doc)
+	name := jobName(req, doc)
 	nj := store.NewJob{
 		ID:       id,
 		Name:     name,

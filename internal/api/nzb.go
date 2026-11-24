@@ -19,9 +19,9 @@ import (
 )
 
 const (
-	msgNotNZB   = "Not an NZB file"
+	msgNotNZB   = "This is not a valid NZB file."
 	msgNZBLarge = "The NZB file is too large."
-	msgWebPage  = "The URL returned a web page, not an NZB. Check that the link includes your indexer key."
+	msgWebPage  = "The link returned a web page, not an NZB. Check that it includes your indexer key."
 	msgAddFail  = "Could not add the NZB. See the Downstream log."
 	// maxFieldBytes caps the text fields of an upload.
 	maxFieldBytes = 4 << 10
@@ -30,13 +30,16 @@ const (
 )
 
 // addNZB serves POST /api/nzb. Multipart (fields: files repeated,
-// category, paused) adds each file as its own job with the file name
-// without .nzb/.nzb.gz as name and source "upload"; JSON {url, category,
+// category, paused) adds each file as its own job with source "upload";
+// JSON {url, category,
 // paused} fetches the URL with Deps.HTTPClient (http and https only, body
-// capped at nzb.MaxSize, source "url", name from Content-Disposition or
-// the last path element). One bad file does not stop the others: each
-// gets an item with jobId or a plain error: "Not an NZB file" for parse
-// errors, "The URL returned a web page, not an NZB. Check that the link
+// capped at nzb.MaxSize, source "url"). Uploads pass their file name and
+// URLs the Content-Disposition file name, else the last path segment
+// without the query, as engine.AddRequest.FileName; the engine then names
+// the job (<meta type="name"> first, docs/api.md "Queue"). One bad file
+// does not stop the others: each gets an item with jobId or a plain error
+// with the texts of docs/api.md: "This is not a valid NZB file." for parse
+// errors, "The link returned a web page, not an NZB. Check that it
 // includes your indexer key." for an HTML response, the HTTP status for
 // other failed fetches. An unknown category is 400 for the whole request.
 // The response is 200 with addNZBResultDTO. The URL is never logged with
@@ -142,7 +145,7 @@ func (h *handlers) badUpload(w http.ResponseWriter, err error) {
 // the item when the job could not be created.
 func (h *handlers) addOne(ctx context.Context, name, label string, data []byte, category string, paused bool, src store.Source) addNZBItemDTO {
 	v, err := h.deps.Engine.AddNZB(ctx, engine.AddRequest{
-		Name:     name,
+		FileName: name,
 		Data:     data,
 		Category: category,
 		Paused:   paused,

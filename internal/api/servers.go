@@ -129,8 +129,12 @@ func (h *handlers) deleteServer(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// testServer serves POST /api/servers/{id}/test: runs nntp.TestConnection
-// on the stored server, saves the status (ok, login-failed or
+// testServer serves POST /api/servers/{id}/test: runs nntp.TestConnections
+// with the server's connection count on the stored server; a passing test
+// returns ok with the number of connections that opened and the message
+// "Connected and logged in with N connections." (fewer than configured:
+// "Connected and logged in, but only N of M connections opened." — still
+// ok). It saves the status (ok, login-failed or
 // unreachable) with the test time, calls ReloadServers when the status
 // changed, and returns 200 with serverTestResultDTO even when the test
 // fails. Error codes: nntp.ErrAuthFailed and ErrInsecureAuth
@@ -189,7 +193,8 @@ func (h *handlers) testServerInput(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, h.testConnection(r, srv))
 }
 
-// testConnection opens one connection to srv and reports the outcome.
+// testConnection opens up to srv.Connections connections to srv with
+// nntp.TestConnections and reports how many opened.
 func (h *handlers) testConnection(r *http.Request, srv store.Server) serverTestResultDTO {
 	ctx := r.Context()
 	// Built like engine.poolConfig: the base TLS configuration is cloned
@@ -200,17 +205,20 @@ func (h *handlers) testConnection(r *http.Request, srv store.Server) serverTestR
 		TLS:      srv.TLS,
 		Username: srv.Username,
 		Password: srv.Password,
-		MaxConns: 1,
+		MaxConns: srv.Connections,
 	}
 	if srv.TLS && h.deps.TLSConfig != nil {
 		cfg.TLSConfig = h.deps.TLSConfig.Clone()
 		cfg.TLSConfig.ServerName = srv.Host
 	}
 
-	err := nntp.TestConnection(ctx, cfg)
+	opened, err := nntp.TestConnections(ctx, cfg, srv.Connections)
 	if err == nil {
-		one := 1
-		return serverTestResultDTO{OK: true, Connections: &one, Message: "Connected to " + srv.Host + "."}
+		msg := "Connected and logged in with " + plural(opened, "connection") + "."
+		if opened < srv.Connections {
+			msg = fmt.Sprintf("Connected and logged in, but only %d of %d connections opened.", opened, srv.Connections)
+		}
+		return serverTestResultDTO{OK: true, Connections: &opened, Message: msg}
 	}
 	// The error text can name the host and port but never the password:
 	// nntp does not include credentials in its errors.
@@ -220,7 +228,7 @@ func (h *handlers) testConnection(r *http.Request, srv store.Server) serverTestR
 	return serverTestResultDTO{Error: &code, Message: msg}
 }
 
-// describeConnectionError maps a TestConnection error to the error code of
+// describeConnectionError maps a TestConnections error to the error code of
 // docs/api.md and a message for the UI.
 func describeConnectionError(srv store.Server, err error) (code, msg string) {
 	switch {
@@ -235,6 +243,14 @@ func describeConnectionError(srv store.Server, err error) (code, msg string) {
 	default:
 		return errCodeUnreachable, fmt.Sprintf("Could not connect to %s on port %d. Check the host and port.", srv.Host, srv.Port)
 	}
+}
+
+// plural returns "1 connection" or "3 connections".
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // isTLSError reports whether err is a TLS handshake or certificate error.

@@ -178,6 +178,55 @@ func (p *Pool) Close() error {
 	return nil
 }
 
+// TestConnections opens up to n connections to the server at the same
+// time (each: dial, greeting, AUTHINFO, DATE), keeps every one that opened
+// until all attempts are done, then closes them with QUIT. It returns how
+// many opened. err is nil when at least one opened, else the error of the
+// first attempt (wrapped like TestConnection's), so callers can map it.
+// n < 1 counts as 1. The whole call is bounded like TestConnection. It
+// backs the "Test" button in the UI, which reports the number.
+func TestConnections(ctx context.Context, cfg Config, n int) (opened int, err error) {
+	n = max(n, 1)
+	timeout := cfg.ReadTimeout
+	if timeout <= 0 {
+		timeout = DefaultReadTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	conns := make([]*Conn, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, err := Dial(ctx, cfg)
+			if err != nil {
+				errs[i] = fmt.Errorf("test connection: %w", err)
+				return
+			}
+			if _, err := c.Date(ctx); err != nil {
+				_ = c.Close()
+				errs[i] = fmt.Errorf("test connection: %w", err)
+				return
+			}
+			conns[i] = c
+		}()
+	}
+	wg.Wait()
+	for _, c := range conns {
+		if c != nil {
+			opened++
+			_ = c.Close()
+		}
+	}
+	if opened > 0 {
+		return opened, nil
+	}
+	return 0, errs[0]
+}
+
 // TestConnection dials the server, authenticates, sends DATE and QUIT. It
 // backs the "Test" button in the UI. The whole call is bounded by
 // cfg.ReadTimeout (DefaultReadTimeout when 0) on top of ctx, so a server

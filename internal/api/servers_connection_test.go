@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 	"testing"
@@ -26,9 +27,17 @@ type connCase struct {
 	pass string
 	// closedPort tests a port nothing listens on instead of the fake.
 	closedPort bool
+	// connections is the connection count the server input asks for; 0
+	// means 4.
+	connections int
 
-	wantOK  bool
-	wantErr string
+	wantOK bool
+	// wantConns and wantMsg are the connections and the message of a
+	// passing test (docs/api.md "Settings": the test opens the configured
+	// number of connections and reports how many opened).
+	wantConns int
+	wantMsg   string
+	wantErr   string
 	// wantStored is the status the saved server shows afterwards; "" means
 	// the contract does not say.
 	wantStored string
@@ -40,12 +49,25 @@ type connCase struct {
 var connCases = []connCase{
 	{
 		name: "tls with correct login", cfg: nntptest.Config{TLS: true, Username: testUser, Password: testPassword},
-		trust: true, tls: true, user: testUser, pass: testPassword,
-		wantOK: true, wantStored: "ok",
+		trust: true, tls: true, user: testUser, pass: testPassword, connections: 3,
+		wantOK: true, wantConns: 3, wantMsg: "Connected and logged in with 3 connections.", wantStored: "ok",
+	},
+	{
+		// The fake allows two connections; three are configured. The test
+		// still passes, with the number that opened.
+		name: "tls server limited to 2 of 3", cfg: nntptest.Config{TLS: true, Username: testUser, Password: testPassword, MaxConns: 2},
+		trust: true, tls: true, user: testUser, pass: testPassword, connections: 3,
+		wantOK: true, wantConns: 2, wantMsg: "Connected and logged in, but only 2 of 3 connections opened.", wantStored: "ok",
+	},
+	{
+		name: "plain server limited to 3 of 5", cfg: nntptest.Config{MaxConns: 3},
+		connections: 5,
+		wantOK:      true, wantConns: 3, wantMsg: "Connected and logged in, but only 3 of 5 connections opened.", wantStored: "ok",
 	},
 	{
 		name: "plain without login", cfg: nntptest.Config{},
-		wantOK: true, wantStored: "ok",
+		connections: 8,
+		wantOK:      true, wantConns: 8, wantMsg: "Connected and logged in with 8 connections.", wantStored: "ok",
 	},
 	{
 		name: "wrong password", cfg: nntptest.Config{TLS: true, Username: testUser, Password: testPassword},
@@ -108,7 +130,7 @@ func (c connCase) setup(t *testing.T) (*testEnv, map[string]any) {
 		"port":        port,
 		"tls":         c.tls,
 		"username":    c.user,
-		"connections": 4,
+		"connections": cmp.Or(c.connections, 4),
 		"priority":    0,
 		"enabled":     true,
 	}
@@ -130,9 +152,13 @@ func (c connCase) checkResult(t *testing.T, res response) {
 	}
 	msg := str(t, "result", r, "message")
 	if c.wantOK {
-		// dto.go: Connections is 1 when the test connection opened.
-		if got := num(t, "result", r, "connections"); got != 1 {
-			t.Errorf("connections = %v, want 1", got)
+		// docs/api.md: connections is the number of connections that
+		// opened; the message says how many.
+		if got := num(t, "result", r, "connections"); got != float64(c.wantConns) {
+			t.Errorf("connections = %v, want %d", got, c.wantConns)
+		}
+		if msg != c.wantMsg {
+			t.Errorf("message = %q, want %q", msg, c.wantMsg)
 		}
 		assertNull(t, "result", r, "error")
 		return
@@ -248,7 +274,8 @@ func TestTestSavedServerWithRunningEngine(t *testing.T) {
 		delete(m, "password")
 	})), "id")
 
-	c := connCase{wantOK: true}
+	// validServer asks for 10 connections; the fake has no limit.
+	c := connCase{wantOK: true, wantConns: 10, wantMsg: "Connected and logged in with 10 connections."}
 	c.checkResult(t, env.send(t, http.MethodPost, "/api/servers/"+id+"/test", nil))
 	if got := storedStatus(t, env)["status"]; got != "ok" {
 		t.Errorf("stored status = %v, want ok", got)

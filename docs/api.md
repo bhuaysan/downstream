@@ -106,7 +106,7 @@ How a search runs:
 | GET | `/api/settings/downloads` | | `DownloadSettings` |
 | PUT | `/api/settings/downloads` | `DownloadSettings` | `DownloadSettings` |
 
-- A passing server test returns `ok: true` and `connections`; the UI says "Connected and logged in with 8 connections."
+- A passing server test returns `ok: true` and `connections`, the number of connections that opened (up to the configured count); the UI says "Connected and logged in with 8 connections." When fewer open than configured, the test still passes and the message is "Connected and logged in, but only 6 of 8 connections opened."
 - A test that runs but fails is still `200` with `ok: false`, an `error` code and a plain `message` (`unreachable`, `tls`, `login-rejected`, `too-many-connections` for servers; `unreachable`, `key-rejected`, `not-newznab` for indexers). Non-2xx means the test itself could not run.
 - `Server.status`: `ok`, `login-failed`, `unreachable`, `untested`, `disabled`. `Indexer.status`: `ok`, `key-rejected`, `unreachable`, `untested`, `disabled`.
 - Indexer URLs are stored without the API key. Logs never contain the key (CLAUDE.md).
