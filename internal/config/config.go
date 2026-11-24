@@ -38,6 +38,18 @@ type Config struct {
 	DataDir  string `yaml:"data_dir"`
 	APIKey   string `yaml:"api_key"`
 	LogLevel string `yaml:"log_level"`
+	// Tools are the paths of the external tools. They belong to the
+	// installation, not to the user's settings, so they live here and not
+	// in SQLite (docs/postproc.md, "Tools").
+	Tools Tools `yaml:"tools"`
+}
+
+// Tools are the external tool paths. "" means look the tool up on PATH.
+// DOWNSTREAM_PAR2, DOWNSTREAM_UNRAR and DOWNSTREAM_7Z override them (M3).
+type Tools struct {
+	Par2     string `yaml:"par2"`
+	Unrar    string `yaml:"unrar"`
+	SevenZip string `yaml:"sevenzip"`
 }
 
 // Default returns the built-in settings used when nothing overrides them.

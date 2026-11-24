@@ -22,6 +22,11 @@ type HistoryEntry struct {
 	FailureReason string
 	// FailedStage is the state the job failed in, "" when completed.
 	FailedStage JobState
+	// FailureOutput is the raw tool output of the failed stage. It is
+	// saved in jobs.failure_output, not in the history table. (M3: FinishJob
+	// saves it, and keeps the NZB and the bitmaps of a failed job for a
+	// retry; see docs/postproc.md.)
+	FailureOutput string
 }
 
 // StageTiming is one stage a job went through.
