@@ -187,28 +187,29 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 
 	have := map[int]bool{}
 	badBytes := 0
+	var invalid, tooHigh, empty, unsafe, dup skipped
 	for _, xs := range xf.Segments {
 		num, err := strconv.Atoi(strings.TrimSpace(xs.Number))
 		if err != nil || num < 1 {
-			n.warnf("file %q: skipping segment with invalid number %q", f.Name, xs.Number)
+			invalid.add(func() string { return fmt.Sprintf("number %q", xs.Number) })
 			continue
 		}
 		if num > MaxSegmentNumber {
-			n.warnf("file %q: skipping segment %d above the limit of %d", f.Name, num, MaxSegmentNumber)
+			tooHigh.add(func() string { return fmt.Sprintf("segment %d", num) })
 			continue
 		}
 		id := strings.TrimSpace(xs.ID)
 		id = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(id, "<"), ">"))
 		if id == "" {
-			n.warnf("file %q: skipping segment %d with empty message-id", f.Name, num)
+			empty.add(func() string { return fmt.Sprintf("segment %d", num) })
 			continue
 		}
 		if !validMessageID(id) {
-			n.warnf("file %q: skipping segment %d with unsafe message-id (%d octets)", f.Name, num, len(id))
+			unsafe.add(func() string { return fmt.Sprintf("segment %d (%d octets)", num, len(id)) })
 			continue
 		}
 		if have[num] {
-			n.warnf("file %q: duplicate segment %d (%s) ignored", f.Name, num, id)
+			dup.add(func() string { return fmt.Sprintf("segment %d (%s)", num, id) })
 			continue
 		}
 		have[num] = true
@@ -219,6 +220,11 @@ func (n *NZB) addFile(xf *xmlFile, seen map[string]bool) {
 		}
 		f.Segments = append(f.Segments, Segment{Number: num, Bytes: size, MessageID: id})
 	}
+	invalid.report(n, f.Name, "segments with an invalid number skipped")
+	tooHigh.report(n, f.Name, fmt.Sprintf("segments above the limit of %d skipped", MaxSegmentNumber))
+	empty.report(n, f.Name, "segments with an empty message-id skipped")
+	unsafe.report(n, f.Name, "segments with an unsafe message-id skipped")
+	dup.report(n, f.Name, "duplicate segments ignored")
 	if badBytes > 0 {
 		n.warnf("file %q: %d segments have a missing or invalid bytes attribute, using 0", f.Name, badBytes)
 	}
@@ -255,4 +261,27 @@ func validMessageID(id string) bool {
 
 func (n *NZB) warnf(format string, args ...any) {
 	n.Warnings = append(n.Warnings, fmt.Sprintf(format, args...))
+}
+
+// skipped counts the segments of one file that were dropped for one reason.
+// Parse reports them as one warning, so a hostile NZB cannot produce
+// millions of warning strings.
+type skipped struct {
+	count int
+	first string
+}
+
+// add counts one skipped segment. example describes it; it is called
+// only for the first one, so the other skipped segments cost no string.
+func (k *skipped) add(example func() string) {
+	if k.count == 0 {
+		k.first = example()
+	}
+	k.count++
+}
+
+func (k *skipped) report(n *NZB, file, what string) {
+	if k.count > 0 {
+		n.warnf("file %q: %d %s, first: %s", file, k.count, what, k.first)
+	}
 }

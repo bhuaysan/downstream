@@ -2,7 +2,7 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0, M1 and D1 are merged. The daemon starts, serves the UI shell and answers `/api/health`; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`) is on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M2 (download engine, in progress on `feat/m2-engine`). D1 left a few deferred items, listed under D1.
+**Status:** M0, M1, D1 and M2 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`) and the download engine (`store`, `engine`, queue/server/status/SSE API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. M2 was built against the first draft of `docs/api.md`; the differences to the final contract are listed under M5. Next: M3. D1 left a few deferred items, listed under D1.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
 
@@ -108,32 +108,32 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 ---
 
 ## M2: Download engine (`feat/m2-engine`)
-- [ ] `store`: embedded migrations and the tables:
+- [x] `store`: embedded migrations and the tables:
   - `servers`, `indexers`, `categories`, `settings`
   - `jobs`, `job_files`, `segments_done` (bitmap), `history`, `job_log`
-- [ ] Repositories with tests (use a temporary SQLite file)
-- [ ] Queue: add, remove, reorder, priority, and pause/resume per job and globally
-- [ ] Scheduler:
-  - [ ] Hand segments to per-server workers
-  - [ ] Try servers in priority order, falling through on 430
-  - [ ] Mark a segment failed only after every server misses
-  - [ ] Tell cancellation apart from server failure with `ctx.Err()`, not the error chain: a pool dial that hits its own `ReadTimeout` returns an error that matches `context.DeadlineExceeded` while the caller's context is still live. Either check `ctx.Err()` in the engine, or make `nntp.Pool` map its own dial timeout to a non-context error.
-- [ ] File assembly: pre-allocate, then `WriteAt` at the yEnc part offset, then fsync and close
-  - [ ] Damaged parts (`yenc.ErrSizeMismatch`, `ErrCRCMismatch`, `ErrTruncated`) can carry more `Data` than their range: clamp to `End-Begin` before writing at `Begin`, so a bad part never overwrites its neighbour
-- [ ] Resume: save the bitmap and skip finished segments after a restart
-- [ ] Speed limit (token bucket) that can be changed at runtime
-- [ ] Smart par2: hold back recovery volumes and release them on demand
-- [ ] API:
-  - [ ] `POST /api/nzb` (upload or URL)
-  - [ ] `GET/PATCH/DELETE /api/queue...`
-  - [ ] `/api/servers` CRUD plus `POST /api/servers/{id}/test`
-    - [ ] Give `nntp.TestConnection` a deadline (for example `ReadTimeout`): without one, a server that accepts and never greets hangs the request, because the dialer timeout only covers the TCP connect.
-- [ ] `nntp.Pool`: a dial that was already in flight when a 400 arrived and then succeeds counts as a successful probe, so a second "too many connections" warning can follow. Only clear the lowered-limit state for dials that started as probes.
-- [ ] `nzb.Parse`: summarise the remaining per-segment warnings (unsafe or duplicate message-ids, invalid or too-high numbers) per file and kind, like the `bytes` warning, or cap `len(Warnings)`, so a hostile NZB cannot produce millions of warning strings for the API and UI.
-- [ ] SSE `/api/events`: job progress, speed, state changes
-- [ ] Watch folder for `.nzb` files
+- [x] Repositories with tests (use a temporary SQLite file)
+- [x] Queue: add, remove, reorder (priority is the queue position, as in `docs/api.md`), and pause/resume per job and globally
+- [x] Scheduler:
+  - [x] Hand segments to per-server workers
+  - [x] Try servers in priority order, falling through on 430
+  - [x] Mark a segment failed only after every server misses
+  - [x] Tell cancellation apart from server failure with `ctx.Err()`, not the error chain: a pool dial that hits its own `ReadTimeout` returns an error that matches `context.DeadlineExceeded` while the caller's context is still live. Either check `ctx.Err()` in the engine, or make `nntp.Pool` map its own dial timeout to a non-context error.
+- [x] File assembly: pre-allocate, then `WriteAt` at the yEnc part offset, then fsync and close
+  - [x] Damaged parts (`yenc.ErrSizeMismatch`, `ErrCRCMismatch`, `ErrTruncated`) can carry more `Data` than their range: clamp to `End-Begin` before writing at `Begin`, so a bad part never overwrites its neighbour
+- [x] Resume: save the bitmap and skip finished segments after a restart. A checkpoint fsyncs the data before it saves the bits; a graceful stop re-downloads nothing, a hard crash at most the last checkpoint interval (2 s)
+- [x] Speed limit (token bucket) that can be changed at runtime
+- [x] Smart par2: hold back recovery volumes and release them on demand
+- [x] API:
+  - [x] `POST /api/nzb` (upload or URL)
+  - [x] `GET/PATCH/DELETE /api/queue...`
+  - [x] `/api/servers` CRUD plus `POST /api/servers/{id}/test`
+    - [x] Give `nntp.TestConnection` a deadline (for example `ReadTimeout`): without one, a server that accepts and never greets hangs the request, because the dialer timeout only covers the TCP connect.
+- [x] `nntp.Pool`: a dial that was already in flight when a 400 arrived and then succeeds counts as a successful probe, so a second "too many connections" warning can follow. Only clear the lowered-limit state for dials that started as probes.
+- [x] `nzb.Parse`: summarise the remaining per-segment warnings (unsafe or duplicate message-ids, invalid or too-high numbers) per file and kind, like the `bytes` warning, or cap `len(Warnings)`, so a hostile NZB cannot produce millions of warning strings for the API and UI.
+- [x] SSE `/api/events`: job progress, speed, state changes
+- [x] Watch folder for `.nzb` files
 
-**Done when:** the end-to-end test downloads a file through `nntptest` and its SHA-256 matches the original. It must also pass these variants:
+**Done when:** (met: `TestE2EBasicDownload`, `TestE2EFailoverAcrossTiers`, `TestE2EResumeAfterGracefulStop` / `TestE2EResumeAfterHardCancel` / `TestE2EResumeAfterCrash`, `TestE2ESpeedLimit`) the end-to-end test downloads a file through `nntptest` and its SHA-256 matches the original. It must also pass these variants:
 - Failover to a backup server
 - Killing and restarting the engine part-way through
 - The speed limit being respected, within a tolerance
@@ -148,6 +148,17 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 - [ ] Save each stage's output to `job_log`, and make history entries
 - [ ] `GET /api/history`, `POST /api/history/{id}/retry`
 - [ ] `/api/categories` CRUD (name, output folder, default priority)
+  - [ ] Store methods to create, update and delete categories. Until then the M2 API tests insert categories with raw SQL (`internal/api/helpers_test.go`); switch them to the new API.
+- Carried over from the M2 review (accepted, low impact):
+  - [ ] `ReloadServers` reads the stored server status before it takes the engine mutex; a 481 that arrives during a reload can be reset once, costing one extra failed login.
+  - [ ] Only 502 at greeting counts toward failing a server; an account that answers DATE but sends 502 on every BODY cycles between unreachable and usable.
+  - [ ] If the rollback `DeleteJob` in `AddNZB` also fails (two store failures in a row), a stored job stays outside the queue until the next start; it is only logged.
+  - [ ] `store.SaveProgress` cannot clear a stored `FileSize` (0 means "keep"); after a reset of a vanished file the old size stays stored. Harmless today, but give the store a way to clear it.
+  - [ ] Rework the engine's recovery path for files that vanish, are replaced or fail to fsync while a job runs (`internal/engine/recheck.go`, `finish.go`). Six review rounds in M2 kept finding edge cases there, none in the normal download path. Prefer a simpler design (for example: pause the job with a warning and reset it on resume) over more patches. Known gaps:
+    - A file replaced by a same-size copy at the moment it completes is not reset (`fileDone` detaches the writer before the recheck can compare it).
+    - A file whose close failed while its job was finishing can end "completed" without a re-download (`lostOnDisk` ignores `unsynced`).
+    - A failed checkpoint fsync is retried; on Linux the retry can report success for lost pages, and the bits get saved. Treat it like a failed close.
+    - The replaced-file and `unsynced` reset behaviour has no tests yet.
 
 **Done when:** end-to-end tests cover these cases:
 - A clean download
@@ -192,6 +203,13 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] SSE `/api/events` updates the query cache; reconnects after the daemon restarts
 - [ ] Every D1 screen switched from mock to real data: Queue, History, Search, Settings, status bar, onboarding
 - [ ] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
+  - [ ] Known from the M2 merge (M2 was built against the first draft; D1 finalized the contract meanwhile):
+    - `PUT /api/settings/speed-limit` is gone from the final contract; the limit lives in `DownloadSettings` (`GET/PUT /api/settings/downloads`). M2 still serves the old route.
+    - Item error texts changed: "This is not a valid NZB file." and "The link returned a web page, not an NZB. Check that it includes your indexer key." (M2 sends the draft texts; `internal/api` tests pin them).
+    - A job added by URL is named from `<meta type="name">` first, then `Content-Disposition`, then the last path segment without the query.
+    - A passing server test should report the number of connections it could open; M2 opens one and reports 1.
+    - While the whole queue is paused, a job that was downloading keeps `state: "downloading"` with `speed: 0` — check the engine does this.
+    - `job.updated` carries only the `Job`; check the SSE handler sends nothing else.
 - [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 

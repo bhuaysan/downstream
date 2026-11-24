@@ -3,7 +3,9 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -12,6 +14,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"downstream/internal/engine"
+	"downstream/internal/store"
 )
 
 // Deps are the dependencies of the HTTP router.
@@ -22,6 +27,17 @@ type Deps struct {
 	APIKey string
 	// UI serves all paths outside /api.
 	UI http.Handler
+	// Engine runs the downloads. Queue, job and status routes call it.
+	Engine *engine.Engine
+	// Store holds servers and settings. Server routes write it and then
+	// call Engine.ReloadServers.
+	Store *store.Store
+	// HTTPClient fetches NZBs for POST /api/nzb with a URL. Nil uses a
+	// client with a 60 s timeout. Tests point it at httptest servers.
+	HTTPClient *http.Client
+	// TLSConfig is the base TLS configuration for server connection
+	// tests, as engine.Deps.TLSConfig. Nil uses the system defaults.
+	TLSConfig *tls.Config
 }
 
 // NewRouter returns the daemon's root HTTP handler.
@@ -39,6 +55,29 @@ func apiRouter(d Deps) http.Handler {
 	auth := requireAPIKey(d.APIKey)
 
 	r.Get("/health", handleHealth)
+
+	h := &handlers{deps: d, log: d.Logger}
+	r.Group(func(r chi.Router) {
+		r.Use(auth)
+
+		r.Get("/status", h.getStatus)
+		r.Get("/events", h.events)
+
+		r.Get("/queue", h.getQueue)
+		r.Patch("/queue", h.patchQueue)
+		r.Patch("/queue/{id}", h.patchJob)
+		r.Delete("/queue/{id}", h.deleteJob)
+		r.Get("/jobs/{id}", h.getJob)
+		r.Post("/nzb", h.addNZB)
+		r.Put("/settings/speed-limit", h.putSpeedLimit)
+
+		r.Get("/servers", h.listServers)
+		r.Post("/servers", h.createServer)
+		r.Post("/servers/test", h.testServerInput)
+		r.Put("/servers/{id}", h.updateServer)
+		r.Delete("/servers/{id}", h.deleteServer)
+		r.Post("/servers/{id}/test", h.testServer)
+	})
 
 	// Unknown routes also require the key, so callers without one cannot
 	// probe which endpoints exist.
@@ -107,7 +146,7 @@ func logRequests(log *slog.Logger) func(http.Handler) http.Handler {
 func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer func() {
+			defer func(ctx context.Context) {
 				rec := recover()
 				if rec == nil {
 					return
@@ -115,13 +154,13 @@ func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 				if rec == http.ErrAbortHandler { //nolint:errorlint // sentinel compared as recover() value, as net/http does
 					panic(rec)
 				}
-				log.ErrorContext(r.Context(), "handler panic",
+				log.ErrorContext(ctx, "handler panic",
 					"panic", rec,
 					"path", r.URL.Path,
 					"stack", string(debug.Stack()),
 				)
 				writeError(w, http.StatusInternalServerError, "internal error")
-			}()
+			}(r.Context())
 			next.ServeHTTP(w, r)
 		})
 	}

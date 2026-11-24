@@ -67,7 +67,10 @@ const (
 // the limit is lowered, the pool tries one more connection than it has,
 // up to MaxConns; the first try comes after 2 s and the delay doubles after
 // each refusal up to 30 s. A refused probe is logged at debug
-// level and keeps the limit, a successful one raises it. While other
+// level and keeps the limit, a successful one raises it. Only a dial that
+// was started as such a probe counts: a dial that was already under way
+// when the 400 arrived and then succeeds only adds its connection to the
+// limit and leaves the probe schedule alone. While other
 // connections are open, a failed dial of any kind does not fail the call:
 // it waits for one of the open connections instead. Only when no
 // connection is open does the caller get the dial error.
@@ -176,8 +179,16 @@ func (p *Pool) Close() error {
 }
 
 // TestConnection dials the server, authenticates, sends DATE and QUIT. It
-// backs the "Test" button in the UI.
+// backs the "Test" button in the UI. The whole call is bounded by
+// cfg.ReadTimeout (DefaultReadTimeout when 0) on top of ctx, so a server
+// that stays silent cannot hang it.
 func TestConnection(ctx context.Context, cfg Config) error {
+	timeout := cfg.ReadTimeout
+	if timeout <= 0 {
+		timeout = DefaultReadTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	c, err := Dial(ctx, cfg)
 	if err != nil {
 		return fmt.Errorf("test connection: %w", err)
@@ -268,12 +279,13 @@ func (p *Pool) acquire(ctx context.Context) (*poolConn, error) {
 		// the limit it may probe with one more connection, in case the
 		// server allows more again; while the limit is lowered by a 400
 		// that happens no sooner than nextProbe.
-		canDial := false
+		canDial, probe := false, false
 		switch {
 		case open < p.limit:
 			canDial, wait = true, time.Until(p.nextDial)
 		case open == p.limit && p.limit < p.maxConns:
-			canDial, wait = true, max(time.Until(p.nextDial), time.Until(p.nextProbe))
+			canDial, probe = true, true
+			wait = max(time.Until(p.nextDial), time.Until(p.nextProbe))
 		}
 		if canDial && wait <= 0 {
 			dial = true
@@ -284,7 +296,7 @@ func (p *Pool) acquire(ctx context.Context) (*poolConn, error) {
 		closeConns(dead)
 
 		if dial {
-			pc, retry, err := p.dial(ctx)
+			pc, retry, err := p.dial(ctx, probe)
 			if pc != nil {
 				return pc, nil
 			}
@@ -322,8 +334,8 @@ func waitChange(ctx context.Context, changed <-chan struct{}, d time.Duration) e
 // dial opens one connection; the caller has already counted it in
 // p.dialing. It returns the new connection with its slot reserved, or an
 // error. retry reports that the caller should look for another connection
-// instead of failing.
-func (p *Pool) dial(ctx context.Context) (pc *poolConn, retry bool, err error) {
+// instead of failing. probe marks a dial started above the lowered limit.
+func (p *Pool) dial(ctx context.Context, probe bool) (pc *poolConn, retry bool, err error) {
 	dctx, cancel := p.dialContext(ctx)
 	defer cancel()
 	// A server that accepts the connection and then stays silent must not
@@ -334,7 +346,7 @@ func (p *Pool) dial(ctx context.Context) (pc *poolConn, retry bool, err error) {
 	c, err := dialConn(dctx, p.cfg, p.wake)
 
 	var orphan *Conn
-	pc, orphan, retry, err = p.dialDone(ctx, c, err)
+	pc, orphan, retry, err = p.dialDone(ctx, c, err, probe)
 	if orphan != nil {
 		_ = orphan.Close()
 	}
@@ -353,7 +365,8 @@ func (p *Pool) wake() {
 
 // dialDone records the result of a dial. A connection that arrives after
 // Close is returned as orphan for the caller to close outside the lock.
-func (p *Pool) dialDone(ctx context.Context, c *Conn, dialErr error) (pc *poolConn, orphan *Conn, retry bool, err error) {
+// Only a dial that was started as a probe may raise the lowered limit.
+func (p *Pool) dialDone(ctx context.Context, c *Conn, dialErr error, probe bool) (pc *poolConn, orphan *Conn, retry bool, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer p.broadcastLocked()
@@ -365,11 +378,17 @@ func (p *Pool) dialDone(ctx context.Context, c *Conn, dialErr error) (pc *poolCo
 		}
 		pc = &poolConn{c: c, inflight: 1, lastUsed: time.Now()}
 		p.conns = append(p.conns, pc)
-		if len(p.conns) > p.limit {
-			// A probe succeeded.
-			p.limit = len(p.conns)
+		switch {
+		case probe:
+			// A probe succeeded: the server allows more again.
+			p.limit = max(p.limit, len(p.conns))
 			p.limited = false
 			p.nextProbe = time.Time{}
+		case len(p.conns) > p.limit:
+			// The dial started before a 400 lowered the limit. The
+			// connection exists, but it says nothing about the server's
+			// limit: keep the probe schedule as it is.
+			p.limit = len(p.conns)
 		}
 		p.failures = 0
 		p.nextDial = time.Time{}

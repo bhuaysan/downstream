@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -20,12 +21,17 @@ import (
 
 	"downstream/internal/api"
 	"downstream/internal/config"
+	"downstream/internal/engine"
+	"downstream/internal/store"
 	"downstream/internal/webui"
 	"downstream/web"
 )
 
 // shutdownTimeout bounds how long open requests may take after SIGINT/SIGTERM.
 const shutdownTimeout = 10 * time.Second
+
+// dbFile is the SQLite database in the data dir.
+const dbFile = "downstream.db"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -71,6 +77,18 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		}
 	}
 
+	db, err := store.Open(ctx, filepath.Join(cfg.DataDir, dbFile))
+	if err != nil {
+		return fmt.Errorf("open database: %w", err)
+	}
+	// Closed last, after the engine's final checkpoint and the HTTP server.
+	defer func() {
+		if err := db.Close(); err != nil {
+			logger.ErrorContext(ctx, "close database", "err", err)
+		}
+	}()
+	eng := engine.New(engine.Deps{Store: db, Logger: logger, DataDir: cfg.DataDir})
+
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
 		return fmt.Errorf("open embedded web UI: %w", err)
@@ -86,6 +104,8 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 			Logger: logger,
 			APIKey: cfg.APIKey,
 			UI:     ui,
+			Engine: eng,
+			Store:  db,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
@@ -101,7 +121,16 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	}
 	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "data_dir", cfg.DataDir)
 
+	// The engine and the HTTP server stop in parallel: open SSE streams end
+	// when the engine closes its subscriptions, which lets srv.Shutdown
+	// finish. The engine saves its final checkpoint before Run returns.
 	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		if err := eng.Run(gctx); err != nil {
+			return fmt.Errorf("engine: %w", err)
+		}
+		return nil
+	})
 	g.Go(func() error {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("serve http: %w", err)
@@ -119,7 +148,7 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		return nil
 	})
 	if err := g.Wait(); err != nil {
-		return err //nolint:wrapcheck // both goroutines already wrap their errors
+		return err //nolint:wrapcheck // every goroutine already wraps its errors
 	}
 	logger.InfoContext(ctx, "stopped")
 	return nil

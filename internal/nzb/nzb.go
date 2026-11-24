@@ -33,9 +33,11 @@ type NZB struct {
 	// Files are in document order. Files without segments are dropped and
 	// reported in Warnings.
 	Files []File
-	// Warnings lists recoverable problems found while parsing: duplicate
-	// segments, duplicate subjects, unparsable dates, skipped files. The
-	// caller decides whether to log them.
+	// Warnings lists recoverable problems found while parsing: dropped
+	// segments, duplicate subjects, unparsable dates, skipped files. Dropped
+	// segments are summarised with one warning per file and reason that
+	// gives the count and the first example. The caller decides whether to
+	// log them.
 	Warnings []string
 }
 

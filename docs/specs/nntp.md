@@ -53,7 +53,7 @@ Message-ids are sent **with angle brackets**: `BODY <part1of10.abc@example>`. NZ
 | `480` | Authentication required | Authenticate, then retry the command once |
 | `481` | Authentication failed | Stop using this server, report it |
 | `500` / `501` | Unknown command / syntax error | Bug on our side; log and fail the request |
-| `502` | Permanently unavailable / no permission | Stop using this server, report it |
+| `502` | Permanently unavailable / no permission | Providers also send it at the connection limit, so treat it as transient at first (backoff, retry); after repeated 502s over about 20 minutes, stop using this server and report it |
 
 ## Multi-line data blocks (RFC 3977 §3.1.1)
 - The block ends with a line containing a single `.` (that is, `CRLF.CRLF`).

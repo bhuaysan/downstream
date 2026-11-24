@@ -112,6 +112,10 @@ Done when: go test -race ./internal/yenc/... and go vet pass.
 Report: files changed, test/bench results, any test you think is wrong.
 ```
 
+### Contract changes during the test-first phase
+
+The pre-commit hook runs the tests of every package with staged production code, except packages that still define `errNotImplemented`: their committed tests fail by design until they are implemented, and changes to their stubs must still be committable. The implementation removes `errNotImplemented`, and from then on the hook runs that package's tests again. Never keep `errNotImplemented` in a merged package.
+
 ## Rules for parallel work
 
 - **One writer per checkout.** Two sessions or agents that write must never share one working directory. A branch switch in one moves the other's checkout too. Use a separate git worktree for each parallel writer (`isolation: worktree` for agents, `git worktree add` for sessions).

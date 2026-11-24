@@ -129,6 +129,10 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - `job.updated` carries the `Job` only. Files, stages and the log come from `GET /api/jobs/{id}`; when a `job.updated` changes a job's `state`, an open detail view fetches it again.
 - The UI never polls. It shows `connecting` until the stream first opens, `reconnecting` while the browser retries after a drop, and `offline` after about 10 seconds without a connection. Every time the stream (re)opens, the UI refetches what is on screen, because events sent before that are lost.
 
+## Decisions
+
+- **NZB by URL:** `POST /api/nzb` with a URL fetches from any host the daemon can reach, internal ones included. That is deliberate: the route needs the API key, and the daemon belongs to the person who has it. The daemon never forwards its own `X-Api-Key` upstream and never logs the query string; some indexers put their key in the path, so logs keep only scheme, host and path.
+
 ## Open points
 
 - **Auth for the browser and SSE (M5):** `EventSource` cannot set headers. Options: a session cookie set from the API key, or a short-lived token. The key must never appear in a URL.

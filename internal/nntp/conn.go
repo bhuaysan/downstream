@@ -181,7 +181,13 @@ func dialConn(ctx context.Context, cfg Config, onFree func()) (*Conn, error) {
 	fail := func(err error) (*Conn, error) {
 		stop()
 		_ = raw.Close()
-		if ctxErr := ctx.Err(); ctxErr != nil {
+		ctxErr := ctx.Err()
+		if dl, ok := ctx.Deadline(); ctxErr == nil && ok && !time.Now().Before(dl) {
+			// The socket deadline is the context deadline and can fire
+			// before the context's own timer does.
+			ctxErr = context.DeadlineExceeded
+		}
+		if ctxErr != nil {
 			err = fmt.Errorf("%w: %w", ctxErr, err)
 		}
 		return nil, fmt.Errorf("dial %s: %w", addr, err)
