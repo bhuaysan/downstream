@@ -1,7 +1,7 @@
 package engine_test
 
 // Tests that the engine tells post-processing how many delivered articles
-// were damaged (postproc.Job.DamagedArticles, docs/postproc.md): the sum of
+// were damaged (postproc.Job.DamagedArticles, internal/postproc/postproc.go): the sum of
 // the damaged segments over all files of the job, as stored in
 // job_files.damaged_segments. The post-processor is the scripted fake of
 // engine_postproc_helpers_test.go; articles come from nntptest.
@@ -101,7 +101,7 @@ func TestPostProcDamagedArticlesSumOverFiles(t *testing.T) {
 			wantDamaged: 3,
 		},
 		{
-			// postproc.md: missing and damaged articles are separate
+			// postproc.go Job: missing and damaged articles are separate
 			// counters; a missing article is not a damaged one.
 			name:        "damaged and missing articles are counted apart",
 			damage:      map[string][]int{"a.bin": {1}, "c.bin": {2}},
