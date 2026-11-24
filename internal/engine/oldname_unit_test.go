@@ -86,3 +86,33 @@ func TestOnDiskJudgesTheShapeOfTheStoredName(t *testing.T) {
 		}
 	})
 }
+
+// singleElement is the rule onDisk applies to a stored name: one local path
+// element. "*" and "?" are allowed (older names), "." is not.
+func TestSingleElement(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{name: "plain", in: "plain.bin", want: true},
+		{name: "star", in: "a*b.bin", want: true},
+		{name: "question mark", in: "what?.bin", want: true},
+		{name: "leading dot name", in: ".hidden", want: true},
+		{name: "dot", in: ".", want: false},
+		{name: "dot dot", in: "..", want: false},
+		{name: "empty", in: "", want: false},
+		{name: "slash", in: "a/b", want: false},
+		{name: "leading slash", in: "/a", want: false},
+		{name: "parent traversal", in: "../x", want: false},
+		{name: "backslash", in: `a\b`, want: false},
+		{name: "NUL", in: "a\x00b", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := singleElement(tc.in); got != tc.want {
+				t.Errorf("singleElement(%q) = %v, want %v", tc.in, got, tc.want)
+			}
+		})
+	}
+}
