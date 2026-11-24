@@ -211,9 +211,10 @@ func (e *Engine) intact(j *job, f *jobFile) bool {
 	}
 	if f.writer != nil {
 		// Writes may change the modification time between two stats; an
-		// open file's inode cannot be reused.
+		// open file's inode cannot be reused. A file opened again must
+		// also be the one this run closed.
 		if open, ok := f.writer.stat(); ok {
-			return os.SameFile(open, fi)
+			return os.SameFile(open, fi) && (f.ident == nil || os.SameFile(f.ident, open))
 		}
 	}
 	return f.ident == nil || (os.SameFile(f.ident, fi) && f.ident.ModTime().Equal(fi.ModTime()))

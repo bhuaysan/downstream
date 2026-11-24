@@ -478,6 +478,10 @@ func (e *Engine) writerFor(j *job, f *jobFile) (*fileWriter, error) {
 	}
 	maxSize := fileSizeCap(f.segments)
 	f.writer = newFileWriter(j.root, f.name, len(f.segments), maxSize, f.knownSize)
+	// A file with done segments must still be the one they were written
+	// to: never create it again under the old bits (doc.go "End of a
+	// download").
+	f.writer.mustExist = f.doneSegs > 0 && f.knownSize > 0
 	return f.writer, nil
 }
 

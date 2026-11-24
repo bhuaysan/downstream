@@ -87,9 +87,10 @@ func classifyWrite(ctx context.Context, err error) outcome {
 		return outcomeRetry
 	case errors.Is(err, errBadPart):
 		return outcomeMiss
-	case dirVanished(err), errors.Is(err, errWriterClosed):
-		// The job directory was removed (the job is distrusted), or the
-		// file was closed meanwhile: the next attempt opens it again.
+	case fileLost(err), errors.Is(err, errWriterClosed):
+		// The job directory or a file with done segments was removed or
+		// changed (the job is distrusted), or the file was closed
+		// meanwhile: the next attempt opens it again.
 		return outcomeRetry
 	case errors.Is(err, errCreate) && nameError(err):
 		return outcomeFileFailed
@@ -98,10 +99,11 @@ func classifyWrite(ctx context.Context, err error) outcome {
 	}
 }
 
-// dirVanished reports a file that cannot be created because its job
-// directory is gone (doc.go "End of a download").
-func dirVanished(err error) bool {
-	return errors.Is(err, errCreate) && errors.Is(err, syscall.ENOENT)
+// fileLost reports a file that cannot be opened because it or its job
+// directory is gone, or that changed size while it was closed (doc.go
+// "End of a download").
+func fileLost(err error) bool {
+	return errors.Is(err, errCreate) && errors.Is(err, syscall.ENOENT) || errors.Is(err, errFileChanged)
 }
 
 // nameError reports an error caused by the file's name or type rather
@@ -172,8 +174,9 @@ type fetchResult struct {
 	damaged bool
 	// transient: a server error that counts toward maxTransient.
 	transient bool
-	// dirGone: the job directory vanished; the job is distrusted.
-	dirGone bool
+	// lost: the job directory or a file with done segments vanished or
+	// changed; the job is distrusted.
+	lost bool
 }
 
 // downReport says why a server must stop working.
@@ -260,9 +263,9 @@ func (r *runner) report(ctx context.Context, t task, l *lease, res fetchResult, 
 		e.settle(ctx, t, e.sched.miss(t, r.srv.ID), nil)
 	case outcomeRetry:
 		e.sched.requeue(t)
-		if res.dirGone {
+		if res.lost {
 			e.mu.Lock()
-			e.distrust(ctx, l.job, nil, "The folder of this job was removed while it was downloading.")
+			e.distrust(ctx, l.job, l.file, "A file or the folder of this job was removed or changed while it was downloading.")
 			e.mu.Unlock()
 		}
 		if res.transient && r.transient.Add(1) >= maxTransient {
@@ -304,7 +307,7 @@ func (r *runner) fetch(ctx context.Context, pool fetcher, l *lease, t task, b *b
 		return fetchResult{outcome: o, err: err}
 	}
 	if err := l.writer.write(part, t.Seg); err != nil {
-		return fetchResult{outcome: classifyWrite(fctx, err), err: err, dirGone: dirVanished(err)}
+		return fetchResult{outcome: classifyWrite(fctx, err), err: err, lost: fileLost(err)}
 	}
 	return fetchResult{outcome: outcomeDone, bytes: len(body), damaged: damaged}
 }

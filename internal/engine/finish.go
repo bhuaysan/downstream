@@ -124,21 +124,19 @@ func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile, w *fileWriter
 	if err := e.checkpoint(ctx); err != nil {
 		e.log.WarnContext(ctx, "checkpoint", "err", err)
 	}
+	// Closed with e.mu held, so verifyFiles never finds the file detached
+	// but not yet closed. The checkpoint above synced it, so the close
+	// is quick.
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if w == nil || f.writer != w || !f.complete {
-		e.mu.Unlock()
 		return // nothing on disk (every segment missing), or closed
 	}
-	detach(f)
-	e.mu.Unlock()
-
 	if match, checked := w.checkCRC(); checked && !match {
 		e.log.WarnContext(ctx, "file crc32 does not match, par2 must repair it", "job", j.rec.ID, "file", f.name)
 	}
-	if err := w.close(); err != nil {
+	if err := closeFile(f); err != nil {
 		// Its data may not be on disk: ResumeJob downloads it again.
-		e.mu.Lock()
-		defer e.mu.Unlock()
 		e.distrust(ctx, j, f, "Closing a file of this job failed.")
 		e.diskProblemLocked(ctx, err)
 	}

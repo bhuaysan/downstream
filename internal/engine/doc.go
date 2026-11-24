@@ -122,15 +122,19 @@
 // reason that names the file. Every other create, open or write error
 // (ENOSPC, EDQUOT, EROFS, EACCES, EIO, ESTALE, ...) is a disk problem: the
 // queue pauses with WarnDiskFull, so a broken mount never drains the
-// queue into the history. ENOENT on create means the job directory
-// vanished: the segment is requeued and the job is distrusted (below).
+// queue into the history. ENOENT on create means the job directory or the
+// file vanished: the segment is requeued and the job is distrusted
+// (below).
 //
 // Data of a running job can stop matching its done bits. The engine finds
-// it in four places: a write that cannot create its file because the job
-// directory vanished (ENOENT), a checkpoint that finds an open file
+// it in four places: a write that cannot open its file because the job
+// directory vanished (ENOENT) or because a file with done segments is gone
+// or has another size (such a file is never created again under its old
+// bits), a checkpoint that finds an open file
 // removed or replaced on disk, a failed fsync or close, and the check
-// before a job finishes, which closes its files and compares each with
-// the file this run wrote (size, inode and modification time). Each of
+// before a job finishes, which closes its files and checks each one's
+// size and, for a file this run wrote, its inode and modification time
+// (a file resumed from an earlier run is checked by size only). Each of
 // them distrusts the job: it is paused with a warning in its log (the
 // rest of the queue goes on; a failed fsync or close also pauses the
 // queue as a disk problem), it gets no new segments, it stays out of

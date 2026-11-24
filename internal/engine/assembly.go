@@ -26,6 +26,10 @@ var errCreate = errors.New("engine: cannot create the file")
 // errWriterClosed is returned by write after close.
 var errWriterClosed = errors.New("engine: file writer closed")
 
+// errFileChanged means a file with done segments no longer has its known
+// size on disk when it is opened again; the file is lost (fileLost).
+var errFileChanged = errors.New("engine: the file changed on disk")
+
 // fileWriter assembles one file of a job. Its methods are safe for
 // concurrent use; write calls for different segments run in parallel
 // (os.File.WriteAt is safe for that). The engine closes a writer only when
@@ -41,6 +45,10 @@ type fileWriter struct {
 	segments  int
 	maxSize   int64
 	knownSize int64
+	// mustExist: the file has done segments, so open never creates or
+	// resizes it. It must exist with knownSize; otherwise its data is
+	// lost, and open returns errCreate with ENOENT or errFileChanged.
+	mustExist bool
 
 	syncMu sync.Mutex
 
@@ -138,9 +146,19 @@ func (w *fileWriter) open(p yenc.Part) (*os.File, error) {
 	if w.f != nil {
 		return w.f, nil
 	}
-	f, err := w.root.OpenFile(w.name, os.O_WRONLY|os.O_CREATE, 0o640)
+	flags := os.O_WRONLY | os.O_CREATE
+	if w.mustExist {
+		flags = os.O_WRONLY
+	}
+	f, err := w.root.OpenFile(w.name, flags, 0o640)
 	if err != nil {
 		return nil, fmt.Errorf("%w %s: %w", errCreate, w.name, err)
+	}
+	if w.mustExist {
+		if fi, err := f.Stat(); err != nil || fi.Size() != w.knownSize {
+			_ = f.Close()
+			return nil, fmt.Errorf("%w: %s no longer has its size of %d bytes", errFileChanged, w.name, w.knownSize)
+		}
 	}
 	if err := preallocate(f, p.FileSize); err != nil {
 		_ = f.Close()

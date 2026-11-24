@@ -262,14 +262,15 @@ func (e *Engine) ResumeJob(ctx context.Context, id string) error {
 	defer e.cmdMu.Unlock()
 	e.mu.Lock()
 	j, err := e.queuedJob(ctx, id)
-	if err == nil && j.untrusted && !j.ending() {
+	reset := err == nil && j.untrusted && !j.ending()
+	if reset {
 		e.hold(j)
 	}
 	e.mu.Unlock()
 	if err != nil {
 		return err
 	}
-	if !j.untrusted || j.ending() {
+	if !reset {
 		return e.setJobPaused(ctx, id, false)
 	}
 

@@ -239,9 +239,9 @@ func (e *Engine) stop(ctx context.Context, rs *runState) error {
 	// The goroutines only return nil; they log their own errors.
 	_ = rs.group.Wait()
 
+	e.resetUntrusted(ctx)
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
-	e.resetUntrusted(cctx)
 	err := e.checkpoint(cctx)
 	e.closeJobs()
 	if err != nil {
@@ -253,9 +253,13 @@ func (e *Engine) stop(ctx context.Context, rs *runState) error {
 
 // resetUntrusted resets and saves the files of every untrusted job that
 // is not held, once no worker runs, so a restart does not trust their old
-// bits; the jobs stay paused. A job whose reset cannot be saved keeps its
-// stored bits, and the restart's on-disk check covers its files.
+// bits; the jobs stay paused. It has its own storeTimeout, apart from the
+// final checkpoint's. A job whose reset cannot be saved keeps its stored
+// bits; the restart's on-disk check then finds only files that are gone
+// or have the wrong size, not a same-size replacement.
 func (e *Engine) resetUntrusted(ctx context.Context) {
+	ctx, cancel := detached(ctx)
+	defer cancel()
 	e.mu.Lock()
 	var untrusted []*job
 	for _, j := range e.queue {
