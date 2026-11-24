@@ -12,7 +12,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/tls"
-	"database/sql"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -189,29 +188,15 @@ func openStore(t *testing.T, dbPath string, paths store.Paths) *store.Store {
 			t.Errorf("store.Close: %v", err)
 		}
 	})
-	// The store has no API to create categories yet; insert them through a
-	// second connection before the engine starts writing.
-	insertCategories(t, dbPath, "Movies", "TV")
+	for _, n := range []string{"Movies", "TV"} {
+		if _, err := st.CreateCategory(t.Context(), store.CategoryInput{Name: n, Folder: n}); err != nil {
+			t.Fatalf("store.CreateCategory %s: %v", n, err)
+		}
+	}
 	if err := st.SetPaths(t.Context(), paths); err != nil {
 		t.Fatalf("store.SetPaths: %v", err)
 	}
 	return st
-}
-
-func insertCategories(t *testing.T, dbPath string, names ...string) {
-	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+dbPath+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatalf("open database for categories: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-	for _, n := range names {
-		_, err := db.ExecContext(t.Context(),
-			"INSERT INTO categories (id, name, folder) VALUES (?, ?, ?)", strings.ToLower(n), n, n)
-		if err != nil {
-			t.Fatalf("insert category %s: %v", n, err)
-		}
-	}
 }
 
 // waitRunning waits until Run has started: the engine commands stop
