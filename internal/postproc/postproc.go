@@ -9,9 +9,6 @@ import (
 	"downstream/internal/store"
 )
 
-// errNotImplemented marks the API stubs until M3 implements them.
-var errNotImplemented = errors.New("postproc: not implemented")
-
 // Sentinel errors of the stages. Process turns them into a plain
 // FailureReason; tests check them with errors.Is.
 var (
@@ -151,17 +148,132 @@ func New(d Deps) *Processor {
 	return &Processor{deps: d}
 }
 
+// Failure reasons (Outcome.FailureReason). They are plain language for
+// the UI; Process also writes each one as an error line to the job log.
+const (
+	// reasonNoPar2 is the M2 reason (engine.historyOf): missing articles
+	// and nothing to repair them with. Arguments: missing, total.
+	reasonNoPar2 = "%d of %d articles are missing on every server, and there is no par2 file to repair them."
+	// reasonPar2Missing: articles are missing or par2 says a repair is
+	// needed, but par2 is not installed.
+	reasonPar2Missing = "par2 is needed to repair this download, but it is not installed."
+	// reasonNoBlocksLeft: par2 needs N more blocks and none are held
+	// back (same text as engine.needBlocks). Argument: N.
+	reasonNoBlocksLeft = "Repair failed: needs %d more recovery blocks, none left on any server."
+	// reasonFewBlocksLeft: par2 needs N more blocks, fewer are held
+	// back. Arguments: N, held back.
+	reasonFewBlocksLeft = "Repair failed: needs %d more recovery blocks, only %d are left to download."
+	// reasonVerify: par2 verify exited with a code other than 0, 1, 2.
+	// Argument: the code.
+	reasonVerify = "Verify failed: par2 exited with code %d."
+	// reasonRepair: par2 repair exited with a code other than 0, 2.
+	// Argument: the code.
+	reasonRepair = "Repair failed: par2 exited with code %d."
+	// reasonUnsafePar2: ErrUnsafePar2.
+	reasonUnsafePar2 = "The par2 files name files outside the download folder. The download was not repaired."
+	// reasonArchiveTool: an archive set needs a tool that is not
+	// installed. Arguments: "rar" or "7z or zip", the tool name.
+	reasonArchiveTool = "This download has %s archives, but %s is not installed. Install it, restart Downstream and retry the extract."
+	// reasonPassword is for ErrPasswordRequired when the job has no password.
+	reasonPassword = "The archive needs a password."
+	// reasonWrongPassword is for ErrPasswordRequired with a job password.
+	reasonWrongPassword = "The archive password is wrong."
+	// reasonTooLarge: ErrUnpackTooLarge while the ratio cap was the
+	// smaller limit.
+	reasonTooLarge = "The archive unpacks to more than 4 × the download size or to more than 100000 files. It was not extracted."
+	// reasonNoSpace: ErrUnpackTooLarge while the free disk space was the
+	// smaller limit.
+	reasonNoSpace = "The archive needs more space than is free on the disk. It was not extracted."
+	// reasonExtract: any other extraction failure. Arguments: the first
+	// volume, the tool's last non-empty output line (or the error).
+	reasonExtract = "Extracting %s failed: %s"
+	// reasonMove: a failed move in cleaning. Arguments: the destination,
+	// the error.
+	reasonMove = "Moving the files to %s failed: %v"
+)
+
 // Process runs the stages from j.Start to the end (docs/postproc.md,
 // "State machine"), calling r.Stage at the start of each one and writing
 // the job log through Store.AppendLog. It returns when the job is
 // completed, failed, needs more recovery blocks, or ctx is cancelled; a
 // cancelled run kills the running tool, removes the partial _unpack
 // folder (not during cleaning) and returns an Outcome with Status "".
+//
+// The contract in detail:
+//
+//   - Before any stage Process reads the category (Store.CategoryByName)
+//     and CleanupAfterSuccess. An unknown category (store.ErrNotFound)
+//     means folder "" and post-processing on, with a warn line. Any other
+//     store error, and any error of r.Stage, returns Outcome{} (the engine
+//     retries). An error of AppendLog is logged with slog and ignored.
+//   - Start: StateVerifying (and StateRepairing, treated the same),
+//     StateExtracting or StateCleaning. The stages from Start on are
+//     entered in order: verifying, [repairing], extracting, cleaning.
+//     verifying and extracting are always entered when they are reached,
+//     even when there is nothing to do; repairing only when a repair runs.
+//   - verifying: the par2 index files are the regular files in j.Dir
+//     whose name nzb.Classify calls KindPar2Index (plus j.Files of that
+//     kind that exist and are not held back). Each index is verified
+//     with all other top-level regular files as extra files.
+//     No index: MissingArticles > 0 fails (reasonNoPar2), else an info
+//     line and go on. par2 not installed: MissingArticles > 0 fails
+//     (reasonPar2Missing), else a warn line and go on.
+//     Exit 0 for every index goes on to extracting; exit 1 for one goes
+//     to repairing (those indexes); exit 2 asks for blocks (below); any
+//     other code fails (reasonVerify) with the output as FailureOutput.
+//     ErrUnsafePar2 fails (reasonUnsafePar2).
+//   - Asking for blocks (verify or repair exit 2): N is the sum of
+//     NeedBlocks of the indexes that exited 2. N > 0 and HeldBackBlocks
+//     >= N: Outcome{Status: StateDownloading, NeedBlocks: N}. N unknown
+//     (a NeedBlocks of -1) and HeldBackBlocks > 0: NeedBlocks 0 (all).
+//     Otherwise the job fails (ErrNotEnoughBlocks): reasonNoBlocksLeft
+//     when nothing is held back, reasonFewBlocksLeft when some is.
+//   - repairing: par2 repair per index that exited 1. Exit 0 goes on;
+//     exit 2 asks for blocks; any other code fails (reasonRepair). The
+//     "<name>.N" backups it returns are deleted in cleaning.
+//   - extracting: a category with PostProcess off logs an info line and
+//     goes on to cleaning without extracting. Otherwise a leftover
+//     _unpack is removed, FindArchives runs on the top-level files
+//     (skipped names give a warn line), and no set gives the info line
+//     "Nothing to extract." and goes on. A set whose tool is missing
+//     fails before anything runs (reasonArchiveTool). _unpack is created
+//     with Mkdir, each outer set is extracted into it, then sets found in
+//     _unpack are extracted (nesting level 2, then 3) into a fresh
+//     folder next to them whose contents are moved up next to the
+//     archive; the nested volumes are deleted after success. Sets deeper
+//     than MaxNesting stay as files with a warn line. After every Extract
+//     checkTree runs on _unpack: each removed entry is a warn line, its
+//     entries and bytes count for the caps. The limit of each Extract is
+//     min(MaxUnpackRatio × SizeBytes − bytes in _unpack, free disk space).
+//     ErrUnpackTooLarge fails (reasonTooLarge or reasonNoSpace),
+//     ErrPasswordRequired fails (reasonPassword or reasonWrongPassword),
+//     any other error fails (reasonExtract); a failed extracting removes
+//     _unpack. Exit 1 of a tool is a warn line.
+//   - cleaning: the destination is j.OutputPath when set (created again
+//     when it is gone), else destination(CompletedDir, category folder,
+//     Name) claimed with claimDest and saved with SetOutputPath before
+//     anything moves. Junk is never moved: par2 backups (returned by
+//     Repair, or "<name>.N" where <name> is a file of j.Files and the
+//     name itself is not one), and, when post-processing is on and
+//     CleanupAfterSuccess is set, par2 files and the volumes of the
+//     extracted sets (the sets FindArchives finds at the top level when
+//     _unpack exists). The content is moved with moveEntry: the entries
+//     of _unpack and every other top-level entry. Then the job directory
+//     is removed (the junk first, _unpack last). A failed move fails the
+//     job (reasonMove). The result is Outcome{Status: StateCompleted,
+//     OutputPath: dest} and the info line "Moved to <dest>".
+//   - Job log: each stage writes an info line when it starts and when it
+//     ends; a tool call adds a line with its command (passwords masked)
+//     and one with the tail of its output (at most MaxOutput). A failure
+//     writes the reason as an error line in the failed stage. Outcome of
+//     a failure: Status StateFailed, FailedStage the stage, FailureReason
+//     the reason, FailureOutput the failing tool's output tail (when a
+//     tool failed). The password never appears in a log line, a reason
+//     or FailureOutput.
+//   - Cancellation: when ctx ends, Process returns Outcome{} as soon as
+//     the running tool or move returns, after removing _unpack (unless it
+//     is cleaning).
 func (p *Processor) Process(ctx context.Context, j Job, r Reporter) Outcome {
-	_, _, _ = ctx, j, r
-	// The stubs of the unexported helpers are referenced here until
-	// Process uses them, so the unused linter accepts the contract.
-	_, _, _ = checkTree, destination, claimDest
-	_ = moveEntry
-	return Outcome{Status: store.StateFailed, FailureReason: errNotImplemented.Error()}
+	ru := &run{p: p, j: j, r: r}
+	return ru.process(ctx)
 }
