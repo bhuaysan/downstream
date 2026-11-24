@@ -115,6 +115,10 @@ type Engine struct {
 	// rollbacks holds the ids of jobs AddNZB stored but could not queue
 	// and could not delete; the flusher retries deleting them.
 	rollbacks []string
+
+	// postWake wakes the post-processing goroutine (buffer 1, never
+	// blocks the sender).
+	postWake chan struct{}
 }
 
 // runState is what one Run call owns.
@@ -147,6 +151,7 @@ func New(d Deps) *Engine {
 		meter:          newMeter(historyLen),
 		freeBytes:      -1,
 		serverWarnings: map[string]Warning{},
+		postWake:       make(chan struct{}, 1),
 	}
 }
 
@@ -220,7 +225,10 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	e.sched.setServers(schedServers(servers))
 	var finished []*job
 	for _, l := range loaded {
-		if l.job.downloaded() {
+		switch {
+		case l.post != "":
+			l.job.postStart = l.post
+		case l.job.downloaded():
 			finished = append(finished, l.job)
 		}
 		e.enqueue(l.job, l.sched)
@@ -233,6 +241,10 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	}
 	rs.group.Go(func() error { e.flusher(ctx); return nil })
 	rs.group.Go(func() error { e.reporter(ctx); return nil })
+	if e.deps.PostProc != nil {
+		rs.group.Go(func() error { e.postLoop(ctx); return nil })
+		e.wakePost()
+	}
 	if paths.Watch != "" {
 		w := &watcher{e: e, dir: paths.Watch, interval: e.deps.WatchInterval}
 		rs.group.Go(func() error { w.run(ctx); return nil })
