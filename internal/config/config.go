@@ -80,6 +80,9 @@ func Load(path string, required bool, lookupEnv func(string) (string, bool)) (Co
 		"DOWNSTREAM_DATA_DIR":  &cfg.DataDir,
 		"DOWNSTREAM_API_KEY":   &cfg.APIKey,
 		"DOWNSTREAM_LOG_LEVEL": &cfg.LogLevel,
+		"DOWNSTREAM_PAR2":      &cfg.Tools.Par2,
+		"DOWNSTREAM_UNRAR":     &cfg.Tools.Unrar,
+		"DOWNSTREAM_7Z":        &cfg.Tools.SevenZip,
 	} {
 		if v, ok := lookupEnv(name); ok && v != "" {
 			*field = v

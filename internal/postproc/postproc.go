@@ -161,7 +161,7 @@ func (p *Processor) Process(ctx context.Context, j Job, r Reporter) Outcome {
 	_, _, _ = ctx, j, r
 	// The stubs of the unexported helpers are referenced here until
 	// Process uses them, so the unused linter accepts the contract.
-	_, _, _, _ = parseNeedBlocks, checkTree, maskPassword, destination
-	_, _ = claimDest, moveEntry
+	_, _, _ = checkTree, destination, claimDest
+	_ = moveEntry
 	return Outcome{Status: store.StateFailed, FailureReason: errNotImplemented.Error()}
 }
