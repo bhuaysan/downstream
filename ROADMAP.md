@@ -2,7 +2,7 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0, M1, D1 and M2 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`) and the download engine (`store`, `engine`, queue/server/status/SSE API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. M2 was built against the first draft of `docs/api.md`; the differences to the final contract are listed under M5. Next: M3. D1 left a few deferred items, listed under D1.
+**Status:** M0, M1, D1 and M2 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`) and the download engine (`store`, `engine`, queue/server/status/SSE API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M3. D1 left a few deferred items, listed under D1.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
 
@@ -203,13 +203,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] SSE `/api/events` updates the query cache; reconnects after the daemon restarts
 - [ ] Every D1 screen switched from mock to real data: Queue, History, Search, Settings, status bar, onboarding
 - [ ] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
-  - [ ] Known from the M2 merge (M2 was built against the first draft; D1 finalized the contract meanwhile):
-    - `PUT /api/settings/speed-limit` is gone from the final contract; the limit lives in `DownloadSettings` (`GET/PUT /api/settings/downloads`). M2 still serves the old route.
-    - Item error texts changed: "This is not a valid NZB file." and "The link returned a web page, not an NZB. Check that it includes your indexer key." (M2 sends the draft texts; `internal/api` tests pin them).
-    - A job added by URL is named from `<meta type="name">` first, then `Content-Disposition`, then the last path segment without the query.
-    - A passing server test should report the number of connections it could open; M2 opens one and reports 1.
-    - While the whole queue is paused, a job that was downloading keeps `state: "downloading"` with `speed: 0` — check the engine does this.
-    - `job.updated` carries only the `Job`; check the SSE handler sends nothing else.
+  - [x] Known from the M2 merge (M2 was built against the first draft): download settings route, NZB item texts, URL job naming, server test connection count, paused-state and `job.updated` payload checks — aligned on `fix/m2-api-contract`.
 - [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 

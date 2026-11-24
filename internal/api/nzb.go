@@ -30,8 +30,8 @@ const (
 )
 
 // addNZB serves POST /api/nzb. Multipart (fields: files repeated,
-// category, paused) adds each file as its own job with the file name
-// without .nzb/.nzb.gz as name and source "upload"; JSON {url, category,
+// category, paused) adds each file as its own job with source "upload";
+// JSON {url, category,
 // paused} fetches the URL with Deps.HTTPClient (http and https only, body
 // capped at nzb.MaxSize, source "url"). Uploads pass their file name and
 // URLs the Content-Disposition file name, else the last path segment
