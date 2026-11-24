@@ -3190,3 +3190,40 @@ func TestProcess_RecordedCopyNeedsItsTargetComplete(t *testing.T) {
 
 	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "a8f7e6"))
 }
+
+func TestProcess_AcceptedCopyOnDiskSurvivesARestart(t *testing.T) {
+	// A few bytes of a8f7e6 arrived, but no whole par2 block: it is on
+	// disk, untied, and taken for b.bin's copy. Recorded with its size
+	// and mtime, it is still accepted after the restart.
+	e, orig := obfuscatedJob(t)
+	partial := pseudoRandom(100, 91)
+	writeTestFile(t, filepath.Join(e.job.Dir, "a8f7e6"), partial)
+	e.rep.failStage = stExtract
+	if out := e.process(); out.Status != "" {
+		t.Fatalf("first run: Outcome = %+v, want none\n%s", out, e.st.dump())
+	}
+	e.rep = &fakeReporter{}
+	e.job.Start = stVerify
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), merge(orig, map[string][]byte{"a8f7e6": partial}))
+}
+
+func TestProcess_Par2TargetNamedLikeTheRecordIsUnsafeInRepair(t *testing.T) {
+	// The verify does not name the target (no block of it left); the
+	// repair does, also as "./.ds-copies.json".
+	for _, name := range []string{copiesFile, "./" + copiesFile} {
+		t.Run(name, func(t *testing.T) {
+			body := `case "$1" in v) echo 'Target: "a.bin" - damaged. Found 1 of 2 data blocks.'; exit 1;; r) echo 'Target: "` + name + `" - found.'; exit 0;; esac`
+			e := newProcEnv(t, fakePar2(t, body))
+			e.add("set.par2", []byte("index"))
+			e.add("a.bin", []byte("a"))
+
+			out := e.process()
+
+			e.wantFailed(t, out, stRepair, reasonUnsafePar2)
+		})
+	}
+}

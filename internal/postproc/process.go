@@ -395,7 +395,7 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 			return nil, ru.par2Error(ctx, "Verify", err, res)
 		}
 		results = append(results, res)
-		if slices.Contains(res.Targets, copiesFile) {
+		if slices.ContainsFunc(res.Targets, isRecordName) {
 			// A target would overwrite the record of accepted copies.
 			return nil, fail(res.Output, reasonUnsafePar2)
 		}
@@ -464,7 +464,7 @@ func (ru *run) repair(ctx context.Context, indexes []string) error {
 		res, backups, err := ru.p.deps.Tools.Repair(ctx, ru.j.Dir, argName(idx), extra)
 		ru.backups = append(ru.backups, backups...)
 		ru.par2Results = append(ru.par2Results, res)
-		if slices.Contains(res.Targets, copiesFile) {
+		if slices.ContainsFunc(res.Targets, isRecordName) {
 			return fail(res.Output, reasonUnsafePar2)
 		}
 		ru.logOutput(ctx, "par2", res.Output)
@@ -637,6 +637,12 @@ func (ru *run) checkProtected(ctx context.Context, results []Par2Result) error {
 // strips leading dots), and a par2 set with a target of that name is
 // refused as unsafe.
 const copiesFile = ".ds-copies.json"
+
+// isRecordName reports whether a par2 target name would write
+// copiesFile in the job folder ("./.ds-copies.json" too).
+func isRecordName(name string) bool {
+	return path.Clean(strings.ReplaceAll(name, "\\", "/")) == copiesFile
+}
 
 // maxCopiesFile caps what is read of copiesFile.
 const maxCopiesFile = 1 << 20
