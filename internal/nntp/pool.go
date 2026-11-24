@@ -186,7 +186,45 @@ func (p *Pool) Close() error {
 // n < 1 counts as 1. The whole call is bounded like TestConnection. It
 // backs the "Test" button in the UI, which reports the number.
 func TestConnections(ctx context.Context, cfg Config, n int) (opened int, err error) {
-	return 0, errNotImplemented
+	n = max(n, 1)
+	timeout := cfg.ReadTimeout
+	if timeout <= 0 {
+		timeout = DefaultReadTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	conns := make([]*Conn, n)
+	errs := make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, err := Dial(ctx, cfg)
+			if err != nil {
+				errs[i] = fmt.Errorf("test connection: %w", err)
+				return
+			}
+			if _, err := c.Date(ctx); err != nil {
+				_ = c.Close()
+				errs[i] = fmt.Errorf("test connection: %w", err)
+				return
+			}
+			conns[i] = c
+		}()
+	}
+	wg.Wait()
+	for _, c := range conns {
+		if c != nil {
+			opened++
+			_ = c.Close()
+		}
+	}
+	if opened > 0 {
+		return opened, nil
+	}
+	return 0, errs[0]
 }
 
 // TestConnection dials the server, authenticates, sends DATE and QUIT. It
