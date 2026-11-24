@@ -180,6 +180,7 @@ func (e *Engine) postJob(ctx context.Context, j *job) (postproc.Job, error) {
 		Password:        j.rec.Password,
 		SizeBytes:       j.rec.SizeBytes,
 		MissingArticles: j.rec.MissingArticles,
+		DamagedArticles: j.damagedSegments(),
 		TotalArticles:   j.rec.TotalArticles,
 		Files:           make([]postproc.File, len(j.files)),
 		Start:           j.postStart,

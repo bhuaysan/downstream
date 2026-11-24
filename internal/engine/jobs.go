@@ -300,12 +300,17 @@ func (j *job) ending() bool {
 // damaged reports whether a delivered segment of the job was damaged.
 // The caller holds Engine.mu.
 func (j *job) damaged() bool {
+	return j.damagedSegments() > 0
+}
+
+// damagedSegments returns the delivered segments of the job whose data
+// was damaged, over all its files. The caller holds Engine.mu.
+func (j *job) damagedSegments() int {
+	n := 0
 	for _, f := range j.files {
-		if f.damaged > 0 {
-			return true
-		}
+		n += f.damaged
 	}
-	return false
+	return n
 }
 
 // leftBytes returns the NZB bytes still to download, held-back files
