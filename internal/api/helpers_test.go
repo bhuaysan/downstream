@@ -770,14 +770,28 @@ func xmlEscape(s string) string {
 }
 
 // buildNZB merges the files into one NZB document, in the given order, with
-// an optional title meta value.
+// an optional <meta type="title"> value.
 func buildNZB(t *testing.T, title string, files ...testFile) []byte {
+	t.Helper()
+	var meta [][2]string
+	if title != "" {
+		meta = [][2]string{{"title", title}}
+	}
+	return buildNZBMeta(t, meta, files...)
+}
+
+// buildNZBMeta is buildNZB with any <meta type="..."> values, in order.
+func buildNZBMeta(t *testing.T, meta [][2]string, files ...testFile) []byte {
 	t.Helper()
 	var b bytes.Buffer
 	b.WriteString(xml.Header)
 	fmt.Fprintf(&b, "<nzb xmlns=%q>\n", nzbNamespace)
-	if title != "" {
-		fmt.Fprintf(&b, "<head><meta type=\"title\">%s</meta></head>\n", xmlEscape(title))
+	if len(meta) > 0 {
+		b.WriteString("<head>")
+		for _, m := range meta {
+			fmt.Fprintf(&b, "<meta type=%q>%s</meta>", m[0], xmlEscape(m[1]))
+		}
+		b.WriteString("</head>\n")
 	}
 	for _, f := range files {
 		subject := fmt.Sprintf(`"%s" yEnc (1/%d)`, f.Name, f.segments())
