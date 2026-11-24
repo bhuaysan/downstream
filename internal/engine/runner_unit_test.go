@@ -71,8 +71,10 @@ func TestRefusals(t *testing.T) {
 
 // runner.go run: a work session that ends unreachable because of 502
 // replies counts toward refusing the account. With five 502 replies
-// already counted, one session of BODY commands answered with 502 makes
-// the server failed ("refused the service") instead of unreachable.
+// already counted, one work session whose BODY commands all get 502 (here
+// because the fake answers 502 at the greeting, which the pool returns
+// for every BODY) makes the server failed ("refused the service")
+// instead of unreachable.
 func TestRunnerFailsServerAfter502Session(t *testing.T) {
 	e, st := unitEngineWith(t, time.Hour)
 	ctx := t.Context()

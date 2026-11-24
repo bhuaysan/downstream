@@ -482,6 +482,13 @@ func (e *Engine) writerFor(j *job, f *jobFile) (*fileWriter, error) {
 	// to: never create it again under the old bits (doc.go "End of a
 	// download").
 	f.writer.mustExist = f.doneSegs > 0 && f.knownSize > 0
+	if f.writer.mustExist {
+		f.writer.ident = f.ident
+	} else {
+		// A file without done segments may be created anew: the identity
+		// of an earlier one says nothing about it.
+		f.ident = nil
+	}
 	return f.writer, nil
 }
 

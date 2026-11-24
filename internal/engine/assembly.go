@@ -46,9 +46,12 @@ type fileWriter struct {
 	maxSize   int64
 	knownSize int64
 	// mustExist: the file has done segments, so open never creates or
-	// resizes it. It must exist with knownSize; otherwise its data is
-	// lost, and open returns errCreate with ENOENT or errFileChanged.
+	// resizes it. It must exist with knownSize and, when ident is set, be
+	// that file unchanged (same inode and modification time); otherwise
+	// its data is lost, and open returns errCreate with ENOENT or
+	// errFileChanged.
 	mustExist bool
+	ident     fs.FileInfo
 
 	syncMu sync.Mutex
 
@@ -155,9 +158,9 @@ func (w *fileWriter) open(p yenc.Part) (*os.File, error) {
 		return nil, fmt.Errorf("%w %s: %w", errCreate, w.name, err)
 	}
 	if w.mustExist {
-		if fi, err := f.Stat(); err != nil || fi.Size() != w.knownSize {
+		if err := w.unchanged(f); err != nil {
 			_ = f.Close()
-			return nil, fmt.Errorf("%w: %s no longer has its size of %d bytes", errFileChanged, w.name, w.knownSize)
+			return nil, err
 		}
 	}
 	if err := preallocate(f, p.FileSize); err != nil {
@@ -166,6 +169,23 @@ func (w *fileWriter) open(p yenc.Part) (*os.File, error) {
 	}
 	w.f, w.fileSize = f, p.FileSize
 	return f, nil
+}
+
+// unchanged checks that the opened file f of a writer with mustExist has
+// the known size and, when ident is set, is that file unchanged. A stat
+// error is returned with errCreate, so it counts as a disk problem.
+func (w *fileWriter) unchanged(f *os.File) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("%w %s: stat: %w", errCreate, w.name, err)
+	}
+	switch {
+	case fi.Size() != w.knownSize:
+		return fmt.Errorf("%w: %s no longer has its size of %d bytes", errFileChanged, w.name, w.knownSize)
+	case w.ident != nil && (!os.SameFile(w.ident, fi) || !w.ident.ModTime().Equal(fi.ModTime())):
+		return fmt.Errorf("%w: %s was replaced or overwritten", errFileChanged, w.name)
+	}
+	return nil
 }
 
 // fits returns errBadPart when p does not fit the file. The caller holds

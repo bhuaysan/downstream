@@ -6,6 +6,8 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -386,17 +388,15 @@ func halfPart(h int, n int64) yenc.Part {
 // A file with done segments whose writer was closed (a reset of another
 // file, a failed DeleteJob, a restart) can vanish or be replaced before the
 // job writes to it again. The next write must not create a new,
-// zero-filled file under the old done bits: it fails like a vanished job
-// directory, which distrusts the job. A replacement that is opened is
-// found by intact, which compares the open file with the one this run
-// closed.
+// zero-filled file under the old done bits, nor write into a file that
+// was replaced or overwritten meanwhile: it fails like a vanished job
+// directory, which distrusts the job.
 func TestReopenedFileMustBeTheOneWritten(t *testing.T) {
 	const n = 100
 	tests := []struct {
 		name   string
 		change func(t *testing.T, path string)
-		// wantWriteErr: the write after the change fails as a lost file;
-		// otherwise it succeeds and intact reports the file as changed.
+		// wantWriteErr: the write after the change fails as a lost file.
 		wantWriteErr bool
 	}{
 		{"removed", func(t *testing.T, path string) {
@@ -414,6 +414,16 @@ func TestReopenedFileMustBeTheOneWritten(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, true},
+		{"overwritten in place, same size", func(t *testing.T, path string) {
+			if err := os.WriteFile(path, make([]byte, 2*n), 0o640); err != nil {
+				t.Fatal(err)
+			}
+			// Coarse timestamps must not hide the change.
+			later := time.Now().Add(time.Hour)
+			if err := os.Chtimes(path, later, later); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
 		{"replaced, same size", func(t *testing.T, path string) {
 			tmp := path + ".tmp"
 			if err := os.WriteFile(tmp, make([]byte, 2*n), 0o640); err != nil {
@@ -422,7 +432,7 @@ func TestReopenedFileMustBeTheOneWritten(t *testing.T) {
 			if err := os.Rename(tmp, path); err != nil {
 				t.Fatal(err)
 			}
-		}, false},
+		}, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -453,6 +463,8 @@ func TestReopenedFileMustBeTheOneWritten(t *testing.T) {
 			e.mu.Unlock()
 			path := unitFilePath(t, e, j, "c.bin")
 			tc.change(t, path)
+			_, statErr := os.Stat(path)
+			gone := errors.Is(statErr, fs.ErrNotExist)
 
 			l, err = e.acquire(ctx, tasks[1])
 			if err != nil {
@@ -464,8 +476,8 @@ func TestReopenedFileMustBeTheOneWritten(t *testing.T) {
 				if werr == nil || !fileLost(werr) || classifyWrite(ctx, werr) != outcomeRetry {
 					t.Fatalf("write after the change = %v; want an error that marks the file lost and retries", werr)
 				}
-				if fi, err := os.Stat(path); err == nil && fi.Size() == 2*n {
-					t.Errorf("the write re-created %s with the old size under the old done bits", path)
+				if _, err := os.Stat(path); gone && err == nil {
+					t.Errorf("the write re-created %s under the old done bits", path)
 				}
 				return
 			}
@@ -479,5 +491,51 @@ func TestReopenedFileMustBeTheOneWritten(t *testing.T) {
 				t.Error("intact = true for a file replaced while it was closed")
 			}
 		})
+	}
+}
+
+// A file that was open without done segments when its job was reset (its
+// first segment was still in flight) is created again afterwards. That is
+// not a change of a file this run wrote: once a segment of the new file is
+// done, the file is intact.
+func TestFileWithoutDoneSegmentsMayBeCreatedAgain(t *testing.T) {
+	const n = 100
+	e, _ := unitEngineWith(t, time.Hour)
+	j, tasks := unitTasks(t, e, oneFileTwoSegs, 2)
+	ctx := t.Context()
+
+	l, err := e.acquire(ctx, tasks[0])
+	if err != nil {
+		t.Fatalf("acquire: %v", err)
+	}
+	if err := l.writer.write(halfPart(0, n), 0); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	l.release() // not booked: the fetch was cancelled by a hold
+	e.mu.Lock()
+	f := j.files[0]
+	if err := closeFile(f); err != nil {
+		e.mu.Unlock()
+		t.Fatalf("closeFile: %v", err)
+	}
+	e.mu.Unlock()
+	if err := os.Remove(unitFilePath(t, e, j, "c.bin")); err != nil {
+		t.Fatal(err)
+	}
+
+	l, err = e.acquire(ctx, tasks[0])
+	if err != nil {
+		t.Fatalf("acquire again: %v", err)
+	}
+	if err := l.writer.write(halfPart(0, n), 0); err != nil {
+		t.Fatalf("write again: %v", err)
+	}
+	e.settle(ctx, tasks[0], e.sched.complete(tasks[0]), &delivery{server: "fake", bytes: n})
+	l.release()
+	e.mu.Lock()
+	ok := e.intact(j, f)
+	e.mu.Unlock()
+	if !ok {
+		t.Error("intact = false for a file created again before any of its segments was done")
 	}
 }

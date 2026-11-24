@@ -128,9 +128,9 @@
 //
 // Data of a running job can stop matching its done bits. The engine finds
 // it in four places: a write that cannot open its file because the job
-// directory vanished (ENOENT) or because a file with done segments is gone
-// or has another size (such a file is never created again under its old
-// bits), a checkpoint that finds an open file
+// directory vanished (ENOENT) or because a file with done segments is
+// gone, has another size or is no longer the file this run closed (such a
+// file is never created again under its old bits), a checkpoint that finds an open file
 // removed or replaced on disk, a failed fsync or close, and the check
 // before a job finishes, which closes its files and checks each one's
 // size and, for a file this run wrote, its inode and modification time
