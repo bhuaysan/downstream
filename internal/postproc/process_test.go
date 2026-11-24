@@ -2887,21 +2887,104 @@ func TestProcess_BadArticlesInPar2FilesAreNotChecked(t *testing.T) {
 
 func TestProcess_BadArticlesWithFakePar2Targets(t *testing.T) {
 	// With a fake par2 the protected files come only from its "Target:"
-	// lines; without any line, nothing is protected.
-	e := newProcEnv(t, fakePar2(t, `echo 'Target: "a.bin" - found.'; exit 0`))
+	// lines (also with the "INFO: " prefix of newer builds).
+	for _, line := range []string{`Target: "a.bin" - found.`, `INFO: Target: "a.bin" - found.`} {
+		e := newProcEnv(t, fakePar2(t, "echo '"+line+"'; exit 0"))
+		e.add("set.par2", []byte("index"))
+		e.add("a.bin", []byte("a"))
+		e.add("b.bin", []byte("b"))
+		e.setBad(map[string]int{"a.bin": 1})
+
+		out := e.process()
+		e.wantCompleted(t, out, e.dest())
+	}
+}
+
+func TestProcess_Par2OutputWithoutTargetLinesSkipsTheCheck(t *testing.T) {
+	// par2 printed no per-file line we know (another build or version):
+	// the check cannot tell what is protected, so it is skipped with a
+	// warning instead of failing every damaged job.
+	e := newProcEnv(t, fakePar2(t, `exit 0`))
 	e.add("set.par2", []byte("index"))
 	e.add("a.bin", []byte("a"))
-	e.add("b.bin", []byte("b"))
 	e.setBad(map[string]int{"a.bin": 1})
 
 	out := e.process()
-	e.wantCompleted(t, out, e.dest())
 
-	e2 := newProcEnv(t, fakePar2(t, `exit 0`))
+	e.wantCompleted(t, out, e.dest())
+	e.wantLog(t, stVerify, "warn", "per-file")
+}
+
+func TestProcess_ObfuscatedBadFileIsACopyOfAnIncompleteTarget(t *testing.T) {
+	// An obfuscated NZB name: par2 cannot tie the bad file to its target
+	// when no block of it is left, but a target of the set is missing.
+	// The repair decides; the bad copy is junk after it.
+	for _, onDisk := range []bool{false, true} {
+		t.Run(fmt.Sprintf("on disk=%v", onDisk), func(t *testing.T) {
+			e := newProcEnv(t, toolsWith(t, ToolPar2))
+			orig := makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 30, "a.bin", "b.bin")
+			if err := os.Remove(filepath.Join(e.job.Dir, "b.bin")); err != nil {
+				t.Fatal(err)
+			}
+			if onDisk {
+				writeTestFile(t, filepath.Join(e.job.Dir, "a8f7e6"), make([]byte, len(orig["b.bin"])))
+			}
+			e.scan()
+			if !onDisk {
+				e.job.Files = append(e.job.Files, File{Name: "a8f7e6"})
+			}
+			e.setBad(map[string]int{"a8f7e6": 25})
+
+			out := e.process()
+
+			e.wantCompleted(t, out, e.dest())
+			assertFiles(t, e.dest(), orig)
+		})
+	}
+}
+
+func TestProcess_MoreBadFilesThanIncompleteTargetsFail(t *testing.T) {
+	// One target is missing, but two unprotected files are bad: at least
+	// one of them is not protected.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 30, "a.bin", "b.bin")
+	if err := os.Remove(filepath.Join(e.job.Dir, "b.bin")); err != nil {
+		t.Fatal(err)
+	}
+	e.scan()
+	e.job.Files = append(e.job.Files, File{Name: "x1"}, File{Name: "x2"})
+	e.setBad(map[string]int{"x1": 3, "x2": 4})
+
+	out := e.process()
+
+	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotectedMany, "x1", 1))
+}
+
+func TestProcess_LooseMatchesAreNeitherProtectedNorJunk(t *testing.T) {
+	// "from several target files" and a match on a file that is itself a
+	// target of a set (a shared zero block) do not tie a file to a target:
+	// such files are content after the repair and are not protected.
+	verify := `printf '%s\n' 'Target: "a.bin" - damaged. Found 9 of 10 data blocks.' 'Target: "b.bin" - found.' 'File: "b.bin" - found 1 of 900 data blocks from "a.bin".' 'File: "z.img" - found 2 data blocks from several target files.' 'Repair is possible.'`
+	body := `case "$1" in v) ` + verify + `; exit 1;; r) exit 0;; esac`
+	e := newProcEnv(t, fakePar2(t, body))
+	e.add("set.par2", []byte("index"))
+	e.add("a.bin", []byte("a"))
+	e.add("b.bin", []byte("b"))
+	e.add("z.img", []byte("z"))
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), map[string][]byte{"a.bin": []byte("a"), "b.bin": []byte("b"), "z.img": []byte("z")})
+
+	e2 := newProcEnv(t, fakePar2(t, body))
 	e2.add("set.par2", []byte("index"))
 	e2.add("a.bin", []byte("a"))
-	e2.setBad(map[string]int{"a.bin": 1})
+	e2.add("b.bin", []byte("b"))
+	e2.add("z.img", []byte("z"))
+	e2.setBad(map[string]int{"z.img": 1, "a.bin": 1})
 
 	out = e2.process()
-	e2.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "a.bin"))
+
+	e2.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "z.img"))
 }

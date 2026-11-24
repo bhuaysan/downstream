@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // ErrUnsafePar2 means par2 reported a target file name that tried to
@@ -37,10 +38,12 @@ type Par2Result struct {
 	// Output is the tail of stdout and stderr, at most MaxOutput bytes.
 	Output []byte
 	// Targets are the files of the set par2 reported ("Target: ..."),
-	// on disk or not. Matched are other files that hold data of a target
-	// ("File: ... is a match for ...", "File: ... - found N [of M] data
-	// blocks ..."). Both are sorted.
-	Targets, Matched []string
+	// on disk or not; Incomplete those of them reported missing or
+	// damaged. Matched are the other files par2 tied to one target
+	// ("File: ... is a match for ...", "File: ... found N of M data
+	// blocks from ..."). Lists are sorted.
+	Targets, Incomplete []string
+	Matched             []Par2Match
 }
 
 // Verify runs "par2 v -q <index> <extra...>" in dir. extra are the other
@@ -87,7 +90,8 @@ func (t *Tools) runPar2(ctx context.Context, verb, dir, index string, extra []st
 	}
 	res := Par2Result{Code: Par2Code(code), NeedBlocks: -1, Output: tail(out, MaxOutput)}
 	// From the whole capture, not the tail: the per-file lines come first.
-	res.Targets, res.Matched = parseProtected(out)
+	pf := parseProtected(out)
+	res.Targets, res.Incomplete, res.Matched = pf.targets, pf.incomplete, pf.matched
 	// par2cmdline rewrites a file name that starts with "/" or contains
 	// "../" and says so, also with -q (docs/specs/external-tools.md,
 	// "Local checks"). Such a name is only in a hostile set, so the set is
@@ -173,26 +177,44 @@ func rewroteTargetName(out []byte) bool {
 	return false
 }
 
+// Par2Match is an extra file that par2 found data of one target in.
+type Par2Match struct {
+	File, Target string
+}
+
 // The per-file lines of par2 -q (docs/specs/external-tools.md, "Local
-// checks"). A name may hold a quote, so the name is everything up to the
-// last `" - ` of the line.
+// checks"). A name may hold a quote, so a name runs up to the last
+// `" - ` that the rest of the line fits. "found N data blocks from
+// several target files" ties a file to no target and is not matched.
 var (
-	par2TargetLine = regexp.MustCompile(`^Target: "(.*)" - `)
-	par2MatchLine  = regexp.MustCompile(`^File: "(.*)" - (?:is a match for "|found [0-9]+ (?:of [0-9]+ )?data blocks)`)
+	par2TargetLine = regexp.MustCompile(`^Target: "(.*)" - (found|damaged|missing)\b`)
+	par2MatchLine  = regexp.MustCompile(`^File: "(.*)" - (?:is a match for|found [0-9]+ (?:of [0-9]+ )?data blocks from) "(.*)"\.$`)
 )
 
-// parseProtected returns the targets and the matched files par2
-// reported. The text must start a line.
-func parseProtected(out []byte) (targets, matched []string) {
+// par2Files are the per-file lines of one par2 run.
+type par2Files struct {
+	targets, incomplete []string
+	matched             []Par2Match
+}
+
+// parseProtected parses the per-file lines of par2's output. The text
+// must start a line; newer builds put "INFO: " in front.
+func parseProtected(out []byte) par2Files {
+	var f par2Files
 	for _, line := range bytes.Split(out, []byte("\n")) {
-		line = bytes.TrimRight(line, "\r")
+		line = bytes.TrimPrefix(bytes.TrimRight(line, "\r"), []byte("INFO: "))
 		if m := par2TargetLine.FindSubmatch(line); m != nil {
-			targets = append(targets, string(m[1]))
+			f.targets = append(f.targets, string(m[1]))
+			if string(m[2]) != "found" {
+				f.incomplete = append(f.incomplete, string(m[1]))
+			}
 		} else if m := par2MatchLine.FindSubmatch(line); m != nil {
-			matched = append(matched, string(m[1]))
+			f.matched = append(f.matched, Par2Match{File: string(m[1]), Target: string(m[2])})
 		}
 	}
-	slices.Sort(targets)
-	slices.Sort(matched)
-	return slices.Compact(targets), slices.Compact(matched)
+	slices.Sort(f.targets)
+	slices.Sort(f.incomplete)
+	slices.SortFunc(f.matched, func(a, b Par2Match) int { return strings.Compare(a.File+"\x00"+a.Target, b.File+"\x00"+b.Target) })
+	f.targets, f.incomplete, f.matched = slices.Compact(f.targets), slices.Compact(f.incomplete), slices.Compact(f.matched)
+	return f
 }

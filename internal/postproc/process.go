@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path"
@@ -75,9 +76,10 @@ type run struct {
 	cleanup     bool
 	// backups are the par2 backups the repair of this run created.
 	backups []string
-	// matched are the files par2 found data of a target in (misnamed or
-	// damaged copies) in the sets that are repaired; after the repair
-	// the targets hold the data and what is left of these is junk.
+	// matched are copies of targets of the sets that are repaired: files
+	// par2 tied to one target, and bad files taken for renamed copies of
+	// incomplete targets (checkProtected). After the repair the targets
+	// hold the data and what is left of these is junk.
 	matched []string
 }
 
@@ -379,7 +381,8 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 
 	var toRepair []string
 	var need blockCount
-	protected := map[string]bool{}
+	var results []Par2Result
+	var repaired []Par2Match
 	for i, idx := range indexes {
 		ru.log(ctx, levelInfo, fmt.Sprintf("par2 v -q %s (and %d other files)", idx, len(extra)))
 		res, err := ru.p.deps.Tools.Verify(ctx, ru.j.Dir, argName(idx), extra)
@@ -387,17 +390,12 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 		if err != nil {
 			return nil, ru.par2Error(ctx, "Verify", err, res)
 		}
-		for _, n := range res.Targets {
-			protected[n] = true
-		}
-		for _, n := range res.Matched {
-			protected[n] = true
-		}
+		results = append(results, res)
 		switch res.Code {
 		case Par2Success:
 		case Par2RepairPossible:
 			toRepair = append(toRepair, idx)
-			ru.matched = append(ru.matched, res.Matched...)
+			repaired = append(repaired, res.Matched...)
 		case Par2RepairNotPossible:
 			need.add(res.NeedBlocks)
 		case par2NoCriticalData:
@@ -415,8 +413,22 @@ func (ru *run) verify(ctx context.Context) ([]string, error) {
 		ru.r.Progress(ru.j.ID, float64(i+1)/float64(len(indexes)))
 	}
 	// More blocks or a repair cannot fix a file that no set protects.
-	if err := ru.checkProtected(protected); err != nil {
+	copies, err := ru.checkProtected(ctx, results)
+	if err != nil {
 		return nil, err
+	}
+	if len(toRepair) > 0 {
+		// After the repair the targets hold the data: what is left of
+		// the copies par2 tied to a target of a repaired set, and of the
+		// bad files taken for renamed copies of incomplete targets, is
+		// junk. A file that is itself a target of a set never is.
+		targets := allTargets(results)
+		for _, m := range repaired {
+			if !targets[m.File] && !isPar2(m.File) {
+				ru.matched = append(ru.matched, m.File)
+			}
+		}
+		ru.matched = append(ru.matched, copies...)
 	}
 	if need.sets > 0 {
 		return nil, ru.askBlocks(ctx, need)
@@ -502,10 +514,60 @@ func par2Base(name string) string {
 	return strings.TrimSuffix(lower, ".par2")
 }
 
-// checkProtected fails the job when a file with bad articles is not in
-// protected, the files the verified par2 sets cover. par2 files are not
-// data: par2 copes with damaged ones itself.
-func (ru *run) checkProtected(protected map[string]bool) error {
+// allTargets returns the target names of all par2 results.
+func allTargets(results []Par2Result) map[string]bool {
+	t := map[string]bool{}
+	for _, r := range results {
+		for _, n := range r.Targets {
+			t[n] = true
+		}
+	}
+	return t
+}
+
+// checkProtected fails the job when a data file with bad articles is not
+// protected by a verified set: not a target, and not tied by par2 to a
+// target (a file that is itself a target of a set is never a copy of
+// another). par2 files are not data; par2 copes with damaged ones.
+//
+// par2 cannot tie a file to its target when no block of it is left (an
+// obfuscated name whose articles were all missing). So as long as the
+// unprotected bad files are no more than the incomplete targets that no
+// file accounts for, they are taken for renamed copies and the repair
+// decides; they are returned so cleanup drops them after the repair.
+// When par2 printed no per-file line at all, its output is not what we
+// know, and the check is skipped with a warning.
+func (ru *run) checkProtected(ctx context.Context, results []Par2Result) ([]string, error) {
+	targets := allTargets(results)
+	if len(targets) == 0 {
+		if slices.ContainsFunc(ru.j.Files, func(f File) bool { return f.BadArticles > 0 }) {
+			ru.log(ctx, levelWarn, "par2 printed no per-file lines, so files with missing or damaged articles could not be checked against the par2 sets.")
+		}
+		return nil, nil
+	}
+	protected := maps.Clone(targets)
+	accounted := map[string]bool{}
+	for _, r := range results {
+		for _, m := range r.Matched {
+			if !targets[m.File] {
+				protected[m.File] = true
+				accounted[m.Target] = true
+			}
+		}
+	}
+	nzbNames := make(map[string]bool, len(ru.j.Files))
+	for _, f := range ru.j.Files {
+		nzbNames[f.Name] = true
+	}
+	open := 0
+	for _, r := range results {
+		for _, t := range r.Incomplete {
+			if !accounted[t] && !nzbNames[t] {
+				accounted[t] = true
+				open++
+			}
+		}
+	}
 	var bad []string
 	for _, f := range ru.j.Files {
 		if f.BadArticles > 0 && !f.HeldBack && !protected[f.Name] &&
@@ -514,13 +576,17 @@ func (ru *run) checkProtected(protected map[string]bool) error {
 		}
 	}
 	slices.Sort(bad)
-	switch bad = slices.Compact(bad); len(bad) {
-	case 0:
-		return nil
-	case 1:
-		return fail(nil, reasonUnprotected, bad[0])
+	bad = slices.Compact(bad)
+	switch {
+	case len(bad) == 0:
+		return nil, nil
+	case len(bad) <= open:
+		ru.log(ctx, levelInfo, fmt.Sprintf("%s: par2 does not name it, but a file of the par2 set is missing or damaged; it is taken for a renamed copy.", strings.Join(bad, ", ")))
+		return bad, nil
+	case len(bad) == 1:
+		return nil, fail(nil, reasonUnprotected, bad[0])
 	}
-	return fail(nil, reasonUnprotectedMany, bad[0], len(bad)-1)
+	return nil, fail(nil, reasonUnprotectedMany, bad[0], len(bad)-1)
 }
 
 // heldBackVolumes returns the held-back par2 recovery volumes whose set

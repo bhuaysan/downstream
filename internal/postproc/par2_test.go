@@ -813,25 +813,31 @@ func TestPar2_ContextEndsToolThatLeavesAChildBehind(t *testing.T) {
 func TestParseProtected(t *testing.T) {
 	// par2 -q prints one line per target and per extra file that holds
 	// data (docs/specs/external-tools.md, "Local checks").
+	m := func(file, target string) Par2Match { return Par2Match{File: file, Target: target} }
 	tests := []struct {
-		name             string
-		out              string
-		targets, matched []string
+		name       string
+		out        string
+		targets    []string
+		incomplete []string
+		matched    []Par2Match
 	}{
-		{"targets", "Loading \"set.par2\".\nTarget: \"b.bin\" - found.\nTarget: \"a b.bin\" - damaged. Found 9 of 10 data blocks.\nTarget: \"c.bin\" - missing.\n", []string{"a b.bin", "b.bin", "c.bin"}, nil},
-		{"misnamed file", "Target: \"b.bin\" - missing.\nFile: \"obf123\" - is a match for \"b.bin\".\n", []string{"b.bin"}, []string{"obf123"}},
-		{"file with some blocks", "File: \"part\" - found 3 data blocks from several target files.\n", nil, []string{"part"}},
-		{"damaged misnamed file", "File: \"obf123\" - found 24 of 25 data blocks from \"b.bin\".\n", nil, []string{"obf123"}},
-		{"file without data", "File: \"c.bin\" - no data found.\n", nil, nil},
-		{"not at the line start", "x Target: \"evil\" - found.\n", nil, nil},
-		{"quote in a name", "Target: \"a\"b.bin\" - found.\n", []string{"a\"b.bin"}, nil},
-		{"CRLF", "Target: \"w.bin\" - found.\r\n", []string{"w.bin"}, nil},
+		{"targets", "Loading \"set.par2\".\nTarget: \"b.bin\" - found.\nTarget: \"a b.bin\" - damaged. Found 9 of 10 data blocks.\nTarget: \"c.bin\" - missing.\n",
+			[]string{"a b.bin", "b.bin", "c.bin"}, []string{"a b.bin", "c.bin"}, nil},
+		{"misnamed file", "Target: \"b.bin\" - missing.\nFile: \"obf123\" - is a match for \"b.bin\".\n",
+			[]string{"b.bin"}, []string{"b.bin"}, []Par2Match{m("obf123", "b.bin")}},
+		{"damaged misnamed file", "File: \"obf123\" - found 24 of 25 data blocks from \"b.bin\".\n", nil, nil, []Par2Match{m("obf123", "b.bin")}},
+		{"several targets is no match", "File: \"part\" - found 3 data blocks from several target files.\n", nil, nil, nil},
+		{"file without data", "File: \"c.bin\" - no data found.\n", nil, nil, nil},
+		{"not at the line start", "x Target: \"evil\" - found.\n", nil, nil, nil},
+		{"INFO prefix", "INFO: Target: \"i.bin\" - found.\n", []string{"i.bin"}, nil, nil},
+		{"quote in a name", "Target: \"a\"b.bin\" - found.\n", []string{"a\"b.bin"}, nil, nil},
+		{"CRLF", "Target: \"w.bin\" - found.\r\n", []string{"w.bin"}, nil, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			targets, matched := parseProtected([]byte(tt.out))
-			if !slices.Equal(targets, tt.targets) || !slices.Equal(matched, tt.matched) {
-				t.Errorf("parseProtected = %q, %q, want %q, %q", targets, matched, tt.targets, tt.matched)
+			got := parseProtected([]byte(tt.out))
+			if !slices.Equal(got.targets, tt.targets) || !slices.Equal(got.incomplete, tt.incomplete) || !slices.Equal(got.matched, tt.matched) {
+				t.Errorf("parseProtected = %+v, want targets %q incomplete %q matched %v", got, tt.targets, tt.incomplete, tt.matched)
 			}
 		})
 	}
@@ -853,7 +859,7 @@ func TestVerifyReportsProtectedFiles(t *testing.T) {
 	if want := []string{"a.bin", "b.bin"}; !slices.Equal(res.Targets, want) {
 		t.Errorf("Targets = %q, want %q\n%s", res.Targets, want, res.Output)
 	}
-	if want := []string{"obf"}; !slices.Equal(res.Matched, want) {
+	if want := []Par2Match{{File: "obf", Target: "b.bin"}}; !slices.Equal(res.Matched, want) {
 		t.Errorf("Matched = %q, want %q\n%s", res.Matched, want, res.Output)
 	}
 }
