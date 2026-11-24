@@ -23,13 +23,16 @@ func TestExtract_BracketedArchiveNames(t *testing.T) {
 		for name, content := range map[string][]byte{
 			"Show [1].7z":    want,
 			"Show 1.7z":      decoy, // what the class [1] would match
-			"Show [a-z].7z":  decoy,
+			"Show [a-z].7z":  []byte("class name content\n"),
 			"Show x.7z":      decoy, // what the class [a-z] would match
-			"Show [x265].7z": decoy,
+			"Show [x265].7z": []byte("x265 content\n"),
+			"Show 2.7z":      decoy, // what the class [x265] would match
 		} {
 			make7zNamed(t, bin, dir, name, content)
 		}
-		for _, first := range []string{"Show [1].7z", "Show [a-z].7z"} {
+		for first, wantContent := range map[string][]byte{
+			"Show [1].7z": want, "Show [a-z].7z": []byte("class name content\n"), "Show [x265].7z": []byte("x265 content\n"),
+		} {
 			t.Run(first, func(t *testing.T) {
 				out := mkDest(t, dir, first)
 				set := ArchiveSet{Format: Format7z, First: first, Volumes: []string{first}}
@@ -44,11 +47,8 @@ func TestExtract_BracketedArchiveNames(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if first == "Show [1].7z" && !bytes.Equal(got, want) {
-					t.Errorf("content = %q, want %q (the decoy was extracted)", got, want)
-				}
-				if first == "Show [a-z].7z" && !bytes.Equal(got, decoy) {
-					t.Errorf("content = %q, want the content of the archive named exactly like this", got)
+				if !bytes.Equal(got, wantContent) {
+					t.Errorf("content = %q, want %q (another archive was extracted)", got, wantContent)
 				}
 			})
 		}
