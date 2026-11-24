@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 )
 
 const (
+	errHistoryGone = "This item is no longer in the history."
 	msgJobInQueue  = "The job is still in the queue. Remove it from the queue instead."
 	msgCannotRetry = "This job cannot be retried from that step. Only failed jobs can be retried, and not from a later step than the one that failed."
 )
@@ -62,8 +64,11 @@ func (h *handlers) listHistory(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteHistory serves DELETE /api/history/{id}?deleteFiles=: removes the
-// finished job and answers 204. With deleteFiles=true it then removes the
-// output folder of a completed job, or the job folder of a failed one.
+// finished job and answers 204. With deleteFiles=true the files go first:
+// the output folder of a completed job, or the job folder of a failed one.
+// If that fails the entry is still there (500), so the call can be
+// repeated. Files that are not ours to delete are kept with a warning in
+// the log and the entry is still removed, so it never gets stuck.
 func (h *handlers) deleteHistory(w http.ResponseWriter, r *http.Request) {
 	deleteFiles := false
 	switch v := r.URL.Query().Get("deleteFiles"); v {
@@ -74,9 +79,19 @@ func (h *handlers) deleteHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `deleteFiles must be "true" or "false".`)
 		return
 	}
-	entry, job, err := h.deps.Store.DeleteHistory(r.Context(), chi.URLParam(r, "id"))
+	ctx := r.Context()
+	id := chi.URLParam(r, "id")
+	job, err := h.deps.Store.Job(ctx, id)
+	if err == nil && job.Position >= 0 {
+		writeError(w, http.StatusConflict, msgJobInQueue)
+		return
+	}
+	var entry store.HistoryEntry
+	if err == nil {
+		entry, err = h.deps.Store.HistoryEntry(ctx, id)
+	}
 	if err != nil {
-		h.failConflict(w, r, err, msgJobInQueue, fmt.Errorf("delete history: %w", err))
+		h.failHistory(w, r, err)
 		return
 	}
 	if deleteFiles {
@@ -85,7 +100,23 @@ func (h *handlers) deleteHistory(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if _, _, err := h.deps.Store.DeleteHistory(ctx, id); err != nil {
+		h.failHistory(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// failHistory answers the store errors of the history routes.
+func (h *handlers) failHistory(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, errHistoryGone)
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, msgJobInQueue)
+	default:
+		h.fail(w, r, fmt.Errorf("delete history: %w", err))
+	}
 }
 
 // removeJobFiles deletes the files of a finished job. A path that is not
@@ -97,21 +128,24 @@ func (h *handlers) removeJobFiles(r *http.Request, entry store.HistoryEntry, job
 	if err != nil {
 		return fmt.Errorf("read paths: %w", err)
 	}
+	ctx := r.Context()
+	keep := func(ctx context.Context, reason string) error {
+		h.log.WarnContext(ctx, "history delete: "+reason+", files kept", "job", job.ID)
+		return nil
+	}
 	var target string
 	if entry.Status == store.StateCompleted {
 		target = entry.OutputPath
 		if !inside(paths.Completed, target) {
-			h.log.WarnContext(r.Context(), "history delete: output path is outside the completed folder, files kept",
-				"job", job.ID)
-			return nil
+			return keep(ctx, "output path is not inside the completed folder")
 		}
 	} else {
 		if job.Dir == "" || !filepath.IsLocal(job.Dir) {
-			return nil
+			return keep(ctx, "the job folder name is not a local name")
 		}
 		target = filepath.Join(paths.Incomplete, job.Dir)
 		if !inside(paths.Incomplete, target) {
-			return nil
+			return keep(ctx, "the job folder is not inside the incomplete folder")
 		}
 	}
 	if err := os.RemoveAll(target); err != nil {

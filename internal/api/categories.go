@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 const (
 	msgCategoryTaken   = "A category with this name already exists."
+	errCategoryGone    = "This category no longer exists."
 	msgDefaultCategory = "The Default category cannot be deleted."
 )
 
@@ -57,6 +59,16 @@ func decodeCategoryInput(w http.ResponseWriter, r *http.Request) (in store.Categ
 
 // createCategory serves POST /api/categories: 201 with the categoryDTO,
 // 409 when the name is taken (ignoring case).
+// failCategory answers the store errors of the category routes; conflict
+// is the message for store.ErrConflict.
+func (h *handlers) failCategory(w http.ResponseWriter, r *http.Request, err error, conflict string, what string) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, errCategoryGone)
+		return
+	}
+	h.failConflict(w, r, err, conflict, fmt.Errorf("%s: %w", what, err))
+}
+
 func (h *handlers) createCategory(w http.ResponseWriter, r *http.Request) {
 	in, ok := decodeCategoryInput(w, r)
 	if !ok {
@@ -78,7 +90,7 @@ func (h *handlers) updateCategory(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := h.deps.Store.UpdateCategory(r.Context(), chi.URLParam(r, "id"), in)
 	if err != nil {
-		h.failConflict(w, r, err, msgCategoryTaken, fmt.Errorf("update category: %w", err))
+		h.failCategory(w, r, err, msgCategoryTaken, "update category")
 		return
 	}
 	h.categoriesChanged(r)
@@ -90,7 +102,7 @@ func (h *handlers) updateCategory(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) deleteCategory(w http.ResponseWriter, r *http.Request) {
 	err := h.deps.Store.DeleteCategory(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		h.failConflict(w, r, err, msgDefaultCategory, fmt.Errorf("delete category: %w", err))
+		h.failCategory(w, r, err, msgDefaultCategory, "delete category")
 		return
 	}
 	h.categoriesChanged(r)
