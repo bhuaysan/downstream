@@ -2978,6 +2978,9 @@ func TestProcess_LooseMatchesAreNeitherProtectedNorJunk(t *testing.T) {
 	e.add("a.bin", []byte("a"))
 	e.add("b.bin", []byte("b"))
 	e.add("z.img", []byte("z"))
+	// b.bin is damaged and tied to a.bin, but it is itself a target: it
+	// is not a copy and stays content.
+	e.setBad(map[string]int{"b.bin": 1})
 
 	out := e.process()
 
@@ -3028,4 +3031,21 @@ func TestProcess_AnIntactFileTiedToATargetIsNotJunk(t *testing.T) {
 
 	e.wantCompleted(t, out, e.dest())
 	assertFiles(t, e.dest(), map[string][]byte{"movie.mkv": []byte("movie"), "sample.mkv": []byte("sample")})
+}
+
+func TestProcess_UnprotectedFileFailsInVerifyingWhenTheSetIsComplete(t *testing.T) {
+	// Every set verifies complete, so par2 named every target: the check
+	// runs right after the verify and fails before anything changes.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 10, "a.bin", "b.bin")
+	e.add("c.bin", []byte("c data"))
+	e.scan()
+	e.setBad(map[string]int{"c.bin": 1})
+	before := e.before()
+
+	out := e.process()
+
+	e.wantStages(t, stVerify)
+	e.wantFailed(t, out, stVerify, fmt.Sprintf(reasonUnprotected, "c.bin"))
+	e.wantDirIs(t, before)
 }
