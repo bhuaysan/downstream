@@ -11,10 +11,12 @@ package engine_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
 	"downstream/internal/engine"
+	"downstream/internal/nntp/nntptest"
 	"downstream/internal/postproc"
 	"downstream/internal/store"
 )
@@ -321,6 +323,147 @@ func TestPostProcBadArticlesReleasedVolume(t *testing.T) {
 	env.assertFile(t, id, data)
 	env.assertFile(t, id, idx)
 	env.assertAbsent(t, id, v2.Name)
+	g.open()
+	env.waitCompleted(t, r, id)
+}
+
+// baSlowServer is dmgServer with a delay before every response, so a test
+// can stop or disturb the engine in the middle of a download.
+func baSlowServer(t *testing.T, delay time.Duration, files []e2eFile, damage, missing map[string][]int) *nntptest.Server {
+	t.Helper()
+	srv := nntptest.Start(t, nntptest.Config{Delay: delay})
+	for _, f := range files {
+		for i, art := range f.Post.Articles {
+			switch {
+			case dmgHas(missing[f.Name], i):
+				continue
+			case dmgHas(damage[f.Name], i):
+				srv.AddArticle(art.MessageID, e2eBreakCRC(t, art.Body))
+			default:
+				srv.AddArticle(art.MessageID, art.Body)
+			}
+		}
+	}
+	return srv
+}
+
+// baStoredFile returns the stored file of the job called name.
+func baStoredFile(t *testing.T, env *e2eEnv, id, name string) store.JobFile {
+	t.Helper()
+	for _, f := range env.jobFiles(t, id) {
+		if f.Name == name {
+			return f
+		}
+	}
+	t.Fatalf("job %s has no stored file %s", id, name)
+	return store.JobFile{}
+}
+
+// doc.go "Resume": a graceful stop saves a checkpoint, and the missing
+// bits and the damaged counters are part of it. The engine rebuilds the
+// per-file counters from the stored bitmaps at the start (buildJob), then
+// goes on counting. So a restart in the middle of a download, with some
+// articles already missing and damaged before the stop and more of them in
+// the same and another file after it, ends with BadArticles = all of them,
+// matching the stored bitmaps.
+func TestPostProcBadArticlesRestartMidDownload(t *testing.T) {
+	env := e2eNewEnv(t)
+	a := e2eNewFile("a.bin", 400_000, 8_000, 921) // 50 segments
+	b := e2eNewFile("b.bin", 160_000, 8_000, 922) // 20 segments
+	files := []e2eFile{a, b}
+	// Segments are handed out in order, a.bin first: 0, 1 and 3 are seen
+	// before the stop, 40, 45 and all of b.bin after it.
+	damage := map[string][]int{"a.bin": {3, 45}, "b.bin": {5}}
+	missing := map[string][]int{"a.bin": {0, 1, 40}, "b.bin": {2}}
+	want := baWant(files, damage, missing)
+	srv := baSlowServer(t, 20*time.Millisecond, files, damage, missing)
+	env.addServer(t, srv, "Primary", 0, 2)
+
+	fk1 := newPPFake(t, env)
+	r1 := ppStart(t, env, fk1)
+	id := e2eAdd(t, r1.eng, engine.AddRequest{Data: e2eNZB(t, "Bad Articles Mid Download", files...)}).ID
+	handled := func() int {
+		f := baStoredFile(t, env, id, "a.bin")
+		return f.Done.Count() + f.Missing.Count()
+	}
+	e2eWait(t, r1, e2eWaitTimeout, "the early bad articles of a.bin to be saved", func() (bool, string) {
+		f := baStoredFile(t, env, id, "a.bin")
+		return f.Missing.Has(0) && f.Missing.Has(1) && f.Damaged == 1 && handled() >= 8, fmt.Sprintf("missing %d, damaged %d", f.Missing.Count(), f.Damaged)
+	})
+	if handled() >= 36 {
+		t.Fatal("a.bin was nearly finished before the stop; the test needs the download in progress")
+	}
+	r1.stop(t)
+	if got := fk1.count(); got != 0 {
+		t.Fatalf("Process was called %d times before the restart, want 0 (the download was not finished)", got)
+	}
+	if f := baStoredFile(t, env, id, "a.bin"); f.Missing.Has(40) || f.Missing.Count() != 2 || f.Damaged != 1 {
+		t.Fatalf("stored a.bin after the stop: missing %d (bit 40 %v), damaged %d; want exactly the 2 early missing and 1 damaged article, the rest still to come",
+			f.Missing.Count(), f.Missing.Has(40), f.Damaged)
+	}
+
+	fk2 := newPPFake(t, env)
+	g := fk2.gate()
+	fk2.scripts = []ppFunc{baHold(fk2, g)}
+	r2 := ppStart(t, env, fk2)
+	ppAwait(t, env, r2, id, g, "verifying after the restart")
+	if got := fk2.count(); got != 1 {
+		t.Fatalf("Process was called %d times after the restart, want 1", got)
+	}
+	baCheck(t, env, id, fk2.call(0).Job, want)
+	g.open()
+	env.waitCompleted(t, r2, id)
+}
+
+// recovery.go resetFiles: ResumeJob resets a file that is not intact: its
+// done bits, damaged counter and byte count are cleared and every segment
+// without a missing bit is fetched again. The missing bits stay (no server
+// has those articles), so they still count; the old damage is gone and
+// only damage seen in the second download counts. Here a.bin has segment 0
+// missing and segment 1 damaged, is replaced on disk during the download
+// and is resumed. The server now serves segment 1 intact and segment 2
+// damaged: BadArticles = 1 missing + 1 damaged, not 3.
+func TestPostProcBadArticlesResumeJobResetsDamageKeepsMissing(t *testing.T) {
+	env := e2eNewEnv(t)
+	a := e2eNewFile("a.bin", 400_000, 8_000, 931) // 50 segments
+	files := []e2eFile{a}
+	srv := baSlowServer(t, 20*time.Millisecond, files, map[string][]int{"a.bin": {1}}, map[string][]int{"a.bin": {0}})
+	env.addServer(t, srv, "Primary", 0, 2)
+
+	fk := newPPFake(t, env)
+	g := fk.gate()
+	fk.scripts = []ppFunc{baHold(fk, g)}
+	r := ppStart(t, env, fk)
+	id := e2eAdd(t, r.eng, engine.AddRequest{Data: e2eNZB(t, "Bad Articles Reset", files...)}).ID
+	e2eWait(t, r, e2eWaitTimeout, "the first segments to be saved", func() (bool, string) {
+		f := baStoredFile(t, env, id, a.Name)
+		return f.Missing.Has(0) && f.Done.Has(1) && f.Done.Has(2) && f.Damaged == 1, fmt.Sprintf("missing %d, damaged %d, done %d", f.Missing.Count(), f.Damaged, f.Done.Count())
+	})
+	if f := baStoredFile(t, env, id, a.Name); f.Done.Count() >= a.segments()-1 {
+		t.Fatal("a.bin was finished before its file could be replaced; the test needs it in progress")
+	}
+	path := env.filePath(t, id, a.Name)
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	e2eReplace(t, path, content) // the same bytes, but another file
+	e2eWaitPausedForReset(t, env, r, id)
+
+	// The second download sees other damage than the first.
+	srv.AddArticle(a.article(1).MessageID, a.article(1).Body)
+	srv.AddArticle(a.article(2).MessageID, e2eBreakCRC(t, a.article(2).Body))
+	e2eResume(t, r, id)
+	ppAwait(t, env, r, id, g, "verifying after the resume")
+
+	pj := fk.call(0).Job
+	baCheck(t, env, id, pj, map[string]int{a.Name: 2})
+	if pj.DamagedArticles != 1 || pj.MissingArticles != 1 {
+		t.Errorf("Job.DamagedArticles = %d, MissingArticles = %d, want 1 and 1", pj.DamagedArticles, pj.MissingArticles)
+	}
+	if f := baStoredFile(t, env, id, a.Name); !f.Missing.Has(0) || f.Missing.Count() != 1 || f.Damaged != 1 {
+		t.Errorf("stored a.bin: missing %d (bit 0 %v), damaged %d; want only bit 0 missing and 1 damaged", f.Missing.Count(), f.Missing.Has(0), f.Damaged)
+	}
 	g.open()
 	env.waitCompleted(t, r, id)
 }
