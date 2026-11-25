@@ -29,7 +29,7 @@ How a parsed query is turned into Newznab requests, and how results are matched 
 
 `source:`, `hdr:` and `audio:` are not in the M4 roadmap list but the D1 UI already offers them (operator completion and facets), so the parser supports them.
 
-All parts combine with AND. Several **positive** values of the same operator combine with OR, whether they are written as a list (`res:1080p,2160p`) or repeated (`res:1080p res:2160p`): picking two facet values of one kind adds two operators, and the user means "either".
+All parts combine with AND. Several **positive** values of the same value operator (`res`, `source`, `codec`, `hdr`, `audio`, `group`, `cat`, `indexer`) combine with OR, whether they are written as a list (`res:1080p,2160p`) or repeated (`res:1080p res:2160p`): picking two facet values of one kind adds two operators, and the user means "either".
 
 ## Tokenization
 
@@ -41,7 +41,7 @@ The parser walks the query once, left to right, and produces tokens. Offsets are
 4. A token of the form `name:value`, where `name` is one or more ASCII letters, is an **operator** when `name` (case-insensitive) is one of the operators above.
    - The value may be quoted: `group:"Some Group"` reads to the next `"` like a phrase (rule 3, same problem when unterminated).
    - An empty value (`res:` at the end, or followed by whitespace) adds the problem `res: needs a value, like res:1080p.` (the example is the operator's example from the table above) and the token is dropped.
-   - When `name` is not a known operator, the whole token is free text and the problem `"name" is not an operator. Searching for it as text.` is added. This keeps titles like `Mission:Impossible` searchable.
+   - When `name` is not a known operator, the whole token is free text and the problem `"name" is not an operator. Searching for it as text.` is added (`name` lowercased). This keeps titles like `Mission:Impossible` searchable.
 5. A token that matches `s<season>` or `s<season>e<episode>` (case-insensitive, season 1–3 digits, episode 1–4 digits, nothing else in the token) is a **season/episode** marker. `s02e05`, `S2E5` and `s2024e131` are markers; `s02e05e06` and `s02-e05` are free text.
 6. Everything else is a **word**.
 
@@ -53,16 +53,18 @@ Diacritics are not folded (`amélie` does not match `Amelie`). Release names are
 
 A problem is `{start, end, message}`. `start` and `end` are offsets into the query in **UTF-16 code units**, `end` exclusive, as JavaScript string indices count them. The Go parser works on bytes and converts (a rune above U+FFFF counts 2). Problems are sorted by `start`.
 
-- The span covers the token that has the problem, from its first character (including a leading `-`) to its last. For a bad item in a list (`res:1080p,999p`) the span covers only that item (`999p`).
+- The span covers the token that has the problem, from its first character (including a leading `-`) to its last, and the free text is the whole token (rows 42, 46). Only for a bad item in a real list (`res:1080p,999p`, a comma present) the span and the free text cover just that item (`999p`).
 - **A part with a problem counts as free text** (docs/api.md): its text, without a leading `-`, is normalized like a word (rule 6) and added to the positive words. So `size:2` searches for the words `size` and `2` and usually finds nothing, which is what the user sees together with the underline. A negated bad part becomes an excluded word instead.
 - Exceptions, where the part is dropped instead: an empty value (nothing to search for), a value that conflicts with an earlier one (the earlier one stays), and the "missing closing quote" problem (the phrase is used as written).
-- The search runs whatever the problems are. A query with no usable part at all (empty, or only dropped parts) still runs and asks each indexer for its newest releases.
+- The search runs whatever the problems are. A query whose parts were all dropped (`res:`) still runs and asks each indexer for its newest releases. An empty or whitespace-only query never reaches the parser: the API answers 400 (docs/api.md). `Parse` still handles it (row 61).
 
 Messages are plain sentences for the UI, shown as they are. The messages below are the contract; tests compare them exactly.
 
 ## Operators
 
 `opnorm(x)` below means: lowercase, then keep only letters, digits and `+`. Values are compared after `opnorm` on both sides, so `source:WEB-DL`, `source:web-dl` and `source:webdl` are the same.
+
+In the value tables, the **first** accepted spelling is the canonical operator spelling: facets emit exactly it (`source:web-dl`, `codec:h265`, `audio:dts-hd`), and tests compare it as text. The other spellings are matched after `opnorm`.
 
 Negation per operator:
 
@@ -88,7 +90,7 @@ size:<N   size:<=N   size:>N   size:>=N   size:N-M
   - No unit or not a number (`size:2`, `size:abc`): `size: needs a number with a unit, like 2GB.`
   - A bare value without `<`, `>` or a range (`size:4gb`): `size: needs <, > or a range, like size:>2gb or size:1gb-4gb.`
   - A range whose start is above its end: `size: the first number must be the smaller one.`
-- Several `size:` parts narrow each other (AND, the only operator where repeats do not mean OR): `size:>1gb size:<4gb` is 1–4 GB. An empty intersection is not a problem; it simply finds nothing.
+- Several `size:` parts narrow each other (AND, like `age:`; repeats of `season`, `ep`, `imdb` and `year` conflict instead, see below): `size:>1gb size:<4gb` is 1–4 GB. An empty intersection is not a problem; it simply finds nothing.
 - Newznab has no size parameter: always filtered locally.
 
 ### `age:`
@@ -99,7 +101,7 @@ age:<N   age:<=N   age:>N   age:>=N   age:N-M
 
 - `N` is a whole number followed by a unit: `h` (hour), `d` (day), `w` (7 days), `m` (30 days), `y` (365 days). `age:<7d` means posted less than 7 days ago; `age:>30d` means older than 30 days.
 - Problems mirror `size:`: `age: needs a number with a unit, like 7d.`, `age: needs <, > or a range, like age:<7d or age:1d-7d.`, `age: the first number must be the smaller one.` Repeats narrow each other like `size:`.
-- Mapping: an upper age limit (`<`, `<=`, the end of a range) is sent as Newznab `maxage` in whole days, rounded up, and also filtered locally to the hour. A lower limit is local only. Age is measured from the result's post date (search.md, "Results").
+- Mapping: an upper age limit (`<`, `<=`, the end of a range) is sent as Newznab `maxage` in whole days, rounded up, and also filtered locally to the hour. A lower limit is local only. `Query.Age` is in seconds; the local filter compares to the second. Age is measured from the result's post date (search.md, "Dedupe": the earliest post date of the sources).
 
 ### `cat:`
 
@@ -128,14 +130,14 @@ Comma lists and repeats are OR. Each value is resolved in this order:
 Unknown value: `"foo" is not a category. Try cat:movies, cat:tv or a category from Settings.` (free text).
 
 Mapping:
-- Newznab ids and aliases: sent as the `cat` parameter (comma list), keeping only ids that appear in that indexer's `caps` (a parent id that is in caps counts for its subcategories). If none of the ids is in caps, `cat` is not sent to that indexer and the filter works locally only.
+- Newznab ids and aliases: sent as the `cat` parameter (comma list), keeping only ids that appear in that indexer's caps tree as a category or subcategory (`indexer.Caps.HasCategory`). If none of the ids is in caps, `cat` is not sent to that indexer and the filter works locally only.
 - A Downstream category: its `indexerCategories` are sent like ids. Locally a result matches when its `suggestedCategory` is that category (search.md, "Suggested category"). A category without `indexerCategories` (Default) filters locally only.
 - Locally, a result matches Newznab ids when any of its Newznab category ids (from any source) equals one of the ids or is a subcategory of one (same thousand, parent id ends in `000`).
 - `-cat:` is local only.
 
 ### `res:`
 
-Values: `480p`, `576p`, `720p`, `1080p`, `2160p`. Accepted spellings: with or without `p` (`1080`), `4k` and `uhd` for `2160p`, `sd` for `480p,576p`. Unknown: `"999p" is not a resolution. Use 480p, 576p, 720p, 1080p or 2160p.`
+Values (and operator spellings): `480p`, `576p`, `720p`, `1080p`, `2160p`. Other accepted spellings: with or without `p` (`1080`), `4k` and `uhd` for `2160p`, `sd` for `480p,576p`. Unknown: `"999p" is not a resolution. Use 480p, 576p, 720p, 1080p or 2160p.`
 
 ### `source:`
 
@@ -143,7 +145,7 @@ Values: `480p`, `576p`, `720p`, `1080p`, `2160p`. Accepted spellings: with or wi
 |---|---|
 | Remux | `remux` |
 | BluRay | `bluray`, `bdrip`, `brrip`, `bd` |
-| WEB-DL | `webdl`, `web` |
+| WEB-DL | `web-dl`, `webdl`, `web` |
 | WEBRip | `webrip` |
 | HDTV | `hdtv` |
 | DVDRip | `dvdrip` |
@@ -184,7 +186,7 @@ A release can carry several (`DV HDR10`); it matches when any of them is listed.
 | AC3 | `ac3`, `dd` |
 | EAC3 | `eac3`, `ddp`, `dd+` |
 | DTS | `dts` |
-| DTS-HD MA | `dtshdma`, `dtshd`, `dtsma` |
+| DTS-HD MA | `dts-hd`, `dtshdma`, `dtsma` |
 | DTS:X | `dtsx` |
 | TrueHD | `truehd` |
 | Atmos | `atmos` |
@@ -208,17 +210,17 @@ Matches an enabled indexer by id or by `opnorm(name)`. The search asks only the 
 - `season:N` and `ep:N` take a whole number (`season:0` is specials). Not a number: `season: needs a number, like season:2.` / `ep: needs a number, like ep:5.`
 - A second value for the same field that differs from the first (`s02 season:3`, `ep:5 ep:6`) adds `season: is already set to 2.` / `ep: is already set to 5.` on the later part, which is dropped. Equal repeats are fine.
 - `ep:` without a season is allowed and matches by episode only.
-- Mapping: `tvsearch` with `season` and `ep` when the indexer's caps list `tv-search` with those params; otherwise the marker text (`S02E05`, `S02`) is appended to `q` of a plain `search`. Always filtered locally too: a result matches when its parsed season equals the season and, if an episode is set, its parsed episode equals the episode. A season pack (`S02` with no episode in the name) matches a season-only query but not a query with an episode.
+- Mapping (the same rule as search.md, "Planning"): with a season or episode set, `tvsearch` is used when caps list `tv-search` as available, else `search`. `season` is sent when the function is `tvsearch`, caps list `season` and the season is not 0; `ep` likewise, and only together with `season`. Whenever the season (or the episode, with a season set) is not sent as a parameter, the marker text (`S02E05`, `S02`, `S00E01`, two-digit padded) is appended to `q`. An `ep:` without a season is never sent and is filtered locally only. Always filtered locally too: a result matches when its parsed season equals the season and, if an episode is set, its parsed episode equals the episode. A season pack (`S02` with no episode in the name) matches a season-only query but not a query with an episode.
 
 ### `imdb:`
 
 `imdb:tt1234567` or `imdb:1234567`, 7 or 8 digits. Not valid: `imdb: needs an IMDb id, like imdb:tt3230854.` A second, different value: `imdb: is already set to tt3230854.`
 
-Mapping: sent as `imdbid` (digits, without `tt`) using `movie` when the query has no season/episode and caps list `movie-search` with `imdbid`, or `tvsearch` when it has a season/episode and caps list `tv-search` with `imdbid`. When the id is sent, `q` is not sent; the words still filter locally. An indexer that cannot take `imdbid` is asked with the words as `q`, or, when the query has no words, not asked at all and reported as failed with `<Indexer> cannot search by IMDb id.` Locally, a result whose source carries an `imdb` attribute that differs is dropped; results without the attribute pass.
+Mapping (the same rule as search.md, "Planning"): sent as `imdbid` (digits, without `tt`) using `movie` when the query has **no** season/episode and caps list `movie-search` with `imdbid`, or using `tvsearch` when the query **has** a season/episode and caps list `tv-search` with `imdbid`. No other combination sends `imdbid`. When the id is sent, `q` is not sent; the words still filter locally. An indexer that cannot take `imdbid` is asked with the words as `q`, or, when the query has no words, not asked at all and reported as failed with `<Indexer> cannot search by IMDb id.` Locally, a result whose source carries an `imdb` attribute that differs is dropped; results without the attribute pass.
 
 ### `year:`
 
-`year:2017`, four digits from 1900 to next year. Not valid: `year: needs a year, like year:2017.` A second, different value: `year: is already set to 2017.` Local only: a result matches when its parsed year equals it; results without a parsed year do not match. A bare `2017` in the query is a plain word, not a year filter.
+`year:2017`, four digits from 1900 to 2099 (a fixed bound, so parsing needs no clock). Not valid: `year: needs a year, like year:2017.` A second, different value: `year: is already set to 2017.` Local only: a result matches when its parsed year equals it; results without a parsed year do not match. A bare `2017` in the query is a plain word, not a year filter.
 
 ## Free text mapping
 
@@ -280,7 +282,7 @@ These rows are meant to become table-driven tests (`Parse`). Offsets are UTF-16.
 | 47 | `season:2 ep:5` | season 2, episode 5 | – |
 | 48 | `s02 season:3` | season 2 | 4–12 `season: is already set to 2.` |
 | 49 | `ep:x` | words `ep`, `x` | 0–4 `ep: needs a number, like ep:5.` |
-| 50 | `-s02e05` | exclude phrase-like `s02e05` | 0–7 `s02e05 cannot be negated.` |
+| 50 | `-s02e05` | exclude `s02e05` | 0–7 `s02e05 cannot be negated.` |
 | 51 | `imdb:tt3230854` | imdb `3230854` | – |
 | 52 | `imdb:3230854` | imdb `3230854` | – |
 | 53 | `imdb:tt12` | words `imdb`, `tt12` | 0–9 `imdb: needs an IMDb id, like imdb:tt3230854.` |

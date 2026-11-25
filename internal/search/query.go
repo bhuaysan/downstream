@@ -34,9 +34,10 @@ type Range struct {
 	HasMin, HasMax bool
 }
 
-// Values is the include and exclude list of a value operator, in
-// canonical values (docs/search-syntax.md): "1080p", "WEB-DL", "H.265",
-// "DV", "EAC3"; groups and indexer ids as given.
+// Values is the include and exclude list of a value operator: canonical
+// display values (docs/search-syntax.md) "1080p", "WEB-DL", "H.265", "DV",
+// "EAC3" for res, source, codec, hdr and audio; opnorm'ed names for
+// group; indexer ids for indexer.
 type Values struct {
 	Include []string
 	Exclude []string

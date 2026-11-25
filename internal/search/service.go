@@ -95,7 +95,9 @@ func (s *Service) Search(ctx context.Context, raw string, sort Sort) (Snapshot, 
 	return Snapshot{}, errNotImplemented
 }
 
-// Snapshot returns the latest snapshot of run id, or ErrNotFound.
+// Snapshot returns the latest snapshot of run id, or ErrNotFound. It
+// recomputes the library flags; when they changed, the revision grows and
+// the new snapshot is published too.
 func (s *Service) Snapshot(ctx context.Context, id string) (Snapshot, error) {
 	_, _ = ctx, id
 	return Snapshot{}, errNotImplemented
@@ -110,11 +112,12 @@ func (s *Service) Retry(ctx context.Context, searchID, indexerID string) (Snapsh
 	return Snapshot{}, errNotImplemented
 }
 
-// Grab downloads the NZB of result resultID from its best source,
-// falling back to the next source on any error (docs/search.md, "Grab").
-// It returns ErrNotFound when no live run has the result. When every
-// source fails, the error's text is the plain message of the last
-// failure (see Message).
+// Grab downloads the NZB of result resultID from its best source and
+// checks it with nzb.Parse, falling back to the next source on a fetch
+// error or an NZB that does not parse (docs/search.md, "Grab"). It
+// returns ErrNotFound when no live run has the result and ErrNotRunning
+// outside Run. When every source fails, the error matches ErrGrabFailed
+// and its text is the plain message of the last failure (see Message).
 func (s *Service) Grab(ctx context.Context, resultID string) (Grabbed, error) {
 	_, _ = ctx, resultID
 	return Grabbed{}, errNotImplemented
@@ -130,11 +133,11 @@ func (s *Service) RefreshCaps(ctx context.Context, indexerID string) (indexer.Ca
 }
 
 // Subscribe returns a channel that receives every snapshot change of
-// every run, and the function that ends the subscription. A subscriber
-// that falls 256 snapshots behind is dropped and its channel closed. The
-// channel is closed when Run returns.
+// every run, and the function that ends the subscription. It works before
+// Run starts. A subscriber that falls 256 snapshots behind is dropped and
+// its channel closed. Every channel is closed when Run returns.
+//
+// Stub: returns a channel that never receives (errNotImplemented).
 func (s *Service) Subscribe() (<-chan Snapshot, func()) {
-	ch := make(chan Snapshot)
-	close(ch)
-	return ch, func() {}
+	return make(chan Snapshot), func() {}
 }

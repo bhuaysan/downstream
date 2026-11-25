@@ -14,8 +14,10 @@ type Config struct {
 	URL string
 	// APIKey is sent as apikey=. It is a secret (package doc).
 	APIKey string
-	// HTTPClient sends the requests; nil uses http.DefaultClient. The
-	// caller sets deadlines through the context, not the client.
+	// HTTPClient sends the requests; nil uses http.DefaultClient. New
+	// uses a copy whose CheckRedirect deletes the Referer header (it would
+	// carry the previous URL with the key) and stops after 10 redirects.
+	// The caller sets deadlines through the context, not the client.
 	HTTPClient *http.Client
 }
 
@@ -27,6 +29,8 @@ type Client struct {
 
 // New checks cfg and returns a client. It returns ErrInvalidURL for a URL
 // that is not http(s), has no host, or carries an apikey query parameter.
+// Trailing slashes are removed from the path, then "/api" is appended
+// unless the path ends in it.
 func New(cfg Config) (*Client, error) {
 	_ = cfg
 	return nil, errNotImplemented
@@ -53,11 +57,13 @@ type Request struct {
 
 // Item is one search result.
 type Item struct {
+	// Title has control characters removed, the API key replaced by
+	// "[redacted]", and is cut to 512 bytes.
 	Title string
 	GUID  string
 	// NZBURL is the download link (enclosure url, else link). It may carry
-	// the API key: never show or log it.
-	NZBURL string
+	// the API key: never show or log it. It is left out of JSON.
+	NZBURL string `json:"-"`
 	// DetailsURL is comments, else the guid when isPermaLink is true; ""
 	// unless it is http(s) and does not contain the API key.
 	DetailsURL string

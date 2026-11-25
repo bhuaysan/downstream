@@ -15,10 +15,12 @@ var (
 	// or it carries an apikey query parameter.
 	ErrInvalidURL = errors.New("indexer: invalid URL")
 	// ErrKeyRejected means the indexer refused the API key or the account:
-	// Newznab codes 100, 101, 102 and 910, or HTTP 401/403.
+	// Newznab codes 100, 101, 102 and 910, or HTTP 401/403 (as an
+	// *APIError with HTTPStatus set).
 	ErrKeyRejected = errors.New("indexer: API key rejected")
 	// ErrRateLimited means the indexer's request or download limit is
-	// reached: the de-facto codes 500 and 501, or HTTP 429.
+	// reached: the de-facto codes 500 and 501, or HTTP 429 (as an
+	// *APIError with HTTPStatus set, so RetryAfter is kept).
 	ErrRateLimited = errors.New("indexer: limit reached")
 	// ErrNoSuchItem is Newznab code 300, from an NZB download.
 	ErrNoSuchItem = errors.New("indexer: no such item")
@@ -33,26 +35,31 @@ var (
 	ErrNotNZB = errors.New("indexer: download is not an NZB")
 )
 
-// APIError is a Newznab <error code="..." description="..."/> answer.
+// APIError is a Newznab <error code="..." description="..."/> answer, or
+// an HTTP 401, 403 or 429 answer (HTTPStatus set, Code 0).
 type APIError struct {
-	// Code is the Newznab error code.
+	// Code is the Newznab error code, 0 for an HTTP status error.
 	Code int
-	// Description is the indexer's text without control characters, cut
-	// to 200 bytes. It is untrusted.
-	Description string
+	// HTTPStatus is 401, 403 or 429 for an HTTP status error, else 0.
+	HTTPStatus int
+	// Description is the indexer's text without control characters, with
+	// every occurrence of the API key replaced by "[redacted]", cut to 200
+	// bytes. It is untrusted. For an HTTP status error it is the status
+	// text.
 	// RetryAfter is from a Retry-After header (seconds or HTTP date), 0
 	// when the answer had none.
 	RetryAfter time.Duration
 }
 
-// Error returns "indexer: error <code>: <description>".
+// Error returns "indexer: error <code>: <description>", or "indexer:
+// HTTP <status>" for an HTTP status error.
 func (e *APIError) Error() string {
 	return "indexer: " + errNotImplemented.Error()
 }
 
-// Is maps the code to a sentinel: 100, 101, 102 and 910 to ErrKeyRejected,
-// 500 and 501 to ErrRateLimited, 300 to ErrNoSuchItem. Other codes match
-// no sentinel.
+// Is maps the code to a sentinel: 100, 101, 102, 910 and HTTP 401/403 to
+// ErrKeyRejected, 500, 501 and HTTP 429 to ErrRateLimited, 300 to
+// ErrNoSuchItem. Other codes match no sentinel.
 func (e *APIError) Is(target error) bool {
 	_ = target
 	return false

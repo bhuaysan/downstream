@@ -11,10 +11,10 @@ func Plan(q Query, caps indexer.Caps) (indexer.Request, error) {
 }
 
 // SuggestCategory returns the name of the Downstream category for a
-// release with the Newznab category ids: the first category in cats whose
-// IndexerCategories contain one of ids, subcategory ids tried before
-// parent ids, a parent also matching its subcategories; else the default
-// category (IsDefault), else "".
+// release with the Newznab category ids (docs/search.md, "Suggested
+// category"): exact id matches first, most specific id first, store order
+// (the order of cats) breaking ties; then parent matches; else the
+// default category (IsDefault), else "".
 func SuggestCategory(ids []int, cats []EnvCategory) string {
 	_, _ = ids, cats
 	return ""

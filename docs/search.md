@@ -21,7 +21,7 @@ api ──> search ──> indexer
 
 One `Client` per configured indexer, built from `indexer.Config{URL, APIKey, HTTPClient}`. It is cheap and stateless; `search` builds one per request from the stored indexer. Every method takes a context; the caller sets the deadline.
 
-**URL.** The stored URL is the API endpoint without the key. `New` accepts `http`/`https` with a host, and appends `/api` when the path does not already end in `/api` (`https://indexer.example` and `https://indexer.example/api` are the same; `https://host/api/v1/api` stays as is). A URL with an `apikey` query parameter is rejected by `New` (`ErrInvalidURL`); the API handler strips it before (see "API handlers").
+**URL.** The stored URL is the API endpoint without the key. `New` accepts `http`/`https` with a host, removes trailing slashes from the path and appends `/api` when the path does not then end in `/api` (`https://indexer.example` and `https://indexer.example/api` are the same; `https://host/api/v1/api` stays as is). A URL with an `apikey` query parameter is rejected by `New` (`ErrInvalidURL`); the API handler strips it before (see "API handlers").
 
 **Requests.** `GET <url>?t=<fn>&apikey=<key>&...` with `User-Agent: Downstream`, never with Downstream's own `X-Api-Key`.
 - `Caps(ctx)`: `t=caps`. Returns `Caps` (limits, the three search types with `available` and the `supportedParams` set, the category tree).
@@ -30,7 +30,7 @@ One `Client` per configured indexer, built from `indexer.Config{URL, APIKey, HTT
 
 **Responses.** Bodies are capped (caps and search 10 MiB, NZB `nzb.MaxSize`); a larger body is an error, not a truncated parse. XML only (`encoding/xml`); `UTF-8` and `ISO-8859-1`/`latin1` (decoded by hand, no new dependency). Any other declared charset is `ErrNotNewznab`.
 - An `<error code= description=>` root is an `*APIError`, whatever the HTTP status.
-- HTTP 401/403 → `ErrKeyRejected`; 429 → `ErrRateLimited`; any other non-2xx → `ErrUnreachable`. A transport error is wrapped with `ErrUnreachable`; a cancelled or expired context is returned as the context error (wrapped), so the caller can tell its own timeout apart with `ctx.Err()` (ROADMAP M2 lesson).
+- HTTP 401/403/429 → `*APIError` with `HTTPStatus` set (and `Code` 0), so a 429 keeps its `Retry-After`; it matches `ErrKeyRejected` (401/403) or `ErrRateLimited` (429). Any other non-2xx → `ErrUnreachable`. A transport error is wrapped with `ErrUnreachable`; a cancelled or expired context is returned as the context error (wrapped), so the caller can tell its own timeout apart with `ctx.Err()` (ROADMAP M2 lesson).
 - A 2xx body that is neither the expected root (`caps`, `rss`) nor `error` (an HTML login page, JSON) is `ErrNotNewznab`.
 - `FetchNZB`: an `<error>` body is an `*APIError` (300 → `ErrNoSuchItem`); HTML (`Content-Type: text/html` or an `<html`/`<!doctype html` start, like `internal/api/nzb.go`) or a body whose root is not `nzb` is `ErrNotNZB`. The NZB itself is parsed later by the engine.
 
@@ -40,6 +40,7 @@ One `Client` per configured indexer, built from `indexer.Config{URL, APIKey, HTT
 
 | Code | Sentinel | `Indexer.status` |
 |---|---|---|
+| success | – | `ok` |
 | 100, 101, 102, 910; HTTP 401/403 | `ErrKeyRejected` | `key-rejected` |
 | 500, 501 (de-facto); HTTP 429 | `ErrRateLimited` | unchanged |
 | 300 | `ErrNoSuchItem` | unchanged |
@@ -47,8 +48,9 @@ One `Client` per configured indexer, built from `indexer.Config{URL, APIKey, HTT
 | not Newznab XML | `ErrNotNewznab` | `unreachable` |
 | other codes (200–203, 900, …) | none (plain `*APIError`) | unchanged |
 | our own timeout | (context error) | `unreachable` |
+| service shutdown (service context cancelled) | (context error) | unchanged, not reported |
 
-**Key redaction.** No error string and no log line contains the API key. `url.Error` quotes the full URL, so the client unwraps it and wraps only its cause (same as `internal/api/nzb.go`). The client does not log; callers log the indexer id and name. Tests assert that the key appears in no returned error for every failure path.
+**Key redaction.** No error string and no log line contains the API key. `url.Error` quotes the full URL, so the client unwraps it and wraps only its cause (same as `internal/api/nzb.go`). Indexers sometimes echo the key, so the client replaces every occurrence of the key in `APIError.Description` and in item titles with `[redacted]`. `Item.NZBURL` carries the key and is tagged `json:"-"`; it is never logged or put into a DTO. Redirects: the client uses a copy of the configured `http.Client` whose `CheckRedirect` deletes the `Referer` header (Go would otherwise send the previous URL, query and key included, to the redirect target) and stops after 10 redirects. The client does not log; callers log the indexer id and name. Tests assert that the key appears in no returned error for every failure path.
 
 ## `search`: the pieces
 
@@ -56,7 +58,7 @@ The package is split so that the parts can be built in parallel; each file has o
 
 | File | Contents |
 |---|---|
-| `doc.go`, `types.go` | Package doc, `errNotImplemented`, sentinels, shared types (`Result`, `Source`, `Snapshot`, `Facet`, …) |
+| `doc.go`, `types.go` | Package doc, `errNotImplemented` and sentinels (`doc.go`); shared types `Result`, `Source`, `Snapshot`, `Facet`, … (`types.go`) |
 | `query.go` | `Parse(raw, Env) Query` — the grammar of search-syntax.md |
 | `release.go` | `ParseRelease(title) ReleaseInfo` — release names |
 | `plan.go` | `Plan(Query, indexer.Caps)` (Newznab request per indexer), `SuggestCategory` |
@@ -74,7 +76,7 @@ The package is split so that the parts can be built in parallel; each file has o
 2. **Group:** the text after the last `-`, when it is 1–30 characters of letters, digits and `_` (no dot, no space) and not part of a known multi-token value (`WEB-DL`, `DTS-HD`, `DTS-X`, …). `Some.Movie.2019.1080p.BluRay.x264-SPARKS` → `SPARKS`; `WEB-DL` at the end is not a group.
 3. Split the rest at `.`, `_`, ` ` and `-` into tokens, keeping the original text of each. Matching is case-insensitive.
 4. **Season/episode:** `S01E02`, `S01E02E03` and `S01E02-E03` (episode is the first), `S01` (pack: episode unset), `1x02`. The first match wins.
-5. **Year:** a token `1900`…`next year` that is not the first token; the last such token before the first marker (season/episode, resolution or source) wins. `2001.A.Space.Odyssey.1968.1080p` → 1968; `1917.1080p.BluRay` → unset; `1917.2019.1080p` → 2019.
+5. **Year:** a token `1900`…`2099` that is not the first token; the last such token before the first marker (season/episode, resolution or source) wins. `2001.A.Space.Odyssey.1968.1080p` → 1968; `1917.1080p.BluRay` → unset; `1917.2019.1080p` → 2019.
 6. **Resolution, source, codec, HDR, audio:** token tables, the same canonical values as the operators in search-syntax.md. Multi-token spellings are matched over neighbouring tokens: `H.264` (`H`,`264`), `DDP5.1`, `DD+`, `DTS-HD.MA`, `DTS-X`, `WEB-DL`, `HDR10+`, `DoVi`. `2160p`/`4K`/`UHD` → `2160p`. HDR and audio collect every match in name order without duplicates (`DV.HDR10` → `DV`, `HDR10`; `TrueHD.Atmos` → `TrueHD`, `Atmos`). Channel counts (`5.1`, `7.1`) are ignored. For source, `Remux` wins over `BluRay`.
 7. **Title words:** the normalized tokens before the first marker (season/episode, year, resolution, source), used by ranking.
 
@@ -101,15 +103,19 @@ Example rows for the table test:
 
 `Plan(q, caps)` returns the `indexer.Request` for one indexer, or `ErrCannotSearch` when the indexer cannot run the query (only: IMDb id without words and no `imdbid` support). Rules (details per operator in search-syntax.md):
 
-1. Function: `movie` with `imdbid` when an IMDb id is set, no season/episode, and caps support it; `tvsearch` when a season/episode or IMDb id is set and `tv-search` is available (season, ep, imdbid each only when listed in `supportedParams`); otherwise `search`.
-2. `q`: the positive words and phrases joined by spaces; not sent when `imdbid` is sent. With `search` as the fallback for a season/episode query, `S02E05`/`S02` is appended (`season:0` too: `S00E01`).
-3. `cat`: Newznab ids from `cat:` (aliases, numbers, Downstream categories' `indexerCategories`), kept only when in the indexer's caps tree; none left → not sent.
-4. `maxage`: the upper age bound in days, rounded up.
-5. `limit`: `caps.Limits.Max`, else `caps.Limits.Default`, else 100; never above 100. One page per indexer (no `offset` paging in M4).
+1. Function:
+   - season or episode set: `tvsearch` when caps list `tv-search` as available, else `search`;
+   - else IMDb id set and caps list `movie-search` with `imdbid`: `movie`;
+   - else `search`.
+2. `season` is sent when the function is `tvsearch`, caps list `season` and the season is not 0; `ep` likewise and only together with `season`. `imdbid` is sent with `movie` as above, or with `tvsearch` when caps list `imdbid` for `tv-search` (that is, only when a season/episode is set). No other combination sends `imdbid`.
+3. `q`: the positive words and phrases joined by spaces; not sent when `imdbid` is sent. Whenever the season (or the episode, with a season set) is not sent as a parameter, the marker `S02E05` / `S02` / `S00E01` (two-digit padded) is appended. An `ep:` without a season is filtered locally only. An IMDb id that is not sent, with no words: `ErrCannotSearch`.
+4. `cat`: Newznab ids from `cat:` (aliases, numbers, Downstream categories' `indexerCategories`), kept only when `caps.HasCategory(id)` (the id is in the tree as a category or subcategory); none left → not sent.
+5. `maxage`: the upper age bound in days, rounded up.
+6. `limit`: `caps.Limits.Max`, else `caps.Limits.Default`, else 100; never above 100. One page per indexer (no `offset` paging in M4).
 
 Everything else is filtered locally by `Match` (`filter.go`): words, phrases, excludes, size, exact age, category, res/source/codec/hdr/audio/group, season/episode, year, IMDb id. `Match` is applied to every merged result after dedupe, so it also guards against indexers that ignore a parameter.
 
-**Suggested category** (`SuggestCategory(ids, categories)`): the first Downstream category (store order) whose `indexerCategories` contains one of the result's Newznab ids, trying subcategory ids before parent ids (`5045` before `5000`); a parent in `indexerCategories` also matches its subcategories. None → the Default category.
+**Suggested category** (`SuggestCategory(ids, categories)`): first exact matches, then parent matches. (1) Take the result's ids from most specific to least (subcategories before parents, then ascending); for each id, the first category in store order whose `indexerCategories` contains exactly that id wins. (2) If none: the first category in store order whose `indexerCategories` holds the parent (`5000`) of one of the ids. (3) Else the Default category. The Default category takes part in (1) and (2) only with ids of its own. Example: "Movies" [2000] and "Movies UHD" [2045], ids {2000, 2045} → "Movies UHD".
 
 ### Fan-out (`service.go`)
 
@@ -118,19 +124,21 @@ Everything else is filtered locally by `Match` (`filter.go`): words, phrases, ex
 `Search(ctx, raw, sort)`:
 1. Reads the enabled indexers and the categories from the store, builds `Env`, runs `Parse`.
 2. **Run cache:** a search *run* is keyed by `(strings.TrimSpace(raw), sort)`. When a live run with that key exists, its current snapshot is returned (running or finished), and its expiry is renewed. This answers the UI's repeat POSTs.
-3. Otherwise a new run gets a random id and one entry per asked indexer (`indexer:` narrows the set; `indexers[]` lists only the asked ones). Indexers that `Plan` rejects are `failed` at once with their plain message. The rest start as `searching`, each in its own goroutine owned by the service (`WaitGroup` + the service context, not the request context, because the run outlives the POST).
-4. Per indexer: get caps (see "Caps cache"), `Plan`, then look in the **response cache** (key: indexer id, indexer URL, encoded request without key; TTL 15 min, successful responses only). On a miss, call `Search` with a per-indexer deadline of **15 s** (`Deps.Timeout`, overridable in tests). Outcome → state `done` (with items), `timeout` (our deadline hit: `ctx.Err()` of the per-indexer context is `DeadlineExceeded` while the service context is live) or `failed` (anything else). `durationMs` is wall time.
+3. Otherwise a new run gets a random id and one entry per asked indexer (`indexer:` narrows the set; `indexers[]` lists only the asked ones, in `ListIndexers` order). All start as `searching`, each in its own goroutine owned by the service (`WaitGroup` + the service context, not the request context, because the run outlives the POST).
+4. Per indexer: get caps (see "Caps cache"), `Plan` (`ErrCannotSearch` → `failed` with its plain message, no request), then look in the **response cache** (key: indexer id, indexer URL, encoded request without key; TTL 15 min, successful responses only). On a miss, call `Search` with a per-indexer deadline of **15 s** (`Deps.Timeout`, overridable in tests). Outcome → state `done` (with items), `timeout` (our deadline hit: `ctx.Err()` of the per-indexer context is `DeadlineExceeded` while the service context is live) or `failed` (anything else). When the service context itself ends (shutdown), the outcome is dropped: no snapshot, no status change. `durationMs` is wall time.
 5. After each outcome, under the run lock: store the hits, rebuild the snapshot (below), increment `revision`, publish it to subscribers. `running` is false once no indexer is `searching`.
 6. Indexer status in the store is updated from each outcome (table above) together with `last_search_at` when the indexer answered at all (done or failed with an `APIError`). Rate limits are kept in memory per indexer: until `RetryAfter` (or 1 h when absent) the indexer is not asked and is reported `failed` with its rate-limit message; a retry asks anyway.
 7. The POST returns the snapshot as it is after step 3 (or after step 5 for runs answered entirely from caches, which then return with `running: false`).
 
 **Snapshot build** (pure, deterministic for a given hit order): `Dedupe(hits)` → for each result: `ParseRelease(title)`, `SuggestCategory`, library flags → `Match` → `Score` → `SortResults(sort)` → `Facets(visible results)`. `resultCount` per indexer counts visible results that have a source from that indexer. Problems come from `Parse`.
 
+**Library flags on reads.** `Snapshot(id)` (GET) recomputes the library flags; when they changed, it increments `revision`, publishes and returns the new snapshot. The UI re-GETs after a grab, so `inQueue` shows up there.
+
 **Retry** (`Retry(ctx, searchID, indexerID)`): 404 (`ErrNotFound`) when the run expired or the indexer was not part of it. When the indexer is still `searching`, the current snapshot is returned unchanged. Otherwise its hits are removed, it goes back to `searching` (bypassing the response cache and the rate-limit backoff) and the new snapshot is returned. Removing hits can change the ids of results that were first seen from that indexer (see "Dedupe").
 
-**SSE.** `Subscribe()` returns a channel of `Snapshot` and a cancel func, with the engine broker's rules: never blocks, a full subscriber (256) is dropped and its channel closed. Snapshots of one run are published in revision order. The API's `/api/events` handler reads both the engine and the search subscription and writes `search.snapshot` frames; a closed search channel ends the stream like a closed engine channel (the browser reconnects).
+**SSE.** `Subscribe()` returns a channel of `Snapshot` and a cancel func, with the engine broker's rules: it works before `Run` starts, never blocks, a full subscriber (256) is dropped and its channel closed, and every channel is closed when `Run` returns. Snapshots of one run are published in revision order. The API's `/api/events` handler reads both the engine and the search subscription and writes `search.snapshot` frames; a closed search channel ends the stream like a closed engine channel (the browser reconnects).
 
-**Lifetime (decides the api.md open point "Search result lifetime").** A run and its snapshot live **15 minutes after the last access** (POST that hit it, GET, retry, grab). At most 50 runs are kept; the least recently used goes first. The response cache uses the same 15-minute TTL from the time of the response. Expired runs answer 404 "This search has expired. Run it again." Rationale: long enough to read, filter and grab; short enough that ages and "in queue" flags do not go stale; one number for both caches.
+**Lifetime (decides the api.md open point "Search result lifetime").** A run and its snapshot live **15 minutes after the last access** (POST that hit it, GET, retry, grab). At most 50 runs are kept; the least recently used goes first. The response cache uses the same 15-minute TTL from the time of the response. Expired runs answer 404 "This search has expired. Run it again." Evicting or expiring a run that is still searching cancels its indexer requests. Rationale: long enough to read, filter and grab; short enough that ages and "in queue" flags do not go stale; one number for both caches.
 
 ### Caps cache
 
@@ -171,12 +179,12 @@ Ties: score descending, then `PublishedAt` descending, then `ID` ascending. Test
 
 ### Facets (`facets.go`)
 
-Computed over the visible (filtered) results, like the mock (`web/src/api/mock/searchFacets.ts`). Facet order and labels: Category, Resolution, Source, Codec, HDR, Audio, Group, Indexer, Size, Age. Values are counted per result (HDR, audio: per value, so a `DV HDR10` result counts for both; indexer: per source indexer). Values sort by count descending, then value ascending; facets without values are left out.
+Computed over the visible (filtered) results, like the mock (`web/src/api/mock/searchFacets.ts`). Facet order and labels: Category, Resolution, Source, Codec, HDR, Audio, Group, Indexer, Size, Age. Values are counted per result (HDR, audio: per value, so a `DV HDR10` result counts for both; indexer: per source indexer). Values sort by count descending, then value ascending, except size and age, which keep their bucket order (as the mock does); facets without values and buckets with count 0 are left out.
 
 | Facet | Value | Operator |
 |---|---|---|
 | category | `suggestedCategory` | `cat:<opnorm(name)>` |
-| resolution, source, codec, hdr, audio | display value (`WEB-DL`) | `res:1080p`, `source:web-dl`, `codec:h265`, `hdr:hdr10+`, `audio:eac3` (canonical lowercase spellings from search-syntax.md) |
+| resolution, source, codec, hdr, audio | display value (`WEB-DL`) | `<op>:<canonical spelling>`: the first accepted spelling in search-syntax.md's tables (`res:1080p`, `source:web-dl`, `codec:h265`, `hdr:hdr10+`, `audio:dts-hd`) |
 | group | group as parsed | `group:<group>`, or `group:<opnorm(group)>` when it contains whitespace or `"` |
 | indexer | indexer name | `indexer:<opnorm(name)>` |
 | size | `Under 1 GB`, `1 to 5 GB`, `5 to 20 GB`, `Over 20 GB` | `size:<1gb`, `size:1gb-5gb`, `size:5gb-20gb`, `size:>20gb` |
@@ -191,9 +199,9 @@ Bucket membership: size `< 1 GiB`, `[1, 5) GiB`, `[5, 20) GiB`, `≥ 20 GiB`; ag
 ### Grab
 
 `POST /api/search/grab {resultId, category?, paused?}`:
-1. `Service.Grab(ctx, resultID)` finds the result in a live run (404 "This search has expired. Run it again." otherwise; renews the run), orders its sources (`OrderSources`) and fetches the NZB from the first one, falling back to the next source on any error, each with a 60 s deadline. It returns `Grabbed{Title, SuggestedCategory, NZB}` or, when every source failed, an error whose plain text names the last failure.
+1. `Service.Grab(ctx, resultID)` finds the result in a live run (`ErrNotFound` → 404 "This search has expired. Run it again."; renews the run), orders its sources (`OrderSources`) and fetches the NZB from the first one, each with a 60 s deadline. It checks the bytes with `nzb.Parse`; a fetch error or an NZB that does not parse (`nzb.ErrInvalid`, `ErrNoFiles`, `ErrTooLarge`) falls back to the next source. It returns `Grabbed{Title, SuggestedCategory, IndexerName, NZB}`, or, when every source failed, an error that matches `ErrGrabFailed` and whose text is the plain message of the last failure. Before `Run` or after it: `ErrNotRunning`.
 2. The API handler resolves the category (`category` from the request, else `suggestedCategory`; unknown → 400, like `POST /api/nzb`) and calls `engine.AddNZB` with `Name` = result title, `FileName` = result title, `Source` = `store.SourceSearch`, `Paused`. It answers with the `Job` (200).
-3. Errors: all sources failed → **502** with the plain message (new in api.md, see below); the NZB is not valid → 502 "<Indexer> did not return a valid NZB."; engine not running → 503.
+3. Errors: `ErrGrabFailed` → **502** with its text; `ErrNotFound` → 404; `ErrNotRunning` or engine not running → 503; an engine error after a successful grab → 500 (logged).
 
 The UX flow's "Try another source" action is covered by the automatic fallback; `GrabRequest` gets no source field.
 
@@ -201,15 +209,17 @@ The NZB-by-URL path in `internal/api/nzb.go` is not reused for the fetch: the in
 
 ### Plain messages (`errors.go`)
 
-Shown in `IndexerSearchStatus.error` and grab errors. `<Indexer>` is the indexer name.
+Shown in `IndexerSearchStatus.error` and grab errors. `<Indexer>` is the indexer name. `Message(name, err, timeout, retryAt)` gets the deadline that ended the request (0 when it was not our timeout), so a grab says 60 s.
 
 | Cause | Message |
 |---|---|
-| our timeout | `<Indexer> timed out after 15 s.` |
+| our timeout | `<Indexer> timed out after 15 s.` (the passed deadline, in whole seconds) |
 | `ErrKeyRejected` | `<Indexer> rejected the API key.` |
-| `ErrRateLimited` | `<Indexer> reached its API limit. Downstream asks again after 14:05.` (local time of the backoff end, `HH:MM`) |
+| `ErrRateLimited` | `<Indexer> reached its API limit. Downstream asks again after 14:05.` (backoff end as `HH:MM` in the daemon's local time zone; UTC in a container) |
 | `ErrUnreachable` | `Could not reach <Indexer>.` |
 | `ErrNotNewznab` | `<Indexer> did not answer like a Newznab indexer. Check the URL.` |
+| `ErrNotNZB`, an NZB that does not parse | `<Indexer> did not return a valid NZB.` |
+| `ErrNoSuchItem` | `<Indexer> no longer has this release.` |
 | `ErrCannotSearch` | `<Indexer> cannot search by IMDb id.` |
 | other `*APIError` | `<Indexer> answered: <description>` |
 | anything else | `Search on <Indexer> failed. See the Downstream log.` (logged with the error) |

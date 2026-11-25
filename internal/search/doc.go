@@ -32,6 +32,9 @@ var (
 	ErrNotRunning = errors.New("search: not running")
 	// ErrNoIndexers means no indexer is enabled.
 	ErrNoIndexers = errors.New("search: no enabled indexer")
+	// ErrGrabFailed means every source of a grab failed. The error's text
+	// is the plain message of the last failure (API: 502).
+	ErrGrabFailed = errors.New("search: grab failed")
 	// ErrCannotSearch means an indexer cannot run the query at all (an
 	// IMDb id without words, and no imdbid support). Returned by Plan.
 	ErrCannotSearch = errors.New("search: indexer cannot run this query")
