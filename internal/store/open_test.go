@@ -35,12 +35,13 @@ func TestOpenCreatesFileWithMode0600(t *testing.T) {
 }
 
 // store.go: Open applies every pending migration; 0001_init.sql inserts the
-// Default category and doc.go says the version is PRAGMA user_version.
+// Default category and doc.go says the version is PRAGMA user_version, which
+// equals the number of the newest migration.
 func TestOpenAppliesMigrations(t *testing.T) {
 	st, path := openTestStorePath(t)
 
-	if v := userVersion(t, openRaw(t, path)); v != 1 {
-		t.Errorf("user_version = %d, want 1", v)
+	if v := userVersion(t, openRaw(t, path)); v != 2 {
+		t.Errorf("user_version = %d, want 2 (0001_init, 0002_search)", v)
 	}
 
 	c, err := st.DefaultCategory(t.Context())
@@ -102,8 +103,8 @@ func TestOpenReopenKeepsData(t *testing.T) {
 	if len(cats) != 1 {
 		t.Errorf("categories after reopen = %d, want 1 (migrations must not run twice)", len(cats))
 	}
-	if v := userVersion(t, openRaw(t, path)); v != 1 {
-		t.Errorf("user_version after reopen = %d, want 1", v)
+	if v := userVersion(t, openRaw(t, path)); v != 2 {
+		t.Errorf("user_version after reopen = %d, want 2", v)
 	}
 }
 
