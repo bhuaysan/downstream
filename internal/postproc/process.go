@@ -693,14 +693,18 @@ func (ru *run) afterRepair(ctx context.Context, idx string, res Par2Result) {
 			rebuilt = append(rebuilt, t)
 		}
 	}
+	accept := len(p.bad) > 0 && len(p.bad) <= len(p.open) && len(rebuilt) > 0
+	if len(junk) == 0 && !accept {
+		return
+	}
 	rec := p.raw
 	rec.Junk = mergeCopies(rec.Junk, junk)
-	if len(p.bad) > 0 && len(p.bad) <= len(p.open) && len(rebuilt) > 0 {
+	if accept {
 		rec = ru.withCopies(rec, p.bad, rebuilt)
 	}
-	if len(junk) > 0 || len(rec.Copies) != len(p.raw.Copies) || len(rec.Targets) != len(p.raw.Targets) {
-		ru.writeCopies(ctx, rec)
-	}
+	// Written whenever something was added, even when it only replaced
+	// an entry: a copy's recorded state must be its current one.
+	ru.writeCopies(ctx, rec)
 }
 
 // withCopies returns rec with the files copies recorded (in their
