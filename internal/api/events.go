@@ -10,6 +10,9 @@ import (
 	"downstream/internal/store"
 )
 
+// searchSnapshotEvent is the SSE event type of a search.Snapshot.
+const searchSnapshotEvent = "search.snapshot"
+
 // jobRemovedDTO is the data of job.removed.
 type jobRemovedDTO struct {
 	ID string `json:"id"`
@@ -24,16 +27,20 @@ type queuePausedDTO struct {
 // text/event-stream, Cache-Control no-cache. Each engine.Event becomes
 // "event: <type>\ndata: <json DTO>\n\n" (status → statusDTO, job.updated →
 // jobDTO, job.removed {"id"}, queue.paused {"paused"}, history.added →
-// historyItemDTO) and is flushed at once. A ": ping" comment
+// historyItemDTO) and is flushed at once. Every search.Snapshot from
+// Deps.Search.Subscribe becomes "event: search.snapshot" with
+// searchSnapshotDTO. A ": ping" comment
 // every 15 s keeps proxies from closing the stream. The stream ends when
-// the request context ends or the engine closes the subscription (the
-// browser then reconnects). No initial dump is sent.
+// the request context ends or the engine or the search service closes its
+// subscription (the browser then reconnects). No initial dump is sent.
 func (h *handlers) events(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	// Subscribe before the headers go out: a client that sees the stream
 	// open must not miss events published afterwards.
 	ch, unsubscribe := h.deps.Engine.Subscribe()
 	defer unsubscribe()
+	searchCh, unsubscribeSearch := h.deps.Search.Subscribe()
+	defer unsubscribeSearch()
 
 	rc := http.NewResponseController(w)
 	// The stream outlives any server write timeout. A writer that cannot
@@ -69,6 +76,16 @@ func (h *handlers) events(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			frame = fmt.Sprintf("event: %s\ndata: %s\n\n", ev.Type, payload)
+		case snap, ok := <-searchCh:
+			if !ok {
+				return
+			}
+			payload, err := json.Marshal(snapshotToDTO(snap))
+			if err != nil {
+				h.log.ErrorContext(ctx, "encode event", "type", searchSnapshotEvent, "error", err)
+				continue
+			}
+			frame = fmt.Sprintf("event: %s\ndata: %s\n\n", searchSnapshotEvent, payload)
 		}
 		// A write or flush error means the client went away.
 		if _, err := fmt.Fprint(w, frame); err != nil {

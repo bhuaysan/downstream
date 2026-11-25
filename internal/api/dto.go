@@ -236,3 +236,170 @@ type toolStatusDTO struct {
 type retryInputDTO struct {
 	Stage string `json:"stage"`
 }
+
+// indexerDTO is Indexer. The API key is never returned; HasAPIKey says
+// whether one is stored. Status is "disabled" for a disabled indexer,
+// otherwise the stored status. LastSearchAt is null before the first
+// answered search.
+type indexerDTO struct {
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	URL          string  `json:"url"`
+	HasAPIKey    bool    `json:"hasApiKey"`
+	Enabled      bool    `json:"enabled"`
+	Status       string  `json:"status"`
+	LastSearchAt *string `json:"lastSearchAt"`
+}
+
+// indexerInputDTO is IndexerInput. APIKey absent (nil) keeps the stored
+// key on update.
+type indexerInputDTO struct {
+	Name    string  `json:"name"`
+	URL     string  `json:"url"`
+	APIKey  *string `json:"apiKey"`
+	Enabled bool    `json:"enabled"`
+}
+
+// indexerCapsDTO is IndexerCaps. SearchTypes lists "search", "tv-search"
+// and "movie-search" in that order, as far as available; both slices
+// encode as [] when empty.
+type indexerCapsDTO struct {
+	SearchTypes []string             `json:"searchTypes"`
+	Categories  []indexerCategoryDTO `json:"categories"`
+}
+
+// indexerCategoryDTO is one top-level category of IndexerCaps;
+// Subcategories encodes as [] when empty.
+type indexerCategoryDTO struct {
+	ID            int                     `json:"id"`
+	Name          string                  `json:"name"`
+	Subcategories []indexerSubcategoryDTO `json:"subcategories"`
+}
+
+// indexerSubcategoryDTO is a subcategory of IndexerCaps.
+type indexerSubcategoryDTO struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+// indexerTestResultDTO is IndexerTestResult. Error is "unreachable",
+// "key-rejected" or "not-newznab", null when OK; Caps is set only when OK.
+type indexerTestResultDTO struct {
+	OK      bool            `json:"ok"`
+	Error   *string         `json:"error"`
+	Message string          `json:"message"`
+	Caps    *indexerCapsDTO `json:"caps"`
+}
+
+// searchRequestDTO is the body of POST /api/search. An empty sort means
+// relevance.
+type searchRequestDTO struct {
+	Query string `json:"query"`
+	Sort  string `json:"sort"`
+}
+
+// grabRequestDTO is GrabRequest. An empty category means the result's
+// suggested category.
+type grabRequestDTO struct {
+	ResultID string `json:"resultId"`
+	Category string `json:"category"`
+	Paused   bool   `json:"paused"`
+}
+
+// searchSnapshotDTO is SearchSnapshot. All slices encode as [].
+type searchSnapshotDTO struct {
+	ID       string                   `json:"id"`
+	Query    string                   `json:"query"`
+	Sort     string                   `json:"sort"`
+	Running  bool                     `json:"running"`
+	Revision int64                    `json:"revision"`
+	Indexers []indexerSearchStatusDTO `json:"indexers"`
+	Results  []searchResultDTO        `json:"results"`
+	Facets   []facetDTO               `json:"facets"`
+	Problems []queryProblemDTO        `json:"problems"`
+}
+
+// indexerSearchStatusDTO is IndexerSearchStatus. Error is null when
+// empty; DurationMs is null while searching.
+type indexerSearchStatusDTO struct {
+	IndexerID   string  `json:"indexerId"`
+	IndexerName string  `json:"indexerName"`
+	State       string  `json:"state"`
+	ResultCount int     `json:"resultCount"`
+	Error       *string `json:"error"`
+	DurationMs  *int64  `json:"durationMs"`
+}
+
+// searchResultDTO is SearchResult. PublishedAt is the earliest post date.
+type searchResultDTO struct {
+	ID                string             `json:"id"`
+	Title             string             `json:"title"`
+	SizeBytes         int64              `json:"sizeBytes"`
+	PublishedAt       string             `json:"publishedAt"`
+	Sources           []releaseSourceDTO `json:"sources"`
+	Info              releaseInfoDTO     `json:"info"`
+	SuggestedCategory string             `json:"suggestedCategory"`
+	AlreadyDownloaded bool               `json:"alreadyDownloaded"`
+	InQueue           bool               `json:"inQueue"`
+}
+
+// releaseSourceDTO is ReleaseSource. Grabs is null when unknown (-1),
+// DetailsURL null when empty, Category the source's category name.
+type releaseSourceDTO struct {
+	IndexerID   string  `json:"indexerId"`
+	IndexerName string  `json:"indexerName"`
+	Grabs       *int    `json:"grabs"`
+	PublishedAt string  `json:"publishedAt"`
+	DetailsURL  *string `json:"detailsUrl"`
+	Category    string  `json:"category"`
+}
+
+// releaseInfoDTO is ReleaseInfo. Unset fields are null: empty strings,
+// season and episode -1, year 0. HDR and Audio are the values joined with
+// a space ("DV HDR10").
+type releaseInfoDTO struct {
+	Resolution *string `json:"resolution"`
+	Source     *string `json:"source"`
+	Codec      *string `json:"codec"`
+	HDR        *string `json:"hdr"`
+	Audio      *string `json:"audio"`
+	Group      *string `json:"group"`
+	Season     *int    `json:"season"`
+	Episode    *int    `json:"episode"`
+	Year       *int    `json:"year"`
+}
+
+// facetDTO is Facet; Values encodes as [].
+type facetDTO struct {
+	Key    string          `json:"key"`
+	Label  string          `json:"label"`
+	Values []facetValueDTO `json:"values"`
+}
+
+// facetValueDTO is FacetValue.
+type facetValueDTO struct {
+	Value    string `json:"value"`
+	Count    int    `json:"count"`
+	Operator string `json:"operator"`
+}
+
+// queryProblemDTO is QueryProblem: offsets in UTF-16 code units.
+type queryProblemDTO struct {
+	Start   int    `json:"start"`
+	End     int    `json:"end"`
+	Message string `json:"message"`
+}
+
+// recentSearchDTO is RecentSearch.
+type recentSearchDTO struct {
+	Query string `json:"query"`
+	At    string `json:"at"`
+}
+
+// savedSearchDTO is SavedSearch. Nothing creates one yet, so GET
+// /api/search/saved always returns [].
+type savedSearchDTO struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Query string `json:"query"`
+}

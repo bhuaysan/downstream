@@ -16,9 +16,24 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"downstream/internal/engine"
+	"downstream/internal/indexer"
 	"downstream/internal/postproc"
+	"downstream/internal/search"
 	"downstream/internal/store"
 )
+
+// Searcher is what the search and indexer routes need from the search
+// service. *search.Service implements it; see its methods for the
+// semantics and errors (search.ErrNotFound, ErrNotRunning, ErrNoIndexers,
+// ErrGrabFailed).
+type Searcher interface {
+	Search(ctx context.Context, raw string, sort search.Sort) (search.Snapshot, error)
+	Snapshot(ctx context.Context, id string) (search.Snapshot, error)
+	Retry(ctx context.Context, searchID, indexerID string) (search.Snapshot, error)
+	Grab(ctx context.Context, resultID string) (search.Grabbed, error)
+	RefreshCaps(ctx context.Context, indexerID string) (indexer.Caps, error)
+	Subscribe() (<-chan search.Snapshot, func())
+}
 
 // Deps are the dependencies of the HTTP router.
 type Deps struct {
@@ -33,8 +48,13 @@ type Deps struct {
 	// Store holds servers and settings. Server routes write it and then
 	// call Engine.ReloadServers.
 	Store *store.Store
-	// HTTPClient fetches NZBs for POST /api/nzb with a URL. Nil uses a
-	// client with a 60 s timeout. Tests point it at httptest servers.
+	// Search runs searches and grabs for the /api/search routes, tests
+	// stored indexers and streams search.snapshot events.
+	Search Searcher
+	// HTTPClient fetches NZBs for POST /api/nzb with a URL and talks to
+	// unsaved indexers for POST /api/indexers/test. Nil uses a client
+	// with a 60 s timeout for NZBs and http.DefaultClient for indexers.
+	// Tests point it at httptest servers.
 	HTTPClient *http.Client
 	// TLSConfig is the base TLS configuration for server connection
 	// tests, as engine.Deps.TLSConfig. Nil uses the system defaults.
@@ -92,6 +112,20 @@ func apiRouter(d Deps) http.Handler {
 		r.Put("/servers/{id}", h.updateServer)
 		r.Delete("/servers/{id}", h.deleteServer)
 		r.Post("/servers/{id}/test", h.testServer)
+
+		r.Get("/indexers", h.listIndexers)
+		r.Post("/indexers", h.createIndexer)
+		r.Post("/indexers/test", h.testIndexerInput)
+		r.Put("/indexers/{id}", h.updateIndexer)
+		r.Delete("/indexers/{id}", h.deleteIndexer)
+		r.Post("/indexers/{id}/test", h.testIndexer)
+
+		r.Post("/search", h.startSearch)
+		r.Get("/search/recent", h.recentSearches)
+		r.Get("/search/saved", h.savedSearches)
+		r.Post("/search/grab", h.grab)
+		r.Get("/search/{id}", h.getSearch)
+		r.Post("/search/{id}/indexers/{indexerId}/retry", h.retrySearch)
 	})
 
 	// Unknown routes also require the key, so callers without one cannot
