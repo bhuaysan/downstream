@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"downstream/internal/nntp"
@@ -143,21 +144,34 @@ func newJobID() (string, error) {
 
 // jobName picks the job name: the requested one, the NZB's name meta,
 // the caller's file name, the NZB's title meta, or the first file name
-// (docs/api.md, Queue).
+// (docs/api.md, Queue). Each candidate is cleaned (displayName); one that
+// is empty then is skipped.
 func jobName(req AddRequest, doc *nzb.NZB) string {
-	if req.Name != "" {
-		return req.Name
+	var meta string
+	if v := doc.Meta["name"]; len(v) > 0 {
+		meta = v[0]
 	}
-	if v := doc.Meta["name"]; len(v) > 0 && strings.TrimSpace(v[0]) != "" {
-		return strings.TrimSpace(v[0])
-	}
-	if n := strings.TrimSpace(req.FileName); n != "" {
-		return n
-	}
-	if title := strings.TrimSpace(doc.Title()); title != "" {
-		return title
+	for _, c := range []string{req.Name, meta, req.FileName, doc.Title()} {
+		if n := displayName(c); n != "" {
+			return n
+		}
 	}
 	return doc.Files[0].Name
+}
+
+// displayName cleans an untrusted name for display, as the api does for
+// upload names (docs/api.md): control, format (bidi overrides,
+// zero-width) and line or paragraph separator characters are removed,
+// the rest is cut to maxNameBytes at a UTF-8 boundary and trimmed.
+// jobDirName sanitizes it again for the folder name.
+func displayName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.TrimSpace(cutUTF8(s, maxNameBytes))
 }
 
 // Name limits, as in nzb.SanitizeFileName: most file systems allow 255
