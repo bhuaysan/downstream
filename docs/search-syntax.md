@@ -42,10 +42,10 @@ The parser walks the query once, left to right, and produces tokens. Offsets are
    - The value may be quoted: `group:"Some Group"` reads to the next `"` like a phrase (rule 3, same problem when unterminated).
    - An empty value (`res:` at the end, or followed by whitespace) adds the problem `res: needs a value, like res:1080p.` (the example is the operator's example from the table above) and the token is dropped.
    - When `name` is not a known operator, the whole token is free text and the problem `"name" is not an operator. Searching for it as text.` is added (`name` lowercased). This keeps titles like `Mission:Impossible` searchable.
-5. A token that matches `s<season>` or `s<season>e<episode>` (case-insensitive, season 1–3 digits, episode 1–4 digits, nothing else in the token) is a **season/episode** marker. `s02e05`, `S2E5` and `s2024e131` are markers; `s02e05e06` and `s02-e05` are free text.
+5. A token that matches `s<season>` or `s<season>e<episode>` (case-insensitive, season 1–4 digits, episode 1–4 digits, nothing else in the token) is a **season/episode** marker. `s02e05`, `S2E5` and `s2024e131` are markers; `s02e05e06` and `s02-e05` are free text.
 6. Everything else is a **word**.
 
-Words, phrases and free-text fallbacks are **normalized** into title tokens: lowercased (Unicode simple case folding), then split at every character that is not a letter or digit. `spider-man` becomes the two tokens `spider man`, and because they came from one query token they must appear next to each other in that order, like a phrase. A word that has no letters or digits left (`--`, `!!`) is dropped without a problem.
+Words, phrases and free-text fallbacks are **normalized** into title tokens: lowercased rune by rune (Go `unicode.ToLower`), then split at every character that is not a letter (`unicode.IsLetter`) or decimal digit (`unicode.IsDigit`). `spider-man` becomes the two tokens `spider man`, and because they came from one query token they must appear next to each other in that order, like a phrase. A word that has no letters or digits left (`--`, `!!`) is dropped without a problem.
 
 Diacritics are not folded (`amélie` does not match `Amelie`). Release names are almost always ASCII; revisit if it matters.
 
@@ -221,6 +221,31 @@ Mapping (the same rule as search.md, "Planning"): sent as `imdbid` (digits, with
 ### `year:`
 
 `year:2017`, four digits from 1900 to 2099 (a fixed bound, so parsing needs no clock). Not valid: `year: needs a year, like year:2017.` A second, different value: `year: is already set to 2017.` Local only: a result matches when its parsed year equals it; results without a parsed year do not match. A bare `2017` in the query is a plain word, not a year filter.
+
+### Edge cases
+
+Decisions for cases the rules above leave open. Tests pin them.
+
+- **Order of checks** for an operator token: unknown name (free text) → empty value (dropped) → negation not allowed (excluded word) → the value itself. So `-size:` gets only the empty-value problem and `-size:abc` only the negation problem.
+- **Operator names in messages** are lowercased (`RES:` → `res: needs a value, like res:1080p.`). The example in an empty-value message is the first example of that operator in the overview table (`size:>2gb`, `age:<7d`, `cat:tv`, `res:1080p`, `source:bluray`, `codec:x265`, `hdr:dv`, `audio:atmos`, `group:NTb`, `indexer:kestrel`, `season:2`, `ep:5`, `imdb:tt3230854`, `year:2017`).
+- **Values in messages** are quoted as typed (case kept, without the surrounding quotes of a quoted value): `res:999P` → `"999P" is not a resolution. …`. A negated marker is named as typed: `-S02E05` → `S02E05 cannot be negated.`
+- **Operator form:** the name is everything before the first `:`. `a:b:c` is the operator `a` with the value `b:c`; `12:30` (name not letters) is a word. A `"` is special only at the start of a token or of an operator value; inside a word (`foo"bar`) it is an ordinary character.
+- **Lists:** only an unquoted value of a list operator (`res`, `source`, `codec`, `hdr`, `audio`, `group`, `cat`, `indexer`) is split at `,`. Empty items (`res:1080p,`, `res:1080p,,720p`) are skipped without a problem; a value with no non-empty item (`res:,`) is an empty value. A quoted value is one item (`group:"A, B"`). Other operators do not split (`size:1gb,2gb` is not a number).
+- **Duplicates:** values are kept once per include and exclude list, in first-seen order (`res:1080p res:1080` is one `1080p`; `res:sd` adds `480p` then `576p`). `cat:` values are one `CategoryValue` per written value (`cat:uhd,5040` is two), and equal ones are kept once. Free-text terms are not deduplicated. The same value in the include and the exclude list is not a problem.
+- **Quotes:** an empty phrase (`""`, `-""`) is dropped without a problem. An unterminated quote (`"`, `res:"`) reports `Missing closing quote.` with a span to the end of the query (trailing whitespace included); if the value is then empty, the empty-value problem is reported as well, on the same span.
+- **`group:`** with a value whose `opnorm` is empty (`group:---`) is an empty value.
+- **`size:`** numbers are `digits` or `digits.digits` with a unit right after (`2gb`, `1.5GB`; not `.5gb`, `2.gb`, `2 gb`). Both ends of a range need a unit (`size:1-4gb` is not a number); the range is split at the first `-`. Arithmetic is exact: a lower bound is the byte value rounded down (`>N` then adds one), an upper bound is rounded up (`<N` then subtracts one); `size:>1.1k` is min 1127, `size:<1.1k` max 1126. The start-above-end check compares the exact values. A value above the int64 range is not a number.
+- **`age:`** units are case-insensitive (`7D`). `<N` is max `N−1` seconds, `>N` is min `N+1`. Values above the int64 range are not a number.
+- **`season:` and `ep:`** take 1–4 digits (0–9999), like the marker. A marker is applied whole or not at all: when its season or episode conflicts, the marker is dropped with the season message (or the episode message when only the episode conflicts). Conflict messages print plain numbers (`season: is already set to 2.`), `imdb` as `tt` + digits, `year` as four digits.
+- **`imdb:`** accepts `tt` in any case. `IMDbID` keeps leading zeros (`tt0111161` → `0111161`).
+- **`cat:`** an all-digits value of 1–9 digits is a Newznab id; longer is unknown. A Downstream category matches only when `opnorm(value)` is not empty; the first category in `Env` order wins. `CategoryValue.Name` is the category's name as stored, `IDs` a copy of its `IndexerCategories`.
+- **`indexer:`** matches when the value equals an indexer's id exactly or `opnorm(value)` (non-empty) equals `opnorm(name)`. `Values` holds ids, kept once.
+- **Problem order:** by `start`; problems with the same `start` keep query order.
+- **Negation messages:** `age:` mirrors `size:` (`age: cannot be negated. Use age:< or age:> instead.`). A negated unknown operator (`-foo:bar`) is the unknown-operator problem with the span from the `-`, and its text becomes an excluded word.
+- **`size:>`, `size:<=`, `age:<`** (a comparison with nothing after it) is not a number (`size: needs a number with a unit, like 2GB.`), not an empty value. A strict bound that would overflow int64 is not a number either. Leading zeros are fine (`size:>=007mb`).
+- **Several problems on one token** (`res:"`) are listed in the order they are found: the quote problem first.
+- **Combining marks** are neither letters nor digits, so a decomposed `é` (`e` + U+0301) splits the word. Queries typed in a browser are normally precomposed; revisit with diacritic folding.
+- **Invalid UTF-8** cannot come from the API (JSON decoding replaces it), but `Parse` must not panic on it: each invalid byte counts as one UTF-16 unit and, like U+FFFD, is neither a letter nor a digit.
 
 ## Free text mapping
 
