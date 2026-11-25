@@ -176,19 +176,19 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
 ---
 
 ## M4: Indexers and search (`feat/m4-search`)
-- [ ] `indexer`: Newznab client
-  - [ ] Read `caps` (search types, categories) and cache it
-  - [ ] `search` / `tvsearch` / `movie` / NZB download
-  - [ ] Timeouts per indexer, redact the API key in logs
+- [x] `indexer`: Newznab client
+  - [x] Read `caps` (search types, categories) and cache it
+  - [x] `search` / `tvsearch` / `movie` / NZB download
+  - [x] Timeouts per indexer, redact the API key in logs
 - [ ] `/api/indexers` CRUD plus `POST /api/indexers/{id}/test`, which returns the caps
 - [x] Query parser (spec in `docs/search-syntax.md`):
   - [x] Free text, `"phrase"`, `-exclude`
   - [x] `size:`, `age:`, `cat:`, `res:`, `codec:`, `group:`, `indexer:`
   - [x] `sXXeYY`, `season:`, `ep:`, `imdb:`, `year:`
 - [x] Release-name parser: resolution, source, codec, HDR, audio, group, season and episode, year
-- [ ] Fan-out:
-  - [ ] Search all indexers at the same time, map the query to Newznab parameters by each indexer's caps, filter the rest locally
-  - [ ] Report errors per indexer
+- [x] Fan-out:
+  - [x] Search all indexers at the same time, map the query to Newznab parameters by each indexer's caps, filter the rest locally
+  - [x] Report errors per indexer
 - [x] Dedupe: normalized title plus size within ~1%, merged into one result that keeps every source
 - [x] Ranking (relevance from term match, completeness, grabs and age), sorting options, facets
 - [ ] Result cache with a TTL, search history, "already downloaded" / "in queue" flags (saved searches: `GET /api/search/saved` returns `[]` until the UI can save one, see the D1 deferred list)
@@ -249,6 +249,9 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - Indexer client: the API key is matched only literally and case-sensitively when cleaning `DetailsURL`/GUID; also match its percent-encoded and upper-cased forms. `Item.GUID` is neither sanitized nor capped (M4 T2 review)
 - Indexer client: `us-ascii`/`utf8` charset labels and a Content-Type charset without an XML declaration are rejected; RFC 822 zone names other than GMT/UTC (EST, PST, …) parse as offset 0; a raw `.nzb.gz` without `Content-Encoding` is `ErrNotNZB` (M4 T2 review)
 - Indexer tests: `TestSearchRejectsOrCleansRawBytes` can pass vacuously; require exactly one item in the success branch (M4 T2 review)
+- Search service: keeping an unchanged indexer status reads then writes it (small race); add a store method that sets only `last_search_at`. Disabled indexers can still be retried inside a live run (M4 T7 review)
+- Search service: a result can pick up older `ReleaseNames` than a concurrent GET, so `inQueue` flickers until the next GET; `Snapshot(id)` builds the snapshot twice when the flags changed; the response cache has no size bound (only TTL and 50 runs) (M4 T7 review)
+- Search service: `Grab` and `RefreshCaps` are outside `Run`'s WaitGroup, so in a short window during shutdown they return `context.Canceled` instead of `ErrNotRunning`; a dial timeout just before our deadline shows as "Could not reach" instead of a timeout; the review fixes in `ec32b74` have no regression tests of their own (M4 T7 review)
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
