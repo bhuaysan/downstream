@@ -185,12 +185,12 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
   - [ ] Free text, `"phrase"`, `-exclude`
   - [ ] `size:`, `age:`, `cat:`, `res:`, `codec:`, `group:`, `indexer:`
   - [ ] `sXXeYY`, `season:`, `ep:`, `imdb:`, `year:`
-- [ ] Release-name parser: resolution, source, codec, HDR, audio, group, season and episode, year
+- [x] Release-name parser: resolution, source, codec, HDR, audio, group, season and episode, year
 - [ ] Fan-out:
   - [ ] Search all indexers at the same time, map the query to Newznab parameters by each indexer's caps, filter the rest locally
   - [ ] Report errors per indexer
-- [ ] Dedupe: normalized title plus size within ~1%, merged into one result that keeps every source
-- [ ] Ranking (relevance from term match, completeness, grabs and age), sorting options, facets
+- [x] Dedupe: normalized title plus size within ~1%, merged into one result that keeps every source
+- [x] Ranking (relevance from term match, completeness, grabs and age), sorting options, facets
 - [ ] Result cache with a TTL, search history, "already downloaded" / "in queue" flags (saved searches: `GET /api/search/saved` returns `[]` until the UI can save one, see the D1 deferred list)
 - [ ] `GET /api/search`, `POST /api/search/grab` (fetch the NZB, then queue it)
 
@@ -244,6 +244,8 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - Detect a same-size file replaced while the daemon was stopped (startup checks only the size; M3 engine rework)
 - Search: the run cache does not notice a newly enabled indexer until the run expires (M4 Phase A review)
 - Search: job names are cut to 255 bytes but result titles to 512; the facet "1 to 5 GB" writes an inclusive range while the bucket is half-open; whether `imdb:… s02` without words counts as "no words" and whether history stores the trimmed query are open; `ep:0` with a season gives `S02E00` (M4 Phase A review)
+- Search: `facets.go` has its own `facetOpnorm` beside the query parser's normalization, and `facetAdd` is an awkward generic helper; merge and simplify (M4 T6)
+- Release names: a bare `X-Men` gives group `Men`, `Blade.Runner.2049.1080p` gives year 2049, `S01E02-E03` at the end gives group `E03` (M4 T4, documented in `docs/search.md`)
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
