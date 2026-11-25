@@ -46,6 +46,7 @@ type APIError struct {
 	// every occurrence of the API key replaced by "[redacted]", cut to 200
 	// bytes. It is untrusted. For an HTTP status error it is the status
 	// text.
+	Description string
 	// RetryAfter is from a Retry-After header (seconds or HTTP date), 0
 	// when the answer had none.
 	RetryAfter time.Duration
