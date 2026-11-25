@@ -89,7 +89,10 @@ func (t *Tools) runPar2(ctx context.Context, verb, dir, index string, extra []st
 		return Par2Result{}, fmt.Errorf("par2 %s: %w", verb, err)
 	}
 	res := Par2Result{Code: Par2Code(code), NeedBlocks: -1, Output: tail(out, MaxOutput)}
-	// From the whole capture, not the tail: the per-file lines come first.
+	// From the capture (the last captureMax bytes, 4 MiB), not the
+	// MaxOutput tail: the per-file lines come first. A set so large that
+	// its output passes 4 MiB loses its first per-file lines; those files
+	// then count as unprotected, so the job fails rather than passes.
 	pf := parseProtected(out)
 	res.Targets, res.Incomplete, res.Matched = pf.targets, pf.incomplete, pf.matched
 	// par2cmdline rewrites a file name that starts with "/" or contains

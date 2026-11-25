@@ -3227,3 +3227,118 @@ func TestProcess_Par2TargetNamedLikeTheRecordIsUnsafeInRepair(t *testing.T) {
 		})
 	}
 }
+
+// ---- the record across pauses and restarts --------------------------------------------------
+
+// par2SetNamed creates the par2 set index (e.g. "cd2.par2") over names,
+// which are written with random data; it returns their contents.
+func par2SetNamed(t *testing.T, dir, index string, recovery int, seed uint32, names ...string) map[string][]byte {
+	t.Helper()
+	orig := map[string][]byte{}
+	for i, n := range names {
+		orig[n] = pseudoRandom(par2FileSize, seed+uint32(i))
+		writeTestFile(t, filepath.Join(dir, n), orig[n])
+	}
+	args := append([]string{"c", "-q", "-s" + strconv.Itoa(par2BlockSize), "-c" + strconv.Itoa(recovery), "-n1", index}, names...)
+	if out, code := runCmd(t, dir, requireBinary(t, "par2"), args...); code != 0 {
+		t.Fatalf("par2 c exit %d:\n%s", code, out)
+	}
+	return orig
+}
+
+func TestProcess_PauseDuringTheSecondRepairKeepsTheFirstAcceptance(t *testing.T) {
+	// Two sets: cd1's b.bin is missing and a8f7e6 (never created) is taken
+	// for its copy; cd2's c.bin is damaged. The run is paused while cd2 is
+	// repaired. On resume cd1 verifies complete, so only a record written
+	// after cd1's repair keeps a8f7e6 accepted.
+	realPar2 := requireBinary(t, "par2")
+	e := newProcEnv(t, toolsWith(t))
+	o1 := par2SetNamed(t, e.job.Dir, "cd1.par2", 30, 11, "a.bin", "b.bin")
+	o2 := par2SetNamed(t, e.job.Dir, "cd2.par2", 10, 21, "c.bin", "d.bin")
+	if err := os.Remove(filepath.Join(e.job.Dir, "b.bin")); err != nil {
+		t.Fatal(err)
+	}
+	damageBlocks(t, filepath.Join(e.job.Dir, "c.bin"), 2, 1)
+	e.scan()
+	e.job.Files = append(e.job.Files, File{Name: "a8f7e6"})
+	e.setBad(map[string]int{"a8f7e6": 25, "c.bin": 1})
+
+	marker := filepath.Join(t.TempDir(), "cd2-repair")
+	wrapper := versionScript(t, t.TempDir(), "par2", "par2 wrapper", `
+if [ "$1" = r ] && [ "$3" = cd2.par2 ]; then : > `+marker+`; exec sleep 60; fi
+exec `+realPar2+` "$@"`)
+	e.tools = Discover(t.Context(), ToolPaths{Par2: wrapper})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(marker); err == nil {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+	}()
+
+	out := e.processCtx(ctx)
+
+	e.wantNoOutcome(t, out)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("the second repair did not start: %v\n%s", err, e.st.dump())
+	}
+
+	e.tools = toolsWith(t, ToolPar2)
+	e.rep = &fakeReporter{}
+	e.job.Start = stVerify
+	out = e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	assertFiles(t, e.dest(), merge(o1, o2))
+}
+
+// damagedCopyJob is a set of a.bin and b.bin whose b.bin arrived under the
+// obfuscated name obf123 with a damaged block; a.bin is damaged too.
+// After the repair obf123 is a damaged copy of b.bin: junk.
+func damagedCopyJob(t *testing.T) (*procEnv, map[string][]byte) {
+	t.Helper()
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	orig := makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 10, "a.bin", "b.bin")
+	if err := os.Rename(filepath.Join(e.job.Dir, "b.bin"), filepath.Join(e.job.Dir, "obf123")); err != nil {
+		t.Fatal(err)
+	}
+	damageBlocks(t, filepath.Join(e.job.Dir, "a.bin"), 1, 2)
+	damageBlocks(t, filepath.Join(e.job.Dir, "obf123"), 3, 1)
+	e.scan()
+	e.setBad(map[string]int{"a.bin": 2, "obf123": 1})
+	return e, orig
+}
+
+func TestProcess_DamagedCopyStaysJunkAfterARestart(t *testing.T) {
+	// The repair rebuilt b.bin from obf123; the run stops before
+	// extracting (or before cleaning). The next run re-verifies a complete
+	// set (par2 does not scan extra files then) or resumes cleaning: obf123
+	// is still a damaged copy and not moved, and the job does not fail.
+	for _, stop := range []store.JobState{stExtract, stClean} {
+		t.Run(string(stop), func(t *testing.T) {
+			e, orig := damagedCopyJob(t)
+			e.rep.failStage = stop
+			if out := e.process(); out.Status != "" {
+				t.Fatalf("first run: Outcome = %+v, want none\n%s", out, e.st.dump())
+			}
+			e.rep = &fakeReporter{}
+			e.job.Start = stVerify
+			if stop == stClean {
+				e.job.Start = stClean
+			}
+
+			out := e.process()
+
+			e.wantCompleted(t, out, e.dest())
+			assertFiles(t, e.dest(), orig)
+			if got := treeFiles(t, e.dest()); len(got) != len(orig) {
+				t.Errorf("destination holds %v, want only %v", sortedKeys(got), sortedKeys(orig))
+			}
+		})
+	}
+}
