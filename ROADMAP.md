@@ -181,10 +181,10 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
   - [ ] `search` / `tvsearch` / `movie` / NZB download
   - [ ] Timeouts per indexer, redact the API key in logs
 - [ ] `/api/indexers` CRUD plus `POST /api/indexers/{id}/test`, which returns the caps
-- [ ] Query parser (spec in `docs/search-syntax.md`):
-  - [ ] Free text, `"phrase"`, `-exclude`
-  - [ ] `size:`, `age:`, `cat:`, `res:`, `codec:`, `group:`, `indexer:`
-  - [ ] `sXXeYY`, `season:`, `ep:`, `imdb:`, `year:`
+- [x] Query parser (spec in `docs/search-syntax.md`):
+  - [x] Free text, `"phrase"`, `-exclude`
+  - [x] `size:`, `age:`, `cat:`, `res:`, `codec:`, `group:`, `indexer:`
+  - [x] `sXXeYY`, `season:`, `ep:`, `imdb:`, `year:`
 - [x] Release-name parser: resolution, source, codec, HDR, audio, group, season and episode, year
 - [ ] Fan-out:
   - [ ] Search all indexers at the same time, map the query to Newznab parameters by each indexer's caps, filter the rest locally
@@ -246,6 +246,9 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - Search: job names are cut to 255 bytes but result titles to 512; the facet "1 to 5 GB" writes an inclusive range while the bucket is half-open; whether `imdb:… s02` without words counts as "no words" and whether history stores the trimmed query are open; `ep:0` with a season gives `S02E00` (M4 Phase A review)
 - Search: `facets.go` has its own `facetOpnorm` beside the query parser's normalization, and `facetAdd` is an awkward generic helper; merge and simplify (M4 T6)
 - Release names: a bare `X-Men` gives group `Men`, `Blade.Runner.2049.1080p` gives year 2049, `S01E02-E03` at the end gives group `E03` (M4 T4, documented in `docs/search.md`)
+- Indexer client: the API key is matched only literally and case-sensitively when cleaning `DetailsURL`/GUID; also match its percent-encoded and upper-cased forms. `Item.GUID` is neither sanitized nor capped (M4 T2 review)
+- Indexer client: `us-ascii`/`utf8` charset labels and a Content-Type charset without an XML declaration are rejected; RFC 822 zone names other than GMT/UTC (EST, PST, …) parse as offset 0; a raw `.nzb.gz` without `Content-Encoding` is `ErrNotNZB` (M4 T2 review)
+- Indexer tests: `TestSearchRejectsOrCleansRawBytes` can pass vacuously; require exactly one item in the success branch (M4 T2 review)
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
