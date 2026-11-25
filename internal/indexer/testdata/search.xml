@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/">
+  <channel>
+    <newznab:response offset="0" total="6"/>
+    <item>
+      <title>Some.Movie.2024.1080p.WEB-DL.x264-GRP</title>
+      <guid isPermaLink="true">https://indexer.example/details/aaa111</guid>
+      <link>https://indexer.example/getnzb/aaa111.nzb?i=1&amp;r=f00dfacef00dfacef00dfacef00dface</link>
+      <comments>https://indexer.example/details/aaa111#comments</comments>
+      <pubDate>Mon, 20 Nov 2026 10:00:00 +0000</pubDate>
+      <enclosure url="https://indexer.example/getnzb/aaa111.nzb?i=1&amp;r=f00dfacef00dfacef00dfacef00dface" length="999" type="application/x-nzb"/>
+      <newznab:attr name="category" value="2000"/>
+      <newznab:attr name="category" value="2040"/>
+      <newznab:attr name="category" value="2000"/>
+      <newznab:attr name="size" value="4294967296"/>
+      <newznab:attr name="grabs" value="152"/>
+      <newznab:attr name="usenetdate" value="Mon, 20 Nov 2026 09:58:00 +0000"/>
+      <newznab:attr name="guid" value="aaa111"/>
+      <newznab:attr name="imdb" value="tt1234567"/>
+      <newznab:attr name="password" value="0"/>
+    </item>
+    <item>
+      <title>Some.Show.S02E05.720p.HDTV.x264-TV</title>
+      <guid isPermaLink="false">bbb222</guid>
+      <link>https://indexer.example/getnzb/bbb222.nzb</link>
+      <pubDate>Tue, 21 Nov 2026 08:30:00 GMT</pubDate>
+      <newznab:attr name="category" value="5040"/>
+      <newznab:attr name="password" value="1"/>
+    </item>
+    <item>
+      <title>Enclosure.Size.Only</title>
+      <guid isPermaLink="false">ccc333</guid>
+      <link>https://indexer.example/getnzb/ccc333.nzb</link>
+      <pubDate>Wed, 22 Nov 2026 12:00:00 -0500</pubDate>
+      <enclosure url="https://indexer.example/getnzb/ccc333.nzb" length="123456" type="application/x-nzb"/>
+      <newznab:attr name="grabs" value="notanumber"/>
+      <newznab:attr name="usenetdate" value="garbage"/>
+      <newznab:attr name="imdb" value="0765432"/>
+      <newznab:attr name="password" value="true"/>
+    </item>
+    <item>
+      <title></title>
+      <guid isPermaLink="false">ddd444</guid>
+      <link>https://indexer.example/getnzb/ddd444.nzb</link>
+    </item>
+    <item>
+      <title>No.Link.No.Guid</title>
+    </item>
+    <item>
+      <title>Guid.Only.Item</title>
+      <guid isPermaLink="false">eee555</guid>
+      <newznab:attr name="category" value="abc"/>
+      <newznab:attr name="category" value="8000"/>
+    </item>
+  </channel>
+</rss>

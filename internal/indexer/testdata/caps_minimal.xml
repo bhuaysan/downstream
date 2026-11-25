@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<caps>
+  <searching>
+    <search available="yes" supportedParams="q"/>
+    <tv-search available="no" supportedParams="q,season,ep"/>
+  </searching>
+  <categories>
+    <category id="7000" name="Books">
+      <subcat id="7020" name="EBook"/>
+    </category>
+  </categories>
+</caps>
