@@ -2,9 +2,9 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0, M1, D1 and M2 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`) and the download engine (`store`, `engine`, queue/server/status/SSE API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M3. D1 left a few deferred items, listed under D1.
+**Status:** M0, M1, D1, M2 and M3 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M4. D1 left a few deferred items, listed under D1.
 
-Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
+Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag, resolved; M4: Newznab error codes and subcategories).
 
 **Order:** M0 first. Then the backend milestones M1 → M4 run in sequence, and the design track **D1** runs in parallel to them in its own worktree (branch `feat/d1-ui-design`). M5 connects the D1 prototype to the real API and needs both D1 and M4. M6 comes last.
 
