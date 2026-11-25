@@ -32,6 +32,7 @@ import (
 	"downstream/internal/engine"
 	"downstream/internal/nntp/nntptest"
 	"downstream/internal/postproc"
+	"downstream/internal/search"
 	"downstream/internal/store"
 )
 
@@ -83,6 +84,9 @@ type envOpts struct {
 	search Searcher
 	// httpClient is Deps.HTTPClient.
 	httpClient *http.Client
+	// realSearch uses a real search.Service on the env's store (with
+	// httpClient) instead of opts.search, run until the test ends.
+	realSearch bool
 }
 
 // testEnv is one daemon: store, engine and router.
@@ -149,7 +153,10 @@ func newEnv(t *testing.T, opts envOpts) *testEnv {
 		_, _ = io.WriteString(w, "ui:"+r.URL.Path)
 	})
 	searcher := opts.search
-	if searcher == nil {
+	switch {
+	case opts.realSearch:
+		searcher = runSearch(t, search.New(search.Deps{Store: st, Logger: log, HTTPClient: opts.httpClient}))
+	case searcher == nil:
 		searcher = newFakeSearcher()
 	}
 	e := &testEnv{
@@ -191,6 +198,39 @@ func (e *testEnv) startEngine(t *testing.T) {
 	}()
 	t.Cleanup(func() { e.halt(t) })
 	e.waitRunning(t)
+}
+
+// runSearch runs svc until the test ends, waits until it serves calls and
+// fails the test unless Run returns nil in time after cancellation.
+func runSearch(t *testing.T, svc *search.Service) *search.Service {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	exited := make(chan error, 1)
+	go func() { exited <- svc.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-exited:
+			if err != nil {
+				t.Errorf("search.Run returned %v after cancellation, want nil", err)
+			}
+		case <-time.After(stopTimeout):
+			t.Errorf("search.Run did not return within %v after its context was cancelled", stopTimeout)
+		}
+	})
+	// search.Service: a cheap call answers ErrNotFound instead of
+	// ErrNotRunning once Run has started.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, err := svc.Snapshot(t.Context(), "no-such-search")
+		if !errors.Is(err, search.ErrNotRunning) {
+			return svc
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("search service did not start running within 10s")
+		}
+		time.Sleep(pollEvery)
+	}
 }
 
 // openStore opens the database, adds the categories "Movies" and "TV" and
