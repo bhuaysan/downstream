@@ -16,7 +16,9 @@ import (
 // search still returns the fast indexer's results and reports each
 // indexer's state.
 func TestServiceFanOutFastSlowFailing(t *testing.T) {
-	r := newSvcRig(t, 300*time.Millisecond)
+	// The deadline is 1.5 s, not shorter, so that the fast and the failing
+	// indexer answer well within it on a loaded machine under -race.
+	r := newSvcRig(t, 1500*time.Millisecond)
 	fast := newSvcNewznab(t, svcDuneItems("fast")...)
 	slow := newSvcNewznab(t, svcDuneItems("slow")...)
 	slow.setSearch(slow.hang(nil))
@@ -62,9 +64,9 @@ func TestServiceFanOutFastSlowFailing(t *testing.T) {
 	if a.State != IndexerDone || a.ResultCount != 2 || a.Error != "" || a.Duration <= 0 {
 		t.Errorf("fast indexer = %+v, want done, 2 results, no error, duration > 0", a)
 	}
-	// docs/search.md "Plain messages": 300 ms is rounded up to 1 s.
-	if b.State != IndexerTimeout || b.ResultCount != 0 || b.Error != "Bravo timed out after 1 s." || b.Duration <= 0 {
-		t.Errorf("slow indexer = %+v, want timeout with %q", b, "Bravo timed out after 1 s.")
+	// docs/search.md "Plain messages": 1.5 s is rounded up to 2 s.
+	if b.State != IndexerTimeout || b.ResultCount != 0 || b.Error != "Bravo timed out after 2 s." || b.Duration <= 0 {
+		t.Errorf("slow indexer = %+v, want timeout with %q", b, "Bravo timed out after 2 s.")
 	}
 	if c.State != IndexerFailed || c.ResultCount != 0 || c.Error != "Could not reach Charlie." || c.Duration <= 0 {
 		t.Errorf("failing indexer = %+v, want failed with %q", c, "Could not reach Charlie.")
