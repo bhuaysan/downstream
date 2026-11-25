@@ -3342,3 +3342,74 @@ func TestProcess_DamagedCopyStaysJunkAfterARestart(t *testing.T) {
 		})
 	}
 }
+
+func TestProcess_AcceptedAndDamagedCopiesBothSurviveARestart(t *testing.T) {
+	// One set: b.bin arrived as obf123 with a damaged block (tied, junk
+	// after the repair), c.bin's articles under a8f7e6 were all missing
+	// (accepted copy). Both must stay in the record through the run, so a
+	// restart at verifying or at cleaning completes without moving obf123.
+	for _, stop := range []store.JobState{stExtract, stClean} {
+		t.Run(string(stop), func(t *testing.T) {
+			e := newProcEnv(t, toolsWith(t, ToolPar2))
+			orig := makePar2Set(t, e.job.Dir, requireBinary(t, "par2"), 30, "a.bin", "b.bin", "c.bin")
+			if err := os.Rename(filepath.Join(e.job.Dir, "b.bin"), filepath.Join(e.job.Dir, "obf123")); err != nil {
+				t.Fatal(err)
+			}
+			damageBlocks(t, filepath.Join(e.job.Dir, "obf123"), 3, 1)
+			if err := os.Remove(filepath.Join(e.job.Dir, "c.bin")); err != nil {
+				t.Fatal(err)
+			}
+			e.scan()
+			e.job.Files = append(e.job.Files, File{Name: "a8f7e6"})
+			e.setBad(map[string]int{"obf123": 1, "a8f7e6": 25})
+			e.rep.failStage = stop
+			if out := e.process(); out.Status != "" {
+				t.Fatalf("first run: Outcome = %+v, want none\n%s", out, e.st.dump())
+			}
+			e.rep = &fakeReporter{}
+			e.job.Start = stVerify
+			if stop == stClean {
+				e.job.Start = stClean
+			}
+
+			out := e.process()
+
+			e.wantCompleted(t, out, e.dest())
+			assertFiles(t, e.dest(), orig)
+			if got := treeFiles(t, e.dest()); len(got) != len(orig) {
+				t.Errorf("destination holds %v, want only %v", sortedKeys(got), sortedKeys(orig))
+			}
+		})
+	}
+}
+
+func TestProcess_DamagedCopiesOfTwoSetsBothSurviveARestart(t *testing.T) {
+	// Each of two sets has a damaged copy under an obfuscated name; the
+	// second set's record write must not drop the first one's entry.
+	e := newProcEnv(t, toolsWith(t, ToolPar2))
+	o1 := par2SetNamed(t, e.job.Dir, "cd1.par2", 10, 31, "a.bin", "b.bin")
+	o2 := par2SetNamed(t, e.job.Dir, "cd2.par2", 10, 41, "c.bin", "d.bin")
+	for from, to := range map[string]string{"b.bin": "obf1", "d.bin": "obf2"} {
+		if err := os.Rename(filepath.Join(e.job.Dir, from), filepath.Join(e.job.Dir, to)); err != nil {
+			t.Fatal(err)
+		}
+		damageBlocks(t, filepath.Join(e.job.Dir, to), 2, 1)
+	}
+	e.scan()
+	e.setBad(map[string]int{"obf1": 1, "obf2": 1})
+	e.rep.failStage = stExtract
+	if out := e.process(); out.Status != "" {
+		t.Fatalf("first run: Outcome = %+v, want none\n%s", out, e.st.dump())
+	}
+	e.rep = &fakeReporter{}
+	e.job.Start = stVerify
+
+	out := e.process()
+
+	e.wantCompleted(t, out, e.dest())
+	want := merge(o1, o2)
+	assertFiles(t, e.dest(), want)
+	if got := treeFiles(t, e.dest()); len(got) != len(want) {
+		t.Errorf("destination holds %v, want only %v", sortedKeys(got), sortedKeys(want))
+	}
+}

@@ -544,8 +544,11 @@ type protection struct {
 	// bad are the data files with bad articles that nothing protects;
 	// open the incomplete targets no file accounts for.
 	bad, open []string
-	// rec is the record with what still holds of it.
-	rec copyRecord
+	// rec is the record with what still holds of it, for the check;
+	// raw the record as read, which every write merges into (an entry
+	// that does not hold yet in this run, because its target is rebuilt
+	// only now, must not be lost).
+	rec, raw copyRecord
 }
 
 // protectionOf works out the protection from par2 results; ok is false
@@ -588,7 +591,12 @@ func (ru *run) protectionOf(ctx context.Context, results []Par2Result) (p protec
 	// shows the missing target that made them copies), and damaged
 	// copies of a target that its repair rebuilt (par2 does not scan
 	// extra files of a complete set, so it no longer ties them).
-	p.rec = ru.readCopies(ctx)
+	p.raw = ru.readCopies(ctx)
+	p.rec = copyRecord{
+		Copies:  slices.Clone(p.raw.Copies),
+		Targets: slices.Clone(p.raw.Targets),
+		Junk:    slices.Clone(p.raw.Junk),
+	}
 	if !recordHolds(p.rec, p.targets, results) {
 		p.rec.Copies, p.rec.Targets = nil, nil
 	}
@@ -642,7 +650,7 @@ func (ru *run) checkProtected(ctx context.Context, results []Par2Result) error {
 		// file in the output rather than losing one.
 		ru.log(ctx, levelWarn, fmt.Sprintf("par2 does not name %s, which has missing or damaged articles; it is taken for a renamed copy of %s, which par2 rebuilt. The damaged file is kept.",
 			strings.Join(p.bad, ", "), strings.Join(p.open, ", ")))
-		ru.acceptCopies(ctx, p, p.open)
+		ru.writeCopies(ctx, ru.withCopies(p.raw, p.bad, p.open))
 		return nil
 	case len(p.bad) == 1:
 		return fail(nil, reasonUnprotected, p.bad[0])
@@ -664,19 +672,17 @@ func (ru *run) afterRepair(ctx context.Context, idx string, res Par2Result) {
 	for _, f := range ru.j.Files {
 		bad[f.Name] = f.BadArticles > 0
 	}
-	changed := false
+	var junk []recordedCopy
 	ties := append(slices.Clone(ru.verified[idx].Matched), res.Matched...)
 	for _, m := range ties {
-		if p.targets[m.File] || isPar2(m.File) || !bad[m.File] ||
-			slices.ContainsFunc(p.rec.Junk, func(c recordedCopy) bool { return c.Name == m.File }) {
+		if p.targets[m.File] || isPar2(m.File) || !bad[m.File] {
 			continue
 		}
 		c := ru.recordCopy(m.File)
 		c.Target = m.Target
-		p.rec.Junk = append(p.rec.Junk, c)
-		changed = true
+		junk = append(junk, c)
+		ru.matched = append(ru.matched, m.File)
 	}
-	ru.matched = append(ru.matched, junkNames(p.rec)...)
 	setTargets := map[string]bool{}
 	for _, t := range res.Targets {
 		setTargets[t] = true
@@ -687,23 +693,37 @@ func (ru *run) afterRepair(ctx context.Context, idx string, res Par2Result) {
 			rebuilt = append(rebuilt, t)
 		}
 	}
+	rec := p.raw
+	rec.Junk = mergeCopies(rec.Junk, junk)
 	if len(p.bad) > 0 && len(p.bad) <= len(p.open) && len(rebuilt) > 0 {
-		ru.acceptCopies(ctx, p, rebuilt)
-		return
+		rec = ru.withCopies(rec, p.bad, rebuilt)
 	}
-	if changed {
-		ru.writeCopies(ctx, p.rec)
+	if len(junk) > 0 || len(rec.Copies) != len(p.raw.Copies) || len(rec.Targets) != len(p.raw.Targets) {
+		ru.writeCopies(ctx, rec)
 	}
 }
 
-// acceptCopies records the bad files of p as copies of targets.
-func (ru *run) acceptCopies(ctx context.Context, p protection, targets []string) {
-	rec := p.rec
-	for _, b := range p.bad {
-		rec.Copies = append(rec.Copies, ru.recordCopy(b))
+// withCopies returns rec with the files copies recorded (in their
+// current state) as copies of targets.
+func (ru *run) withCopies(rec copyRecord, copies, targets []string) copyRecord {
+	add := make([]recordedCopy, len(copies))
+	for i, b := range copies {
+		add[i] = ru.recordCopy(b)
 	}
-	rec.Targets = slices.Compact(slices.Sorted(slices.Values(append(rec.Targets, targets...))))
-	ru.writeCopies(ctx, rec)
+	rec.Copies = mergeCopies(rec.Copies, add)
+	rec.Targets = slices.Compact(slices.Sorted(slices.Values(append(slices.Clone(rec.Targets), targets...))))
+	return rec
+}
+
+// mergeCopies returns list with add merged in; an entry of add replaces
+// the one of the same name.
+func mergeCopies(list, add []recordedCopy) []recordedCopy {
+	out := slices.DeleteFunc(slices.Clone(list), func(c recordedCopy) bool {
+		return slices.ContainsFunc(add, func(a recordedCopy) bool { return a.Name == c.Name })
+	})
+	out = append(out, add...)
+	slices.SortFunc(out, func(a, b recordedCopy) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }
 
 // junkNames returns the names of the recorded damaged copies.
