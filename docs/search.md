@@ -148,10 +148,11 @@ Caps are stored in `indexers.caps` (JSON of `indexer.Caps`) with `caps_fetched_a
 
 `Dedupe(hits []Hit) []Result`, `Hit` = one item from one indexer, in arrival order.
 
-- **Key:** the normalized title: lowercase, a trailing bracketed tag and `.nzb` removed, every run of non-letter/digit characters replaced by one space, trimmed. `The.Expanse.S02E05.1080p-NTb` and `the expanse s02e05 1080p ntb` are equal.
-- **Size:** within one key, a hit joins the first existing cluster (in creation order) whose *anchor* size (the size of the cluster's first hit) is within 1 %: `|a - b| <= a / 100`. Otherwise it starts a new cluster. Two hits from the same indexer with the same guid are one source (the later one is ignored).
-- **Merged result:** `Title`, `Size` and `ID` come from the anchor hit; `PublishedAt` is the earliest post date of the sources; `Sources` keep every hit in arrival order; `Categories` is the union of Newznab ids.
-- **ID:** `r-` + the first 16 hex characters of SHA-256 over `normalizedTitle \x00 indexerID \x00 guid` of the anchor hit. It is stable across revisions of a run as long as the anchor hit stays (it can change after a retry of the anchor's indexer).
+- **Key:** the normalized title (`NormalizeTitle`): trim whitespace; remove a trailing `.nzb` (any case) and a trailing bracketed tag (`[rartv]`), repeated until neither is left (so `name[tag].nzb` and `name.nzb[tag]` both lose both), trimming whitespace after each; lowercase; every run of characters that are not Unicode letters or digits replaced by one space; trimmed. `The.Expanse.S02E05.1080p-NTb` and `the expanse s02e05 1080p ntb` are equal.
+- **Same guid:** a hit with a non-empty guid whose (indexer id, guid) pair appeared in an earlier hit is dropped before clustering (the later one is ignored, whatever its title or size). Hits with an empty guid are never dropped this way.
+- **Size:** within one key, a hit joins the first existing cluster (in creation order) whose *anchor* size (the size of the cluster's first hit) is within 1 %: `|a - b| <= a / 100`, integer division on `int64` (anchor 1050: 1060 joins, 1061 does not). Otherwise it starts a new cluster. Size 0 (unknown) is not special: it joins only an anchor of 0.
+- **Merged result:** `Title`, `Size` and `ID` come from the anchor hit; `PublishedAt` is the earliest non-zero post date of the sources (zero when no source has one); `Sources` keep every hit in arrival order; `Categories` is the union of Newznab ids, ascending, without duplicates (`nil` when no source has any). Results are returned in cluster creation order.
+- **ID:** `r-` + the first 16 hex characters (lowercase) of SHA-256 over `normalizedTitle \x00 indexerID \x00 guid` of the anchor hit; when the anchor's guid is empty, its NZB URL takes the guid's place. It is stable across revisions of a run as long as the anchor hit stays (it can change after a retry of the anchor's indexer).
 
 ### Ranking and sorting (`rank.go`)
 
@@ -165,17 +166,17 @@ complete = min(3, sources(r)) / 3 · (0.5 if any source has Password else 1)
 fresh    = 1 / (1 + ageDays / 30)                        // 1 today, 0.5 after 30 days
 ```
 
-`words(q)` counts the positive title tokens of the query (phrases count each token), `titleWords(r)` the parsed title words (release parser rule 7), both after normalization; when the parser found no marker, all tokens count.
+`words(q)` counts the positive title tokens of the query (`len(Tokens)` summed over `Query.Include`; excludes do not count), `titleWords(r)` is `len(r.Info.TitleWords)` (release parser rule 7; when the parser found no marker, all tokens count). When either is 0, `title` is 1. Known grabs are `Grabs >= 0`; `-1` (absent) adds nothing. `ageDays` is `now − PublishedAt` in fractional days, clamped at 0 for dates in the future; a zero `PublishedAt` (unknown) gives `fresh = 0`.
 
 `SortResults(results, sort)` is stable and total:
 - `relevance`: score descending
-- `age`: `PublishedAt` descending (newest first)
+- `age`: `PublishedAt` descending (newest first; unknown dates last)
 - `size`: size descending
-- `grabs`: summed grabs descending
+- `grabs`: summed known grabs descending (0 when no source knows its grabs)
 
-Ties: score descending, then `PublishedAt` descending, then `ID` ascending. Tests can check exact order on fixed inputs (`now` is passed in).
+Ties, after the primary key of every sort: score descending, then `PublishedAt` descending, then `ID` ascending. An unknown sort value sorts like `relevance`. Tests can check exact order on fixed inputs (`now` is passed in).
 
-`OrderSources(sources)` orders sources for a grab: not passworded first, then grabs descending (unknown last), then post date descending, then indexer name.
+`OrderSources(sources)` orders sources for a grab: not passworded first, then grabs descending (unknown `-1` after every known count, including 0), then post date descending (unknown last), then indexer name ascending; remaining ties keep input order. It returns a new slice (`nil` for an empty input) and leaves `sources` unchanged.
 
 ### Facets (`facets.go`)
 
@@ -191,6 +192,15 @@ Computed over the visible (filtered) results, like the mock (`web/src/api/mock/s
 | age | `Last 24 hours`, `Last week`, `Last month`, `Older` | `age:<1d`, `age:<7d`, `age:<30d`, `age:>30d` |
 
 Bucket membership: size `< 1 GiB`, `[1, 5) GiB`, `[5, 20) GiB`, `≥ 20 GiB`; age `< 1 d`, `< 7 d`, `< 30 d` (cumulative, a result can be in several), `≥ 30 d`.
+
+Details:
+- Empty values are not counted: a result without `suggestedCategory`, resolution, source, codec or group adds nothing to that facet. Size 0 (unknown) is in no size bucket; a zero `PublishedAt` (unknown) is in no age bucket. Age is `now − PublishedAt`, clamped at 0 for dates in the future (such a result is in all three "Last …" buckets).
+- Values are counted by their exact text (`NTb` and `ntb` are two group values). Ties of count sort by value ascending (byte order), then operator ascending.
+- Indexer: a result counts once per distinct indexer id among its sources; the value is that source's indexer name. The operator is `indexer:<opnorm(name)>`, or `indexer:<id>` when `opnorm(name)` is empty.
+- Group: `group:<group>` when the group consists only of letters, digits and `_`; otherwise `group:<opnorm(group)>`. A value whose operator would be empty after `opnorm` is left out.
+- Canonical operator spellings: res `480p` … `2160p` as is; source `remux`, `bluray`, `web-dl`, `webrip`, `hdtv`, `dvdrip`, `dvd`; codec `h264`, `h265`, `av1`, `xvid`, `mpeg2`, `vc1`; hdr `dv`, `hdr10+`, `hdr10`, `hdr`, `hlg`; audio `aac`, `ac3`, `eac3`, `dts`, `dts-hd`, `dtsx`, `truehd`, `atmos`, `flac`, `opus`, `mp3`. A display value that is not in these tables uses `opnorm(value)`; a value that is empty after `opnorm` is left out.
+- Category values are counted per `suggestedCategory`; the operator is `cat:<opnorm(name)>`.
+- `Facets` returns `nil` when no facet has a value.
 
 ### Library flags
 
