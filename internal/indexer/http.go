@@ -128,20 +128,41 @@ func (c *Client) newznabError(a answer, charset charsetFunc) (*APIError, bool) {
 	}, true
 }
 
+// maxRetryAfter caps a Retry-After value: an untrusted indexer must not
+// park itself for years.
+const maxRetryAfter = 24 * time.Hour
+
 // retryAfter reads a Retry-After header: integer seconds ≥ 0 or an HTTP
-// date (RFC 9110, 10.2.3). Missing, invalid or past values are 0.
+// date (RFC 9110, 10.2.3). Missing, invalid or past values are 0; values
+// above 24 h (including numbers too large for an int) are 24 h.
 func retryAfter(h http.Header) time.Duration {
 	v := strings.TrimSpace(h.Get("Retry-After"))
 	if v == "" {
 		return 0
 	}
 	if secs, err := strconv.Atoi(v); err == nil {
+		if secs >= int(maxRetryAfter/time.Second) {
+			return maxRetryAfter
+		}
 		return time.Duration(max(secs, 0)) * time.Second
 	}
+	if allDigits(v) {
+		return maxRetryAfter
+	}
 	if t, err := http.ParseTime(v); err == nil {
-		return max(time.Until(t), 0)
+		return min(max(time.Until(t), 0), maxRetryAfter)
 	}
 	return 0
+}
+
+// allDigits reports whether s is a non-empty run of ASCII digits.
+func allDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 // isHTML reports whether an NZB download is a web page: Content-Type

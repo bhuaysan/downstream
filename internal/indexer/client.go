@@ -170,8 +170,11 @@ func (c *Client) Caps(ctx context.Context) (Caps, error) {
 	return c.capsFromXML(doc), nil
 }
 
+// maxItems is how many items one Search answer yields at most.
+const maxItems = 1000
+
 // Search runs req (t=search, tvsearch or movie, with extended=1) and
-// returns the items in document order. Items without a title, or without
+// returns the first 1000 items in document order. Items without a title, or without
 // both an NZB URL and a guid, are skipped. Search does not check req
 // against the caps.
 func (c *Client) Search(ctx context.Context, req Request) ([]Item, error) {
@@ -179,8 +182,11 @@ func (c *Client) Search(ctx context.Context, req Request) ([]Item, error) {
 	if err := c.callAPI(ctx, searchParams(req), "rss", &doc); err != nil {
 		return nil, fmt.Errorf("search: %w", err)
 	}
-	items := make([]Item, 0, len(doc.Items))
+	items := make([]Item, 0, min(len(doc.Items), maxItems))
 	for _, x := range doc.Items {
+		if len(items) >= maxItems {
+			break
+		}
 		if it, ok := c.itemFromXML(x); ok {
 			items = append(items, it)
 		}
