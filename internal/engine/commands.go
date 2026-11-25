@@ -15,11 +15,13 @@ import (
 
 // AddRequest is one NZB to queue.
 type AddRequest struct {
-	// Name is an explicit job name and wins over everything else. When it
-	// is "", the name is, in this order: the NZB's <meta type="name">,
-	// FileName, the NZB's <meta type="title">, the first file name
-	// (docs/api.md, Queue). The result is passed through
-	// nzb.SanitizeFileName for the job dir.
+	// Name is an explicit job name and wins over everything else. Every
+	// candidate is cleaned first: control, format and line or paragraph
+	// separator characters are removed and the rest is cut to 255 bytes
+	// (jobName). When Name is empty after that, the name is, in this
+	// order: the NZB's <meta type="name">, FileName, the NZB's
+	// <meta type="title">, the first file name (docs/api.md, Queue). The
+	// result is passed through nzb.SanitizeFileName for the job dir.
 	Name string
 	// FileName is the name the caller knows the NZB by, without .nzb /
 	// .nzb.gz and without any URL query: the upload or watch-folder file

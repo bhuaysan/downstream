@@ -145,7 +145,8 @@ func newJobID() (string, error) {
 // jobName picks the job name: the requested one, the NZB's name meta,
 // the caller's file name, the NZB's title meta, or the first file name
 // (docs/api.md, Queue). Each candidate is cleaned (displayName); one that
-// is empty then is skipped.
+// is empty then is skipped. The first file name is used raw only when it
+// cleans to nothing.
 func jobName(req AddRequest, doc *nzb.NZB) string {
 	var meta string
 	if v := doc.Meta["name"]; len(v) > 0 {
@@ -155,6 +156,11 @@ func jobName(req AddRequest, doc *nzb.NZB) string {
 		if n := displayName(c); n != "" {
 			return n
 		}
+	}
+	// Sanitized when the NZB was parsed, so never empty; format
+	// characters may be all it has.
+	if n := displayName(doc.Files[0].Name); n != "" {
+		return n
 	}
 	return doc.Files[0].Name
 }
