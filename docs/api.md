@@ -46,7 +46,7 @@ Status: **final for D1**. It matches everything the finished prototype uses. M2 
 - `stageProgress` (0 to 1) is set during post-processing; `doneBytes`/`sizeBytes` cover the download.
 - While the whole queue is paused, a job that was downloading keeps `state: "downloading"` with `speed: 0`. The UI shows it as "Waiting".
 - `AddNzbResult.items` has one entry per uploaded file (or one for the URL) with either a `jobId` or an `error` ("This is not a valid NZB file.", "The link returned a web page, not an NZB. Check that it includes your indexer key."). One bad file does not stop the others.
-- A job added by URL is named from the NZB's `<meta type="name">`, else the `Content-Disposition` file name, else the last path segment **without the query string**. Indexer links carry `apikey=` in the query, so the query never ends up in a job name, an error item or a log line.
+- A job added by URL is named from the NZB's `<meta type="name">`, else the `Content-Disposition` file name, else the last path segment **without the query string**. Indexer links carry `apikey=` in the query, so the query never ends up in a job name, an error item or a log line. An uploaded file keeps its original name as the job name; only path elements, the `.nzb` / `.nzb.gz` extension, control and invisible formatting characters are removed, and the name is cut to 255 bytes. Folder names are sanitized separately, so a name like `What If?` is safe to show.
 - `JobDetail` holds the files (with par2 recovery volumes and whether they are held back), articles per server, stage timings, the stage log, the output path, and for failed jobs a plain `failureReason` plus the raw tool output.
 
 ## History

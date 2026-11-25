@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"downstream/internal/engine"
 	"downstream/internal/nzb"
@@ -311,10 +312,27 @@ func nzbName(name string) string {
 		return ""
 	}
 	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		// Control, format (bidi overrides, zero-width) and line or
+		// paragraph separator characters would only spoof the display.
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
 	}, name)
-	return strings.TrimSpace(name)
+	return strings.TrimSpace(cutUTF8(name, maxNameBytes))
+}
+
+// maxNameBytes caps a display name, the length most file systems allow
+// for one name; the engine caps the folder name again.
+const maxNameBytes = 255
+
+// cutUTF8 returns s shortened to at most n bytes at a UTF-8 boundary.
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

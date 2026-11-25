@@ -144,8 +144,11 @@ func (h *handlers) removeJobFiles(r *http.Request, entry store.HistoryEntry, job
 			return keep(ctx, "the output path is empty or not inside the completed folder")
 		}
 	} else {
-		if job.Dir == "" || !filepath.IsLocal(job.Dir) {
-			return keep(ctx, "the job folder name is not a local name")
+		// The engine writes a single path element (engine jobPath). Anything
+		// else, such as "a/..", "a/../Other" or "link/x", could reach
+		// another job's folder or follow a symlink out of the folder.
+		if job.Dir == "" || job.Dir == "." || job.Dir == ".." || job.Dir != filepath.Base(job.Dir) {
+			return keep(ctx, "the job folder name is not a single folder name")
 		}
 		if paths.Incomplete == "" {
 			return keep(ctx, "the incomplete folder is not configured")
