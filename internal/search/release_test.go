@@ -170,6 +170,50 @@ var releaseCases = []releaseCase{
 		},
 	},
 	{
+		// rule 1: a trailing bracket with a recognised tag is kept.
+		name: "trailing bracket with resolution kept",
+		in:   "Show.S01E01.[1080p]",
+		want: ReleaseInfo{
+			Resolution: "1080p", Source: "", Codec: "",
+			HDR: nil, Audio: nil, Group: "",
+			Season: 1, Episode: 1, Year: 0,
+			TitleWords: []string{"show"},
+		},
+	},
+	{
+		// rule 1: a trailing bracket with a multi-token tag is kept, and
+		// "DL]" is not a group.
+		name: "trailing bracket with web-dl kept",
+		in:   "Show.S01E01.720p [WEB-DL]",
+		want: ReleaseInfo{
+			Resolution: "720p", Source: "WEB-DL", Codec: "",
+			HDR: nil, Audio: nil, Group: "",
+			Season: 1, Episode: 1, Year: 0,
+			TitleWords: []string{"show"},
+		},
+	},
+	{
+		// rule 1: a trailing bracket with a year is kept.
+		name: "trailing bracket with year kept",
+		in:   "Movie Name [2019]",
+		want: ReleaseInfo{
+			Season: -1, Episode: -1, Year: 2019,
+			TitleWords: []string{"movie", "name"},
+		},
+	},
+	{
+		// rule 1: a trailing bracket without a tag or year is stripped,
+		// so the group is found.
+		name: "trailing rarbg bracket stripped after group",
+		in:   "Movie.2019.1080p-GRP[rarbg]",
+		want: ReleaseInfo{
+			Resolution: "1080p", Source: "", Codec: "",
+			HDR: nil, Audio: nil, Group: "GRP",
+			Season: -1, Episode: -1, Year: 2019,
+			TitleWords: []string{"movie"},
+		},
+	},
+	{
 		// rule 1: ".nzb" in any case.
 		name: "uppercase NZB suffix stripped",
 		in:   "Movie.Name.2019.1080p.BluRay.x264-GRP.NZB",
