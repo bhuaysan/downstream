@@ -19,10 +19,6 @@ package search
 
 import "errors"
 
-// errNotImplemented marks the API stubs of the test-first phase
-// (docs/claude-workflow.md). The implementation removes it.
-var errNotImplemented = errors.New("search: not implemented")
-
 // Sentinel errors.
 var (
 	// ErrNotFound means the search run (or the result of a grab) expired
