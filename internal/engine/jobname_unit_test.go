@@ -294,3 +294,16 @@ func TestJobDirNameLimit(t *testing.T) {
 		})
 	}
 }
+
+// The last resort, the first file name, is cleaned too: nzb.SanitizeFileName
+// keeps format characters such as a right-to-left override.
+func TestJobNameCleansTheFirstFileName(t *testing.T) {
+	doc := &nzb.NZB{Files: []nzb.File{{Name: "\u202egpj.exe"}}}
+	if got := jobName(AddRequest{}, doc); got != "gpj.exe" {
+		t.Errorf("jobName = %q, want %q", got, "gpj.exe")
+	}
+	raw := &nzb.NZB{Files: []nzb.File{{Name: "\u200b"}}}
+	if got := jobName(AddRequest{}, raw); got != "\u200b" {
+		t.Errorf("jobName of a file name that cleans to nothing = %q, want the raw name", got)
+	}
+}
