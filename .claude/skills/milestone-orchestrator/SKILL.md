@@ -59,6 +59,13 @@ After the calls, end the turn. Do not poll. The app wakes the orchestrator when 
 6. Decide on the session's open decisions, note the reason, and pass them into the next briefs.
 7. Start the next phase.
 
+## Stopping review loops
+Every fix makes new code reachable, and each review then finds something new. Cap the loop:
+- **One whole-branch review** before the merge, plus **one re-review** of its fixes. There is no third round.
+- From the re-review on, fix only **blockers**: data loss, security, a job that wrongly ends `completed`, a crash or deadlock, a flaky or failing test.
+- Write should-fix items and nits straight into `ROADMAP.md` (the matching milestone, or "Later"). Do not send them to a session.
+- Tell every fix session this rule in its brief: report non-blockers instead of fixing them, and start no new review round for them.
+
 ## Closing the milestone
 - Every "Done when" item in `ROADMAP.md` is met and ticked; `make test` and `make lint` are green; the `code-reviewer` verdict is "ready to merge".
 - Merge into `main` with `git merge --no-ff feat/m<N>-<slug>`. Never push.
