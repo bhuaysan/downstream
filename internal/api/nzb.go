@@ -12,6 +12,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"downstream/internal/engine"
 	"downstream/internal/nzb"
@@ -300,12 +302,37 @@ func dispositionName(header string) string {
 }
 
 // nzbName reduces an untrusted file name to its last path element without
-// the .nzb or .nzb.gz extension.
+// the .nzb or .nzb.gz extension and without control characters. The result
+// is a display name only; the engine and postproc sanitize it again before
+// it becomes a folder name (jobDirName, postproc destination).
 func nzbName(name string) string {
 	name = strings.ReplaceAll(name, `\`, "/")
 	name = trimNZBExt(path.Base(name))
 	if name == "/" || name == "." || name == ".." {
 		return ""
 	}
-	return strings.TrimSpace(nzb.SanitizeFileName(name))
+	name = strings.Map(func(r rune) rune {
+		// Control, format (bidi overrides, zero-width) and line or
+		// paragraph separator characters would only spoof the display.
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, name)
+	return strings.TrimSpace(cutUTF8(name, maxNameBytes))
+}
+
+// maxNameBytes caps a display name, the length most file systems allow
+// for one name; the engine caps the folder name again.
+const maxNameBytes = 255
+
+// cutUTF8 returns s shortened to at most n bytes at a UTF-8 boundary.
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

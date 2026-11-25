@@ -196,3 +196,43 @@ type historyItemDTO struct {
 	FailureReason   *string `json:"failureReason"`
 	FailedStage     *string `json:"failedStage"`
 }
+
+// historyPageDTO is HistoryPage. NextCursor is null on the last page.
+type historyPageDTO struct {
+	Items       []historyItemDTO `json:"items"`
+	NextCursor  *string          `json:"nextCursor"`
+	FailedCount int              `json:"failedCount"`
+}
+
+// categoryDTO is Category. IndexerCategories encodes as [] when empty.
+type categoryDTO struct {
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	Folder            string `json:"folder"`
+	IndexerCategories []int  `json:"indexerCategories"`
+	PostProcess       bool   `json:"postProcess"`
+	IsDefault         bool   `json:"isDefault"`
+}
+
+// categoryInputDTO is CategoryInput.
+type categoryInputDTO struct {
+	Name              string `json:"name"`
+	Folder            string `json:"folder"`
+	IndexerCategories []int  `json:"indexerCategories"`
+	PostProcess       bool   `json:"postProcess"`
+}
+
+// toolStatusDTO is ToolStatus; path, version and message are null when
+// empty.
+type toolStatusDTO struct {
+	Name      string  `json:"name"`
+	Available bool    `json:"available"`
+	Path      *string `json:"path"`
+	Version   *string `json:"version"`
+	Message   *string `json:"message"`
+}
+
+// retryInputDTO is the body of POST /api/history/{id}/retry.
+type retryInputDTO struct {
+	Stage string `json:"stage"`
+}

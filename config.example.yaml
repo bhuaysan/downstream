@@ -3,7 +3,8 @@
 #
 # Every setting can also be set with an environment variable, which wins
 # over this file: DOWNSTREAM_LISTEN, DOWNSTREAM_DATA_DIR, DOWNSTREAM_API_KEY,
-# DOWNSTREAM_LOG_LEVEL. The --data-dir flag wins over both.
+# DOWNSTREAM_LOG_LEVEL, DOWNSTREAM_PAR2, DOWNSTREAM_UNRAR, DOWNSTREAM_7Z.
+# The --data-dir flag wins over both.
 
 # Address the web UI and API listen on.
 listen: ":8080"
@@ -17,3 +18,10 @@ api_key: ""
 
 # debug, info, warn or error.
 log_level: "info"
+
+# Paths of the external tools that verify, repair and unpack downloads.
+# Leave a path empty to look the tool up on PATH.
+tools:
+  par2: ""
+  unrar: ""
+  sevenzip: ""

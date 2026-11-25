@@ -2,9 +2,9 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0, M1, D1 and M2 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`) and the download engine (`store`, `engine`, queue/server/status/SSE API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M3. D1 left a few deferred items, listed under D1.
+**Status:** M0, M1, D1, M2 and M3 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M4. D1 left a few deferred items, listed under D1.
 
-Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag; M4: Newznab error codes and subcategories).
+Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag, resolved; M4: Newznab error codes and subcategories).
 
 **Order:** M0 first. Then the backend milestones M1 → M4 run in sequence, and the design track **D1** runs in parallel to them in its own worktree (branch `feat/d1-ui-design`). M5 connects the D1 prototype to the real API and needs both D1 and M4. M6 comes last.
 
@@ -141,26 +141,32 @@ Starts after M0 is merged. Runs in its own worktree. Touches only `web/`, `DESIG
 ---
 
 ## M3: Post-processing (`feat/m3-postproc`)
-- [ ] Tool discovery: `par2`, `unrar`, `7z`, with configurable paths and a status endpoint
-- [ ] Verify with `par2 v`. Run `par2 r` only when needed, and ask the engine for more recovery blocks if there are not enough.
-- [ ] Extract with `unrar x` or `7z x`: multi-volume and nested archives
-- [ ] Clean up archives and par2 files, then move the result to the category folder. If a name is already taken, add a suffix.
-- [ ] Save each stage's output to `job_log`, and make history entries
-- [ ] `GET /api/history`, `POST /api/history/{id}/retry`
-- [ ] `/api/categories` CRUD (name, output folder, default priority)
-  - [ ] Store methods to create, update and delete categories. Until then the M2 API tests insert categories with raw SQL (`internal/api/helpers_test.go`); switch them to the new API.
+- [x] Tool discovery: `par2`, `unrar`, `7z`, with configurable paths and a status endpoint
+- [x] Verify with `par2 v`. Run `par2 r` only when needed, and ask the engine for more recovery blocks if there are not enough.
+- [x] Extract with `unrar x` or `7z x`: multi-volume and nested archives
+- [x] Clean up archives and par2 files, then move the result to the category folder. If a name is already taken, add a suffix.
+- [x] Save each stage's output to `job_log`, and make history entries
+- [x] `GET /api/history`, `POST /api/history/{id}/retry`
+  - [x] `GET /api/history`, `DELETE /api/history/{id}`
+  - [x] `POST /api/history/{id}/retry`
+- Open from T5 (engine integration), to fix before the M3 merge:
+  - [x] `store.RequeueJob` does not reset `started_at`; after a restart a retried job counts its duration from the first run.
+  - [x] Tests missing: retry repair/extract, pause before `Process` enters a stage, then restart; a load failure after requeue that restores the history entry.
+  - [x] Undoing a download retry leaves the missing bits that `RequeueJob` cleared.
+- [x] `/api/categories` CRUD (name, output folder). No default priority: jobs have no priority field and `docs/api.md` has none (decided 2026-11-24, see `docs/postproc.md`)
+  - [x] Store methods to create, update and delete categories. Until then the M2 API tests insert categories with raw SQL (`internal/api/helpers_test.go`); switch them to the new API.
 - Carried over from the M2 review (accepted, low impact):
-  - [ ] `ReloadServers` reads the stored server status before it takes the engine mutex; a 481 that arrives during a reload can be reset once, costing one extra failed login.
-  - [ ] Only 502 at greeting counts toward failing a server; an account that answers DATE but sends 502 on every BODY cycles between unreachable and usable.
-  - [ ] If the rollback `DeleteJob` in `AddNZB` also fails (two store failures in a row), a stored job stays outside the queue until the next start; it is only logged.
-  - [ ] `store.SaveProgress` cannot clear a stored `FileSize` (0 means "keep"); after a reset of a vanished file the old size stays stored. Harmless today, but give the store a way to clear it.
-  - [ ] Rework the engine's recovery path for files that vanish, are replaced or fail to fsync while a job runs (`internal/engine/recheck.go`, `finish.go`). Six review rounds in M2 kept finding edge cases there, none in the normal download path. Prefer a simpler design (for example: pause the job with a warning and reset it on resume) over more patches. Known gaps:
+  - [x] `ReloadServers` reads the stored server status before it takes the engine mutex; a 481 that arrives during a reload can be reset once, costing one extra failed login.
+  - [x] Only 502 at greeting counts toward failing a server; an account that answers DATE but sends 502 on every BODY cycles between unreachable and usable.
+  - [x] If the rollback `DeleteJob` in `AddNZB` also fails (two store failures in a row), a stored job stays outside the queue until the next start; it is only logged.
+  - [x] `store.SaveProgress` cannot clear a stored `FileSize` (0 means "keep"); after a reset of a vanished file the old size stays stored. Harmless today, but give the store a way to clear it.
+  - [x] Rework the engine's recovery path for files that vanish, are replaced or fail to fsync while a job runs (`internal/engine/recheck.go`, `finish.go`). Six review rounds in M2 kept finding edge cases there, none in the normal download path. Prefer a simpler design (for example: pause the job with a warning and reset it on resume) over more patches. Known gaps:
     - A file replaced by a same-size copy at the moment it completes is not reset (`fileDone` detaches the writer before the recheck can compare it).
     - A file whose close failed while its job was finishing can end "completed" without a re-download (`lostOnDisk` ignores `unsynced`).
     - A failed checkpoint fsync is retried; on Linux the retry can report success for lost pages, and the bits get saved. Treat it like a failed close.
     - The replaced-file and `unsynced` reset behaviour has no tests yet.
 
-**Done when:** end-to-end tests cover these cases:
+**Done when:** (met: `TestPostProcE2ECleanDownload`, `TestPostProcE2ERepairWithMissingArticles`, `TestPostProcE2E7zExtraction`, `TestPostProcE2ERarExtraction`, `TestPostProcE2EFailedRepair`) end-to-end tests cover these cases:
 - A clean download
 - A corrupted download that par2 repairs
 - Extraction of a 7z archive and of a rar archive
@@ -205,6 +211,8 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
   - [x] Known from the M2 merge (M2 was built against the first draft): download settings route, NZB item texts, URL job naming, server test connection count, paused-state and `job.updated` payload checks — aligned on `fix/m2-api-contract`.
   - [ ] Testing a saved server while the engine downloads from it opens the full configured count on top of the engine's connections; at the provider's limit the test reports too-many-connections (stored as unreachable) and the engine's pool backs off. Count the engine's open connections, test only the remainder, or keep the stored status on too-many-connections.
+- [ ] Show a job that the engine paused because its files changed on disk (folder removed, file replaced, failed fsync or close). Today the warning is only in its job log; the queue and status bar need a field or warning kind in `docs/api.md` (from the M3 engine rework).
+- [ ] A job that failed because of damaged articles and no par2 cannot be fixed by "Retry download": `RequeueJob` clears only the missing bits, so the damaged segments still count as done and the retry fails the same way. Either track damaged bits per segment or do not offer "Retry download" for this failure (from M3).
 - [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 
@@ -223,6 +231,14 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 ---
 
 ## Later (not scheduled)
+- Job names: the character filter exists twice (`internal/api/nzb.go` `nzbName` and `internal/engine/jobs.go` `displayName`); let the API strip only path and extension and leave filtering to the engine. `engine.AddRequest.Name` is set only by tests (M3 re-review)
+- Engine: the `RetryJob` race fix (history entry read under `e.mu`) has no deterministic test (M3 re-review)
+- Post-processing: a retried extract starts at `extracting` without par2, so damaged copies a repair left behind are moved as content (M3, documented in `docs/postproc.md`)
+- Engine: after a restart, a recovery volume finished before the restart also counts as owned by post-processing, so an external deletion of it goes unnoticed (M3 final review fixes)
+- Post-processing: a nested archive, or one renamed by par2, whose path contains `*` or `?` fails the job in `extracting`; rename the set before extracting or use 7z `-spd` (M3 final review)
+- Post-processing: a crash between `claimDest`'s `Mkdir` and `SetOutputPath` leaves an empty `<name>` folder in the category folder; the resume claims `<name>.2` (no data lost; M3 final review)
+- Post-processing: a crash while deleting the source of a cross-filesystem folder move leaves a leftover that resume copies again as `<name>.2` (M3 T3, accepted)
+- Detect a same-size file replaced while the daemon was stopped (startup checks only the size; M3 engine rework)
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)

@@ -212,6 +212,21 @@ func e2eRunEngine(t *testing.T, eng *engine.Engine) *e2eRun {
 	return r
 }
 
+// waitRunning waits until Run has started: commands that need a running
+// engine no longer return ErrNotRunning. e2eRunEngine does not wait, so a
+// test that calls a command which does nothing without a running engine
+// (CategoriesChanged) waits first.
+func (r *e2eRun) waitRunning(t *testing.T) {
+	t.Helper()
+	e2eWait(t, r, 10*time.Second, "engine running", func() (bool, string) {
+		err := r.eng.PauseJob(t.Context(), "no-such-job")
+		if errors.Is(err, engine.ErrNotRunning) {
+			return false, "not running yet"
+		}
+		return true, ""
+	})
+}
+
 // halt cancels Run and waits for it; it returns a failure message or "".
 func (r *e2eRun) halt() string {
 	if r.stopped {
@@ -360,6 +375,19 @@ func (env *e2eEnv) waitState(t *testing.T, r *e2eRun, id string, want store.JobS
 	e2eWait(t, r, timeout, fmt.Sprintf("job %s to reach state %q", id, want), func() (bool, string) {
 		job = env.job(t, id)
 		if job.State == want {
+			if !e2eTerminal(want) {
+				return true, ""
+			}
+			// The store shows the end of a job (FinishJob) before the
+			// engine has saved its last stage row and left the queue;
+			// wait for that too, so a test reads the finished job.
+			q, err := r.eng.Queue(t.Context())
+			if err != nil {
+				return false, fmt.Sprintf("engine queue: %v", err)
+			}
+			if slices.ContainsFunc(q.Jobs, func(v engine.JobView) bool { return v.ID == id }) {
+				return false, "state " + string(job.State) + " in the store, still in the engine queue"
+			}
 			return true, ""
 		}
 		if e2eTerminal(job.State) {

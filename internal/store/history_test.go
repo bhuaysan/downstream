@@ -49,6 +49,10 @@ func readHistory(t *testing.T, path, jobID string) (historyRow, int) {
 // FailureReason and OutputPath from h, sets Position to -1 and renumbers
 // the queue, inserts the history row, and drops the stored NZB and the
 // bitmaps."
+//
+// M3 (docs/postproc.md, "Changes outside postproc"; HistoryEntry.FailureOutput):
+// a failed job keeps its NZB and its bitmaps for a retry, and its
+// FailureOutput is saved on the job. A completed job drops them as before.
 func TestFinishJob(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -135,16 +139,49 @@ func TestFinishJob(t *testing.T) {
 				t.Errorf("history duration = %v seconds, want 95", row.durationSeconds)
 			}
 
-			// The NZB and the bitmaps are gone.
-			if _, err := st.JobNZB(t.Context(), b.ID); !errors.Is(err, store.ErrNotFound) {
-				t.Errorf("JobNZB after FinishJob: error = %v, want ErrNotFound", err)
+			// jobs.failure_output holds the tool output of a failed stage.
+			if got.FailureOutput != h.FailureOutput {
+				t.Errorf("Job.FailureOutput = %q, want %q", got.FailureOutput, h.FailureOutput)
 			}
-			if n := rawCount(t, raw, "SELECT COUNT(*) FROM jobs WHERE id = ? AND nzb IS NOT NULL", b.ID); n != 0 {
-				t.Errorf("nzb column is still set after FinishJob")
+			entry, err := st.HistoryEntry(t.Context(), b.ID)
+			if err != nil {
+				t.Fatalf("HistoryEntry: %v", err)
 			}
-			for _, f := range bFiles {
-				if n := rawCount(t, raw, "SELECT COUNT(*) FROM segments_done WHERE file_id = ?", f.ID); n != 0 {
-					t.Errorf("segments_done row of file %s remains after FinishJob", f.Name)
+			if entry.FailureOutput != h.FailureOutput || entry.Status != tt.status || entry.FailedStage != h.FailedStage {
+				t.Errorf("HistoryEntry = %+v, want FailureOutput %q, Status %q, FailedStage %q",
+					entry, h.FailureOutput, tt.status, h.FailedStage)
+			}
+
+			if tt.status == store.StateFailed {
+				// A failed job keeps its NZB and bitmaps for a retry.
+				nzb, err := st.JobNZB(t.Context(), b.ID)
+				if err != nil || string(nzb) != "<nzb>B</nzb>" {
+					t.Errorf("JobNZB after FinishJob(failed) = %q, %v; want the stored NZB", nzb, err)
+				}
+				if n := rawCount(t, raw, "SELECT COUNT(*) FROM jobs WHERE id = ? AND nzb IS NOT NULL", b.ID); n != 1 {
+					t.Errorf("nzb column is not kept after FinishJob(failed)")
+				}
+				for _, f := range bFiles {
+					if n := rawCount(t, raw, "SELECT COUNT(*) FROM segments_done WHERE file_id = ?", f.ID); n != 1 {
+						t.Errorf("segments_done row of file %s was dropped by FinishJob(failed)", f.Name)
+					}
+				}
+				kept := jobFiles(t, st, b.ID)
+				wantBits(t, "rar.Done", kept[0].Done, 10, 1, 2)
+				wantBits(t, "rar.Missing", kept[0].Missing, 10, 3)
+				wantBits(t, "par2.Done", kept[1].Done, 20)
+			} else {
+				// A completed job drops the NZB and the bitmaps.
+				if _, err := st.JobNZB(t.Context(), b.ID); !errors.Is(err, store.ErrNotFound) {
+					t.Errorf("JobNZB after FinishJob: error = %v, want ErrNotFound", err)
+				}
+				if n := rawCount(t, raw, "SELECT COUNT(*) FROM jobs WHERE id = ? AND nzb IS NOT NULL", b.ID); n != 0 {
+					t.Errorf("nzb column is still set after FinishJob")
+				}
+				for _, f := range bFiles {
+					if n := rawCount(t, raw, "SELECT COUNT(*) FROM segments_done WHERE file_id = ?", f.ID); n != 0 {
+						t.Errorf("segments_done row of file %s remains after FinishJob", f.Name)
+					}
 				}
 			}
 
@@ -411,5 +448,35 @@ func TestLogKeepsAppendOrderForEqualTimes(t *testing.T) {
 		if want := string(rune('a' + i)); e.Message != want {
 			t.Errorf("entry %d = %q, want %q (entries with the same time stay in append order)", i, e.Message, want)
 		}
+	}
+}
+
+// FinishJob takes the history category from the job's category row, not
+// from the caller's in-memory name, so a rename that the caller has not
+// seen yet cannot leave a stale name in the history.
+func TestFinishJobUsesCurrentCategoryName(t *testing.T) {
+	st, path := openTestStorePath(t)
+	cat := mustCategory(t, st, store.CategoryInput{Name: "Movies", PostProcess: true})
+	in := newJobInput("renamed")
+	in.Category = "Movies"
+	j, err := st.CreateJob(t.Context(), in)
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+	if _, err := st.UpdateCategory(t.Context(), cat.ID, store.CategoryInput{Name: "Films", PostProcess: true}); err != nil {
+		t.Fatalf("UpdateCategory: %v", err)
+	}
+	h := finishInput(j, store.StateCompleted, baseTime)
+	h.Category = "Movies" // the engine's stale in-memory name
+	if err := st.FinishJob(t.Context(), h); err != nil {
+		t.Fatalf("FinishJob: %v", err)
+	}
+	row, n := readHistory(t, path, j.ID)
+	if n != 1 || row.category != "Films" {
+		t.Errorf("history category = %q (rows %d), want %q", row.category, n, "Films")
+	}
+	page, err := st.ListHistory(t.Context(), store.HistoryFilter{Category: "Films"})
+	if err != nil || len(page.Items) != 1 {
+		t.Errorf("ListHistory(Category=Films) = %d items, err %v; want 1", len(page.Items), err)
 	}
 }

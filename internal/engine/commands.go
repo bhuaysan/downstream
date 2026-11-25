@@ -15,11 +15,13 @@ import (
 
 // AddRequest is one NZB to queue.
 type AddRequest struct {
-	// Name is an explicit job name and wins over everything else. When it
-	// is "", the name is, in this order: the NZB's <meta type="name">,
-	// FileName, the NZB's <meta type="title">, the first file name
-	// (docs/api.md, Queue). The result is passed through
-	// nzb.SanitizeFileName for the job dir.
+	// Name is an explicit job name and wins over everything else. Every
+	// candidate is cleaned first: control, format and line or paragraph
+	// separator characters are removed and the rest is cut to 255 bytes
+	// (jobName). When Name is empty after that, the name is, in this
+	// order: the NZB's <meta type="name">, FileName, the NZB's
+	// <meta type="title">, the first file name (docs/api.md, Queue). The
+	// result is passed through nzb.SanitizeFileName for the job dir.
 	Name string
 	// FileName is the name the caller knows the NZB by, without .nzb /
 	// .nzb.gz and without any URL query: the upload or watch-folder file
@@ -88,9 +90,7 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	if e.isRunning() {
 		// Without a running engine, Run loads the job from the store.
 		if j, sj, err = e.readBack(ctx, rec, doc); err != nil {
-			if derr := e.deps.Store.DeleteJob(ctx, rec.ID); derr != nil {
-				e.log.ErrorContext(ctx, "roll back a job that could not be queued", "job", rec.ID, "err", derr)
-			}
+			e.rollBack(ctx, rec.ID)
 			return JobView{}, fmt.Errorf("add nzb: %w", err)
 		}
 	}
@@ -109,6 +109,46 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 	e.publishStatus()
 	e.log.InfoContext(ctx, "job added", "job", rec.ID, "name", rec.Name, "files", len(doc.Files), "nzb_warnings", len(doc.Warnings))
 	return v, nil
+}
+
+// rollBack deletes a job that was stored but cannot be queued. When that
+// fails too, the flusher retries it (retryRollbacks), so the job does not
+// stay in the store outside the queue; a restart before it succeeds loads
+// the job like any other.
+func (e *Engine) rollBack(ctx context.Context, id string) {
+	err := e.deps.Store.DeleteJob(ctx, id)
+	if err == nil || errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	e.log.ErrorContext(ctx, "roll back a job that could not be queued, retrying", "job", id, "err", err)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.rollbacks = append(e.rollbacks, id)
+}
+
+// retryRollbacks retries the rollbacks that failed (rollBack). Later
+// failures are logged at debug level.
+func (e *Engine) retryRollbacks(ctx context.Context) {
+	e.mu.Lock()
+	ids := e.rollbacks
+	e.rollbacks = nil
+	e.mu.Unlock()
+	var left []string
+	for _, id := range ids {
+		err := e.deps.Store.DeleteJob(ctx, id)
+		switch {
+		case err == nil || errors.Is(err, store.ErrNotFound):
+			e.log.InfoContext(ctx, "rolled back a job that could not be queued", "job", id)
+		case ctx.Err() != nil:
+			left = append(left, id)
+		default:
+			e.log.DebugContext(ctx, "roll back a job that could not be queued, retrying", "job", id, "err", err)
+			left = append(left, id)
+		}
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.rollbacks = append(e.rollbacks, left...)
 }
 
 // readBack builds the in-memory job of a job that was just stored.
@@ -190,9 +230,11 @@ func (e *Engine) Job(ctx context.Context, id string) (JobDetailView, error) {
 	return d, nil
 }
 
-// PauseJob pauses a queued or downloading job; a job that is failing or
-// waiting for its finish to be saved gives ErrInvalidState, as does
-// ResumeJob. A failing checkpoint after
+// PauseJob pauses a queued or downloading job, or one in post-processing
+// up to extracting: its Process is cancelled, and it starts again at
+// verifying when resumed. A job that is cleaning, failing or waiting for
+// its finish to be saved gives ErrInvalidState, as does ResumeJob for the
+// latter two. A failing checkpoint after
 // the pause is logged, not returned: the pause itself is saved. No new segments are handed
 // out for it, fetches in flight finish and are written, its failover
 // segments are dropped from the scheduler, and a checkpoint is saved.
@@ -212,10 +254,49 @@ func (e *Engine) PauseJob(ctx context.Context, id string) error {
 // ResumeJob puts a paused job back to "queued". Resuming a job that is not
 // paused is a no-op for queued and downloading jobs and ErrInvalidState
 // otherwise.
+//
+// A job that was paused because its data on disk can no longer be
+// trusted (doc.go "End of a download") is first held until no worker
+// writes to it; then the files that lost their data are reset and that is
+// saved. If saving fails, ResumeJob returns the error and the job stays
+// paused. When nothing had to be downloaded again and the job's download
+// was finished, the job finishes.
 func (e *Engine) ResumeJob(ctx context.Context, id string) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
-	return e.setJobPaused(ctx, id, false)
+	e.mu.Lock()
+	j, err := e.queuedJob(ctx, id)
+	reset := err == nil && j.untrusted && !j.ending()
+	if reset {
+		e.hold(j)
+	}
+	e.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if !reset {
+		return e.setJobPaused(ctx, id, false)
+	}
+
+	// The job is held: the rest must not stop half-way.
+	ctx, cancel := detached(ctx)
+	defer cancel()
+	j.writers.Wait()
+	err = e.resetAndSave(ctx, j)
+	e.mu.Lock()
+	if err == nil {
+		j.untrusted = false
+		err = e.setJobPausedLocked(ctx, j, false)
+	}
+	finish := e.unhold(ctx, j)
+	e.mu.Unlock()
+	if finish {
+		e.finishHeld(ctx, j)
+	}
+	if err != nil {
+		return fmt.Errorf("resume job %s: %w", id, err)
+	}
+	return nil
 }
 
 // MoveJob moves a job to position pos in the queue (clamped) and publishes
@@ -281,7 +362,8 @@ func (e *Engine) SetJobCategory(ctx context.Context, id, category string) error 
 }
 
 // DeleteJob removes a job from the queue. It cancels the job's fetches in
-// flight, waits until no worker writes to its files and closes them, then
+// flight and its post-processing, waits until no worker writes to its
+// files and Process returned, closes the files, then
 // deletes the job from the store and publishes job.removed, using a
 // context detached from ctx so a client that goes away cannot leave a
 // half-deleted job. Only after that, when deleteFiles is set, it removes
@@ -299,11 +381,15 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 	}
 	dir, dirErr := jobPath(e.paths.Incomplete, j.rec.Dir)
 	e.hold(j)
+	postDone := j.postDone
 	e.mu.Unlock()
 	// The job is being removed: the rest must not stop half-way.
 	ctx, cancel := detached(ctx)
 	defer cancel()
 
+	if postDone != nil {
+		<-postDone // hold cancelled it
+	}
 	j.writers.Wait()
 	if err := e.forget(ctx, j); err != nil {
 		return err
@@ -324,20 +410,18 @@ func (e *Engine) DeleteJob(ctx context.Context, id string, deleteFiles bool) err
 // forget closes the files of a job that DeleteJob holds, deletes it from
 // the store, removes it from the queue and publishes job.removed. When the
 // store delete fails, the job goes back to work at its position; a file
-// that could not be closed then pauses the queue and is downloaded again
-// by a recheck, since its data may not be on disk.
+// that could not be closed then pauses the queue and distrusts the job,
+// since its data may not be on disk.
 func (e *Engine) forget(ctx context.Context, j *job) error {
 	e.mu.Lock()
 	closeErr := e.closeFiles(j)
 	if err := e.deps.Store.DeleteJob(ctx, j.rec.ID); err != nil {
+		if closeErr != nil {
+			e.distrust(ctx, j, nil, "Closing a file of this job failed.")
+			e.diskProblemLocked(ctx, closeErr)
+		}
 		finish := e.unhold(ctx, j)
-		if closeErr != nil {
-			e.markRecheck(j)
-		}
 		e.mu.Unlock()
-		if closeErr != nil {
-			e.diskProblem(ctx, closeErr)
-		}
 		if finish {
 			e.finishHeld(ctx, j)
 		}
@@ -397,19 +481,23 @@ func (e *Engine) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error 
 func (e *Engine) ReloadServers(ctx context.Context) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
-	if !e.isRunning() {
-		return ErrNotRunning
+	// The servers are read with e.mu held: a runner saves its failure
+	// (serverDown) before it marks itself failed under e.mu, so a failed
+	// runner is never compared with a status read before its failure.
+	e.mu.Lock()
+	if _, err := e.running(); err != nil {
+		e.mu.Unlock()
+		return err
 	}
 	servers, err := e.enabledServers(ctx)
 	if err != nil {
+		e.mu.Unlock()
 		return fmt.Errorf("reload servers: %w", err)
 	}
 	want := make(map[string]store.Server, len(servers))
 	for _, s := range servers {
 		want[s.ID] = s
 	}
-
-	e.mu.Lock()
 	var stale []*runner
 	var changed []string
 	for id, r := range e.runners {
@@ -470,9 +558,24 @@ func (e *Engine) ReleaseRecovery(ctx context.Context, jobID string, blocks int) 
 	if err != nil {
 		return 0, err
 	}
-	if j.ending() {
-		return 0, fmt.Errorf("job %s is ending: %w", jobID, ErrInvalidState)
+	if j.ending() || j.postStart != "" {
+		return 0, fmt.Errorf("job %s is ending or in post-processing: %w", jobID, ErrInvalidState)
 	}
+	// The job is queued, downloading or paused, so its state stays; the
+	// scheduler hands out the released files at once.
+	released, _, err := e.releaseRecoveryLocked(ctx, j, blocks)
+	if err != nil {
+		return released, err
+	}
+	e.publishStatus()
+	return released, nil
+}
+
+// releaseRecoveryLocked releases the held-back recovery volumes that
+// pickRecovery chooses for blocks recovery blocks. It returns the blocks
+// and the number of files released, also when saving one fails. The
+// caller holds e.mu.
+func (e *Engine) releaseRecoveryLocked(ctx context.Context, j *job, blocks int) (released, files int, err error) {
 	var held, counts []int
 	for i, f := range j.files {
 		if f.heldBack && f.kind == nzb.KindPar2Volume {
@@ -480,20 +583,17 @@ func (e *Engine) ReleaseRecovery(ctx context.Context, jobID string, blocks int) 
 			held, counts = append(held, i), append(counts, n)
 		}
 	}
-	// A job in the M2 queue is queued, downloading or paused, so its
-	// state stays; the scheduler hands out the released files at once.
-	released := 0
 	for _, k := range pickRecovery(counts, blocks) {
 		f := j.files[held[k]]
 		if err := e.deps.Store.SetFileHeldBack(ctx, f.id, false); err != nil {
-			return released, fmt.Errorf("release recovery of job %s: %w", jobID, err)
+			return released, files, fmt.Errorf("release recovery of job %s: %w", j.rec.ID, err)
 		}
 		f.heldBack = false
-		e.sched.release(jobID, held[k])
+		e.sched.release(j.rec.ID, held[k])
 		released += counts[k]
+		files++
 	}
-	e.publishStatus()
-	return released, nil
+	return released, files, nil
 }
 
 // Status returns the current global status.
@@ -548,8 +648,19 @@ func (e *Engine) setJobPaused(ctx context.Context, id string, paused bool) error
 	if err != nil {
 		return err
 	}
+	return e.setJobPausedLocked(ctx, j, paused)
+}
+
+// setJobPausedLocked is setJobPaused for a job in the queue. The caller
+// holds e.mu.
+func (e *Engine) setJobPausedLocked(ctx context.Context, j *job, paused bool) error {
+	id := j.rec.ID
 	if j.ending() {
 		return fmt.Errorf("job %s is ending: %w", id, ErrInvalidState)
+	}
+	if paused && j.rec.State == store.StateCleaning {
+		// Cleaning deletes par2 files, so it cannot start again at verify.
+		return fmt.Errorf("job %s is cleaning up: %w", id, ErrInvalidState)
 	}
 	if (j.rec.State == store.StatePaused) == paused {
 		return nil
@@ -564,6 +675,19 @@ func (e *Engine) setJobPaused(ctx context.Context, id string, paused bool) error
 	j.rec.State = state
 	if j.holds == 0 { // a held job gets its pause state at the last unhold
 		e.sched.setJobPaused(id, paused)
+	}
+	if j.postStart != "" {
+		if paused {
+			// Every stage before cleaning is safe to start again
+			// (docs/postproc.md, "Pause"); Process removes its partial
+			// output.
+			j.postStart = store.StateVerifying
+			if j.postCancel != nil {
+				j.postCancel()
+			}
+		} else {
+			e.wakePost()
+		}
 	}
 	e.publishJob(j)
 	e.publishStatus()
@@ -589,6 +713,11 @@ func (e *Engine) setPausedLocked(paused bool) {
 func (e *Engine) diskProblem(ctx context.Context, err error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.diskProblemLocked(ctx, err)
+}
+
+// diskProblemLocked is diskProblem for a caller that holds e.mu.
+func (e *Engine) diskProblemLocked(ctx context.Context, err error) {
 	if e.diskWarning == nil {
 		e.log.ErrorContext(ctx, "writing failed, downloads paused", "err", err)
 	}

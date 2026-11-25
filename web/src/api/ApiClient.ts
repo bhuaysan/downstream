@@ -25,6 +25,7 @@ import type {
   ServerInput,
   ServerTestResult,
   Status,
+  ToolStatus,
 } from './types'
 
 /**
@@ -86,6 +87,8 @@ export interface ApiClient {
   updatePaths(input: PathsInput): Promise<Paths>
   downloadSettings(signal?: AbortSignal): Promise<DownloadSettings>
   updateDownloadSettings(input: DownloadSettings): Promise<DownloadSettings>
+  /** par2, unrar and 7z as found at startup. */
+  tools(signal?: AbortSignal): Promise<ToolStatus[]>
 
   /**
    * Opens the event stream. `onEvent` gets every server event, `onConnection`

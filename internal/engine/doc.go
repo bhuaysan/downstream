@@ -13,7 +13,9 @@
 //     is synchronous, so the workers are what fills the pipeline),
 //   - the flusher, which saves a resume checkpoint every FlushInterval,
 //   - the reporter, which publishes status and job progress once a second,
-//   - the watcher, which polls the watch folder when one is set.
+//   - the watcher, which polls the watch folder when one is set,
+//   - the post-processing goroutine when Deps.PostProc is set (see
+//     "Post-processing").
 //
 // Commands (AddNZB, PauseJob, ...) run in the caller's goroutine. They save
 // every state change to the store before they publish it.
@@ -24,16 +26,20 @@
 //
 //   - the command mutex serialises the commands and Run's startup.
 //     Commands that wait for goroutines hold it while they wait:
-//     DeleteJob for the leases of its job, ReloadServers for the runners
-//     it stops. Workers never take it.
+//     DeleteJob and ResumeJob for the leases of their job, ReloadServers
+//     for the runners it stops. Workers never take it.
 //   - the checkpoint mutex serialises checkpoints, from the snapshot to
 //     the end of store.SaveProgress, so an older snapshot is never saved
-//     over a newer one. A recheck holds it while it resets a job's files.
+//     over a newer one. A reset of a job's files holds it until the reset
+//     is saved.
 //   - the engine mutex guards the in-memory queue, the counters and the
 //     warnings. Events are published while it is held, so they come out
 //     in the order of the changes, each one after it was saved. AddNZB
 //     stores a new job before it takes the mutex: creating a job does not
-//     hold up the workers.
+//     hold up the workers. ReloadServers reads the stored servers while
+//     it holds the mutex: a runner saves its failure before it marks
+//     itself failed under the mutex, so a stale status is never compared
+//     with a failed runner.
 //
 // The scheduler and the event broker have their own mutexes, taken after
 // the engine mutex and never the other way round: workers never take the
@@ -41,8 +47,8 @@
 // always the innermost.
 //
 // A worker holds a lease on its job from the hand-out until the result is
-// booked (reported to the scheduler and counted). A hold (DeleteJob, a
-// recheck) stops new leases, pauses the job in the scheduler (which drops
+// booked (reported to the scheduler and counted). A hold (DeleteJob,
+// ResumeJob) stops new leases, pauses the job in the scheduler (which drops
 // its pending failover segments with their tried sets) and cancels its
 // fetches; waiting for the leases then quiesces the job: no write is
 // running and no result is in flight or unbooked, so its files can be
@@ -65,12 +71,15 @@
 //     resets it (see below). Disabled and removed servers
 //     are not candidates either. A 502 is not a failure at first:
 //     providers send it when the account is at its connection limit, so it
-//     counts as a transient error and leads to unreachable. When the
-//     recovery probe of an unreachable server gets 502 six times in a row
-//     (about 20 minutes), the account is refused for good and the server
-//     becomes failed ("refused the service"). ReloadServers resets a failed
-//     server only when its definition changed or its stored status is
-//     "ok" (a passed connection test).
+//     counts as a transient error and leads to unreachable. Six 502
+//     replies in a row without a delivered segment in between, from
+//     recovery probes or from BODY commands that made the server
+//     unreachable, refuse the account for good (15 to 20 minutes with the
+//     probe pauses): the server becomes failed ("refused the service"). So
+//     an account that answers the probe's DATE but sends 502 on every BODY
+//     does not cycle between unreachable and usable for ever.
+//     ReloadServers resets a failed server only when its definition
+//     changed or its stored status is "ok" (a passed connection test).
 //
 // A segment starts in the best tier that has a usable server. On 430 (or a
 // body that is not usable yEnc) the server is added to the segment's tried
@@ -93,14 +102,15 @@
 // # End of a download
 //
 // A job's download is finished when every file that is not held back is
-// complete (each segment done or missing) and nothing is in flight. If a
-// segment is missing or damaged and recovery volumes are still held back,
-// all of them are released first and the job keeps downloading, so a
-// later repair finds every block on disk (M3 replaces this with the exact
-// block count from par2 verify). Until M3 adds post-processing, the job
-// then ends as "completed" when no segment is missing or the job has a
-// par2 index file (par2 can repair), and as "failed" otherwise. Damaged
-// segments count as done. The files stay in the job directory.
+// complete (each segment done or missing) and nothing is in flight. With
+// Deps.PostProc the job then goes to post-processing (below), which asks
+// for exactly the recovery blocks par2 verify is missing. Without it (the
+// M2 end, kept for tests): if a segment is missing or damaged and
+// recovery volumes are still held back, all of them are released first
+// and the job keeps downloading; the job then ends as "completed" when no
+// segment is missing or the job has a par2 index file (par2 can repair),
+// and as "failed" otherwise, with its files in the job directory. Damaged
+// segments count as done.
 //
 // A job whose stored NZB is missing, empty or cannot be parsed, or whose
 // stored files no longer match it, is saved as "failed" with the reason at
@@ -115,24 +125,33 @@
 // reason that names the file. Every other create, open or write error
 // (ENOSPC, EDQUOT, EROFS, EACCES, EIO, ESTALE, ...) is a disk problem: the
 // queue pauses with WarnDiskFull, so a broken mount never drains the
-// queue into the history. ENOENT on create means the job directory
-// vanished: the directory is opened (and created) again and the segment
-// is retried.
+// queue into the history. ENOENT on create means the job directory or the
+// file vanished: the segment is requeued and the job is distrusted
+// (below).
 //
-// Data can vanish while the job runs: ENOENT on create, a checkpoint that
-// finds an open file no longer at its path, or a file with done segments
-// that is gone or has the wrong size when the job is about to finish. Each
-// of them flags and holds the job at once; the flusher then waits for its
-// leases and, with the checkpoint mutex held, closes its files, clears the
-// done bits and the size of every file with done segments that is gone,
-// has the wrong size or was replaced, and saves that before it resumes
-// the job, so those segments are downloaded again and a crash cannot
-// bring the old bits back. If saving fails, the job stays held and the next flusher run tries
-// again. A recheck that clears nothing for a job that was about to finish
-// finishes it. A file that cannot be closed may not have its data on disk:
-// the queue pauses, the file stays out of checkpoints, and a recheck
-// clears its done bits like those of a lost file, so it is downloaded
-// again. The same holds for a completed file whose close fails.
+// Data of a running job can stop matching its done bits. The engine finds
+// it in four places: a write that cannot open its file because the job
+// directory vanished (ENOENT) or because a file with done segments is
+// gone, has another size or is no longer the file this run closed (such a
+// file is never created again under its old bits), a checkpoint that finds an open file
+// removed or replaced on disk, a failed fsync or close, and the check
+// before a job finishes, which closes its files and checks each one's
+// size and, for a file this run wrote, its inode and modification time
+// (a file resumed from an earlier run is checked by size only). Each of
+// them distrusts the job: it is paused with a warning in its log (the
+// rest of the queue goes on; a failed fsync or close also pauses the
+// queue as a disk problem), it gets no new segments, it stays out of
+// checkpoints, so no bit is saved for data that may not be on disk, and
+// it does not finish. A writer whose fsync or close failed never reports
+// success again: after a failed fsync the kernel may have dropped the
+// pages, and a retry can succeed without them. ResumeJob then holds the
+// job until no worker writes to it, closes its files, clears the done
+// bits and the size of every file that is distrusted, gone, of the wrong
+// size or replaced, and saves that before the job is queued again, so
+// those files are downloaded again and a crash cannot bring the old bits
+// back. A job whose download had finished and that resets nothing
+// finishes. A graceful stop resets and saves the files of a distrusted
+// job the same way; the job stays paused.
 //
 // The scheduler's JobDone is authoritative: when it arrives while another
 // worker has not yet recorded its file as complete, the job is finished as
@@ -140,8 +159,54 @@
 // flusher tick; such a job gets no more segments and cannot be paused,
 // resumed or released, but stays in the scheduler until it finishes so its
 // unsaved bits still reach the next checkpoint. Only its first failure is
-// logged at error level. A completed file that was closed and later
-// vanishes is found by the check before the job finishes.
+// logged at error level. The check before finishing runs on every retry.
+//
+// # Hand-off to post-processing
+//
+// finishLocked is the one place where a job's download ends; it is
+// reached from finishDownload, the flusher's FinishJob retry and failJob.
+// When it runs for a job that is not failing, no worker writes to the
+// job, every file that is not held back is complete, and verifyFiles has
+// closed every file, so its data is fsynced, and found it intact on disk.
+// Without Deps.PostProc, finishLocked then saves the job as completed or
+// failed with store.FinishJob. With it, finishLocked hands the job off
+// (handOff): it sets job.postStart and wakes the post-processing
+// goroutine. The job comes back to finishLocked with its outcome, which
+// FinishJob saves (a failed FinishJob is retried as above).
+//
+// # Post-processing
+//
+// Run owns one post-processing goroutine (postLoop). It runs
+// Deps.PostProc.Process for the jobs with postStart set, in queue order,
+// one at a time, skipping paused and held ones; the global pause does not
+// stop it. Each call gets a context derived from Run's, cancelled by a
+// pause (verifying to extracting), by DeleteJob's hold and by shutdown,
+// so the running tool is killed. The job keeps its state until Process
+// enters a stage through the engine's Reporter, which saves the state
+// and the stage timing, then publishes job.updated; it refuses once the
+// call was cancelled, so a pause or delete is never overwritten. Progress
+// is kept in an atomic and published by the reporter goroutine. A job in
+// post-processing has no bytes left, gets no segments and is left out of
+// the checkpoints' on-disk rechecks: repair renames files. Its bits still
+// reach a checkpoint, in case the one before the hand-off failed. A
+// restart tells a queued or paused job that waits for post-processing by
+// its last stage row: a pause or resume records none, RetryJob records
+// the stage it starts at, and a request for more blocks records
+// downloading.
+//
+// The Outcome decides what follows (postEnded): completed and failed
+// finish the job; NeedBlocks releases the volumes pickRecovery chooses
+// and sends the job back to downloading, after which the next finish
+// hands it off again at verifying. The files that were complete then
+// belong to post-processing (postOwned): repair may have rewritten or
+// renamed them, so neither intact nor the on-disk check at startup
+// looks at them; a download retry ends that (endFailedRun, postRanOn).
+// No status (cancelled) leaves the
+// state, and the job starts again at restartStage: verifying, or cleaning
+// when cleaning was interrupted. A job that is cleaning cannot be paused.
+// DeleteJob waits for Process to return before it deletes. At startup a
+// job saved in a post-processing state, or paused after one, skips the
+// on-disk check and waits for post-processing at its restart stage.
 //
 // # Resume
 //
@@ -152,8 +217,8 @@
 // data that is not on disk. Checkpoints run every FlushInterval, when a
 // file completes, when a job is paused and on shutdown: a graceful stop
 // downloads nothing twice; a hard crash repeats at most the last interval.
-// One exception: a job that is held for a recheck when the engine stops is
-// left out of the final checkpoint, so its bits since the last checkpoint
-// (and its per-server usage) are not saved; the restart's on-disk check
-// covers its files and those segments are fetched again.
+// One exception: a job that is held (DeleteJob, ResumeJob) when the engine
+// stops is left out of the final checkpoint, so its bits since the last
+// checkpoint (and its per-server usage) are not saved; the restart's
+// on-disk check covers its files and those segments are fetched again.
 package engine

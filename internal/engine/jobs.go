@@ -12,11 +12,14 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"downstream/internal/nntp"
 	"downstream/internal/nzb"
+	"downstream/internal/postproc"
 	"downstream/internal/store"
 )
 
@@ -57,16 +60,36 @@ type job struct {
 	// recorded as complete, or while the job was held; the job is
 	// finished once both are over.
 	doneReported bool
-	// holds counts the holds on the job (DeleteJob, a recheck; see hold):
+	// holds counts the holds on the job (DeleteJob, ResumeJob; see hold):
 	// while it is above 0 the job gets no leases and stays out of
 	// checkpoints.
 	holds int
-	// rechecking: data of the job may have vanished; the job is held
-	// until the flusher has rechecked it (markRecheck).
-	rechecking bool
-	// recheckSaveFailed: saving the recheck failed at least once; later
-	// failures are logged at debug level.
-	recheckSaveFailed bool
+	// untrusted: data of the job on disk may not match its done bits. The
+	// job is paused and stays out of checkpoints until ResumeJob has reset
+	// its files (distrust).
+	untrusted bool
+
+	// postStart is set once the job's download is finished and its files
+	// were found intact: the stage Process starts at. From then on the
+	// job waits for or is in post-processing, has no bytes left, and is
+	// not rechecked on disk; it leaves the queue through finishLocked
+	// with its outcome (doc.go "Post-processing").
+	postStart store.JobState
+	// postCancel cancels the running Process of the job, and postDone is
+	// closed when it returned; both are set only while it runs.
+	postCancel context.CancelFunc
+	postDone   chan struct{}
+	// postStalled: Process ended without an outcome although it was not
+	// cancelled, or could not be prepared; the flusher's next tick lets
+	// the post-processing goroutine try again.
+	postStalled bool
+	// postStalls counts the stalls in a row, for logging.
+	postStalls int
+	// outcome is how post-processing ended; finishLocked saves it.
+	outcome *postproc.Outcome
+	// stageProgress holds the progress of the running stage as
+	// math.Float64bits. Reporter.Progress sets it without Engine.mu.
+	stageProgress atomic.Uint64
 }
 
 // progressMark is the progress a job.updated event showed.
@@ -74,6 +97,7 @@ type progressMark struct {
 	done    int64
 	missing int
 	speed   int64
+	stage   float64
 }
 
 // jobFile is one file of a job.
@@ -87,12 +111,24 @@ type jobFile struct {
 	heldBack  bool
 	complete  bool
 	damaged   int
+	missing   int   // segments missing on every server
 	doneBytes int64 // NZB bytes of the done segments
 	doneSegs  int   // done segments
-	// unsynced: closing the file failed, so its data may not be on disk;
-	// it stays out of checkpoints, and the next recheck downloads it
-	// again (resetLost).
-	unsynced bool
+	// untrusted: an fsync or close of the file failed, or the file was
+	// found gone or replaced on disk; ResumeJob downloads it again
+	// (distrust).
+	untrusted bool
+	// postOwned: the file was complete when post-processing asked for more
+	// recovery blocks (needBlocks), or, after a restart, it is complete
+	// and post-processing ran in the job's current run (loadJob; the
+	// store does not tell the two apart, so a volume released and
+	// completed before the restart counts too). Repair may have rewritten
+	// or renamed it and nothing writes to it again, so intact leaves it
+	// alone.
+	postOwned bool
+	// ident is the file as it was when this run last closed it, nil when
+	// unknown; intact compares it with the file at the path.
+	ident fs.FileInfo
 	// writer is created on the first write.
 	writer *fileWriter
 }
@@ -108,21 +144,40 @@ func newJobID() (string, error) {
 
 // jobName picks the job name: the requested one, the NZB's name meta,
 // the caller's file name, the NZB's title meta, or the first file name
-// (docs/api.md, Queue).
+// (docs/api.md, Queue). Each candidate is cleaned (displayName); one that
+// is empty then is skipped. The first file name is used raw only when it
+// cleans to nothing.
 func jobName(req AddRequest, doc *nzb.NZB) string {
-	if req.Name != "" {
-		return req.Name
+	var meta string
+	if v := doc.Meta["name"]; len(v) > 0 {
+		meta = v[0]
 	}
-	if v := doc.Meta["name"]; len(v) > 0 && strings.TrimSpace(v[0]) != "" {
-		return strings.TrimSpace(v[0])
+	for _, c := range []string{req.Name, meta, req.FileName, doc.Title()} {
+		if n := displayName(c); n != "" {
+			return n
+		}
 	}
-	if n := strings.TrimSpace(req.FileName); n != "" {
+	// Sanitized when the NZB was parsed, so never empty; format
+	// characters may be all it has.
+	if n := displayName(doc.Files[0].Name); n != "" {
 		return n
 	}
-	if title := strings.TrimSpace(doc.Title()); title != "" {
-		return title
-	}
 	return doc.Files[0].Name
+}
+
+// displayName cleans an untrusted name for display, as the api does for
+// upload names (docs/api.md): control, format (bidi overrides,
+// zero-width) and line or paragraph separator characters are removed,
+// the rest is cut to maxNameBytes at a UTF-8 boundary and trimmed.
+// jobDirName sanitizes it again for the folder name.
+func displayName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.TrimSpace(cutUTF8(s, maxNameBytes))
 }
 
 // Name limits, as in nzb.SanitizeFileName: most file systems allow 255
@@ -218,7 +273,7 @@ func buildJob(ctx context.Context, rec store.Job, doc *nzb.NZB, files []store.Jo
 			sizeBytes: sf.SizeBytes,
 			knownSize: sf.FileSize,
 			heldBack:  sf.HeldBack,
-			complete:  true,
+			complete:  storedComplete(sf),
 			damaged:   sf.Damaged,
 		}
 		for seg, s := range df.Segments {
@@ -228,8 +283,8 @@ func buildJob(ctx context.Context, rec store.Job, doc *nzb.NZB, files []store.Jo
 			}
 			if sf.Missing.Has(seg) {
 				j.rec.MissingArticles++
+				f.missing++
 			}
-			f.complete = f.complete && (sf.Done.Has(seg) || sf.Missing.Has(seg))
 		}
 		j.rec.DoneBytes += f.doneBytes
 		j.hasIndex = j.hasIndex || df.Kind == nzb.KindPar2Index
@@ -238,6 +293,17 @@ func buildJob(ctx context.Context, rec store.Job, doc *nzb.NZB, files []store.Jo
 	}
 	j.ctx, j.cancel = jobContext(ctx)
 	return j, sj, nil
+}
+
+// storedComplete reports whether every segment of a stored file is done
+// or missing.
+func storedComplete(sf store.JobFile) bool {
+	for seg := range sf.Segments {
+		if !sf.Done.Has(seg) && !sf.Missing.Has(seg) {
+			return false
+		}
+	}
+	return true
 }
 
 // jobContext returns the context of a job: it keeps the values of ctx but
@@ -274,17 +340,25 @@ func (j *job) ending() bool {
 // damaged reports whether a delivered segment of the job was damaged.
 // The caller holds Engine.mu.
 func (j *job) damaged() bool {
+	return j.damagedSegments() > 0
+}
+
+// damagedSegments returns the delivered segments of the job whose data
+// was damaged, over all its files. The caller holds Engine.mu.
+func (j *job) damagedSegments() int {
+	n := 0
 	for _, f := range j.files {
-		if f.damaged > 0 {
-			return true
-		}
+		n += f.damaged
 	}
-	return false
+	return n
 }
 
 // leftBytes returns the NZB bytes still to download, held-back files
-// excluded.
+// excluded; 0 once the job is in post-processing.
 func (j *job) leftBytes() int64 {
+	if j.postStart != "" {
+		return 0
+	}
 	var n int64
 	for _, f := range j.files {
 		if !f.heldBack {
@@ -334,7 +408,7 @@ func (e *Engine) renumber() {
 // closeFiles closes the files and the directory of a job that no worker
 // writes to any more. They are opened again on the next write; each file
 // keeps its size for that. A file that cannot be closed is marked
-// unsynced. It returns the errors of closing. The caller holds e.mu.
+// untrusted. It returns the errors of closing. The caller holds e.mu.
 func (e *Engine) closeFiles(j *job) error {
 	var errs []error
 	for _, f := range j.files {
@@ -344,21 +418,36 @@ func (e *Engine) closeFiles(j *job) error {
 	return errors.Join(errs...)
 }
 
-// closeFile closes the writer of one file of closeFiles and marks the
-// file unsynced when that fails. The caller holds e.mu.
+// closeFile closes the writer of one file and marks the file untrusted
+// when that fails. The caller holds e.mu.
 func closeFile(f *jobFile) error {
-	if f.writer == nil {
+	w := detach(f)
+	if w == nil {
 		return nil
 	}
-	if size := f.writer.size(); size > 0 {
+	if err := w.close(); err != nil {
+		f.untrusted = true
+		return err
+	}
+	return nil
+}
+
+// detach takes the writer off a file and returns it, keeping the file's
+// size and the identity of the open file for intact. The caller holds
+// e.mu.
+func detach(f *jobFile) *fileWriter {
+	w := f.writer
+	if w == nil {
+		return nil
+	}
+	if size := w.size(); size > 0 {
 		f.knownSize = size
 	}
-	err := f.writer.close()
-	if err != nil {
-		f.unsynced = true
+	if fi, ok := w.stat(); ok {
+		f.ident = fi
 	}
 	f.writer = nil
-	return err
+	return w
 }
 
 // closeRoot closes the job directory of closeFiles. The caller holds e.mu.
@@ -462,6 +551,17 @@ func (e *Engine) writerFor(j *job, f *jobFile) (*fileWriter, error) {
 	}
 	maxSize := fileSizeCap(f.segments)
 	f.writer = newFileWriter(j.root, f.name, len(f.segments), maxSize, f.knownSize)
+	// A file with done segments must still be the one they were written
+	// to: never create it again under the old bits (doc.go "End of a
+	// download").
+	f.writer.mustExist = f.doneSegs > 0 && f.knownSize > 0
+	if f.writer.mustExist {
+		f.writer.ident = f.ident
+	} else {
+		// A file without done segments may be created anew: the identity
+		// of an earlier one says nothing about it.
+		f.ident = nil
+	}
 	return f.writer, nil
 }
 

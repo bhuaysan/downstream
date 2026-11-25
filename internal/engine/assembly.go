@@ -26,6 +26,10 @@ var errCreate = errors.New("engine: cannot create the file")
 // errWriterClosed is returned by write after close.
 var errWriterClosed = errors.New("engine: file writer closed")
 
+// errFileChanged means a file with done segments no longer has its known
+// size on disk when it is opened again; the file is lost (fileLost).
+var errFileChanged = errors.New("engine: the file changed on disk")
+
 // fileWriter assembles one file of a job. Its methods are safe for
 // concurrent use; write calls for different segments run in parallel
 // (os.File.WriteAt is safe for that). The engine closes a writer only when
@@ -41,6 +45,13 @@ type fileWriter struct {
 	segments  int
 	maxSize   int64
 	knownSize int64
+	// mustExist: the file has done segments, so open never creates or
+	// resizes it. It must exist with knownSize and, when ident is set, be
+	// that file unchanged (same inode and modification time); otherwise
+	// its data is lost, and open returns errCreate with ENOENT or
+	// errFileChanged.
+	mustExist bool
+	ident     fs.FileInfo
 
 	syncMu sync.Mutex
 
@@ -49,6 +60,11 @@ type fileWriter struct {
 	fileSize int64 // decoded size, set when the file is opened
 	dirty    bool  // written since the last sync
 	closed   bool
+	// failed is the first error of an fsync or of closing the file. sync
+	// and close return it from then on: after a failed fsync the kernel
+	// may have dropped the dirty pages, and a retry can report success
+	// for data that is not on disk (doc.go "Resume").
+	failed error
 	// pieces are the parts written in this session, by segment index.
 	pieces     map[int]piece
 	fileCRC    uint32
@@ -133,9 +149,19 @@ func (w *fileWriter) open(p yenc.Part) (*os.File, error) {
 	if w.f != nil {
 		return w.f, nil
 	}
-	f, err := w.root.OpenFile(w.name, os.O_WRONLY|os.O_CREATE, 0o640)
+	flags := os.O_WRONLY | os.O_CREATE
+	if w.mustExist {
+		flags = os.O_WRONLY
+	}
+	f, err := w.root.OpenFile(w.name, flags, 0o640)
 	if err != nil {
 		return nil, fmt.Errorf("%w %s: %w", errCreate, w.name, err)
+	}
+	if w.mustExist {
+		if err := w.unchanged(f); err != nil {
+			_ = f.Close()
+			return nil, err
+		}
 	}
 	if err := preallocate(f, p.FileSize); err != nil {
 		_ = f.Close()
@@ -143,6 +169,23 @@ func (w *fileWriter) open(p yenc.Part) (*os.File, error) {
 	}
 	w.f, w.fileSize = f, p.FileSize
 	return f, nil
+}
+
+// unchanged checks that the opened file f of a writer with mustExist has
+// the known size and, when ident is set, is that file unchanged. A stat
+// error is returned with errCreate, so it counts as a disk problem.
+func (w *fileWriter) unchanged(f *os.File) error {
+	fi, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("%w %s: stat: %w", errCreate, w.name, err)
+	}
+	switch {
+	case fi.Size() != w.knownSize:
+		return fmt.Errorf("%w: %s no longer has its size of %d bytes", errFileChanged, w.name, w.knownSize)
+	case w.ident != nil && (!os.SameFile(w.ident, fi) || !w.ident.ModTime().Equal(fi.ModTime())):
+		return fmt.Errorf("%w: %s was replaced or overwritten", errFileChanged, w.name)
+	}
+	return nil
 }
 
 // fits returns errBadPart when p does not fit the file. The caller holds
@@ -211,24 +254,36 @@ func (w *fileWriter) size() int64 {
 }
 
 // sync fsyncs the file if anything was written since the last sync. It is
-// a no-op before the first write.
+// a no-op before the first write. Once an fsync or a close failed, it
+// returns that error (see failed), also after close.
 func (w *fileWriter) sync() error {
 	w.syncMu.Lock()
 	defer w.syncMu.Unlock()
 	w.mu.Lock()
-	f, dirty := w.f, w.dirty && !w.closed
+	f, dirty, failed := w.f, w.dirty && !w.closed, w.failed
 	w.dirty = false
 	w.mu.Unlock()
+	if failed != nil {
+		return failed
+	}
 	if f == nil || !dirty {
 		return nil
 	}
 	if err := f.Sync(); err != nil {
-		w.mu.Lock()
-		w.dirty = true
-		w.mu.Unlock()
-		return fmt.Errorf("sync %s: %w", w.name, err)
+		return w.fail(fmt.Errorf("sync %s: %w", w.name, err))
 	}
 	return nil
+}
+
+// fail records err as the writer's failure, unless one is recorded
+// already, and returns it.
+func (w *fileWriter) fail(err error) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.failed == nil {
+		w.failed = err
+	}
+	return err
 }
 
 // checkCRC compares the whole-file crc32 from =yend with the part CRCs
@@ -256,25 +311,29 @@ func (w *fileWriter) checkCRC() (match, checked bool) {
 }
 
 // close syncs and closes the file. It is safe to call more than once and
-// before the first write.
+// before the first write. It returns the writer's failure when an fsync
+// or a close failed, now or earlier (see failed).
 func (w *fileWriter) close() error {
 	w.syncMu.Lock()
 	defer w.syncMu.Unlock()
 	w.mu.Lock()
-	f, dirty := w.f, w.dirty
+	f, dirty, failed := w.f, w.dirty, w.failed
 	w.f, w.dirty, w.closed = nil, false, true
 	w.mu.Unlock()
 	if f == nil {
-		return nil
+		return failed
 	}
-	var syncErr error
-	if dirty {
-		if err := f.Sync(); err != nil {
-			syncErr = fmt.Errorf("sync %s: %w", w.name, err)
+	err := failed
+	if dirty && err == nil {
+		if serr := f.Sync(); serr != nil {
+			err = fmt.Errorf("sync %s: %w", w.name, serr)
 		}
 	}
-	if err := f.Close(); err != nil {
-		return errors.Join(syncErr, fmt.Errorf("close %s: %w", w.name, err))
+	if cerr := f.Close(); cerr != nil {
+		err = errors.Join(err, fmt.Errorf("close %s: %w", w.name, cerr))
 	}
-	return syncErr
+	if err != nil {
+		return w.fail(err)
+	}
+	return nil
 }

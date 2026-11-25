@@ -354,6 +354,18 @@ export interface DownloadSettings {
   cleanupAfterSuccess: boolean
 }
 
+/** An external post-processing tool as the daemon found it at startup. */
+export interface ToolStatus {
+  name: 'par2' | 'unrar' | '7z'
+  available: boolean
+  /** Resolved binary, null when not found. */
+  path: string | null
+  /** First line of the version output, null when not available. */
+  version: string | null
+  /** What is wrong and which stage is disabled; null when available. */
+  message: string | null
+}
+
 // --- Status and events -------------------------------------------------------
 
 export type WarningKind =

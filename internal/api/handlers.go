@@ -2,6 +2,7 @@ package api
 
 import (
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -9,6 +10,9 @@ import (
 type handlers struct {
 	deps Deps
 	log  *slog.Logger
+	// historyMu keeps a history delete (files, then entry) and a retry
+	// from interleaving: a retry in between would run on deleted files.
+	historyMu sync.Mutex
 }
 
 // Error mapping shared by all handlers (docs/api.md "Conventions"): bad

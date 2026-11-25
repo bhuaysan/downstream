@@ -2,6 +2,7 @@ package engine
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 
@@ -25,7 +26,8 @@ type JobView struct {
 	Speed int64
 	// ETA is set only for the downloading job; nil when unknown.
 	ETA *time.Duration
-	// StageProgress is nil during the download; M3 sets it.
+	// StageProgress (0 to 1) is set in the post-processing states and nil
+	// otherwise.
 	StageProgress   *float64
 	MissingArticles int
 	TotalArticles   int
@@ -138,10 +140,21 @@ func jobViewOf(rec store.Job) JobView {
 func (j *job) view() JobView {
 	v := jobViewOf(j.rec)
 	v.Speed = j.speed()
+	v.StageProgress = j.stage()
 	if j.rec.State == store.StateDownloading {
 		v.ETA = eta(j.leftBytes(), v.Speed)
 	}
 	return v
+}
+
+// stage returns the progress of the running post-processing stage, nil
+// when the job is not in one. The caller holds Engine.mu.
+func (j *job) stage() *float64 {
+	if !isPostState(j.rec.State) {
+		return nil
+	}
+	p := math.Float64frombits(j.stageProgress.Load())
+	return &p
 }
 
 // fileViews returns the live files of a job. The caller holds Engine.mu.

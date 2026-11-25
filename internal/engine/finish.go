@@ -18,12 +18,13 @@ type delivery struct {
 	damaged bool
 }
 
-// settle books a result the scheduler returned and does what it
-// finished: the file (fileDone) and the job (finishDownload). d is set for
-// a delivered segment. A worker calls it while it holds its lease, so a
-// held job has no result that is not booked.
-func (e *Engine) settle(ctx context.Context, t task, r result, d *delivery) {
-	b := e.account(t, r, d)
+// settle reports a task to the scheduler with report, books the result
+// and does what it finished: the file (fileDone) and the job
+// (finishDownload). d is set for a delivered segment. A worker calls it
+// while it holds its lease, so a held job has no result that is not
+// booked.
+func (e *Engine) settle(ctx context.Context, t task, report func() result, d *delivery) {
+	b := e.account(t, report, d)
 	e.followUp(ctx, b)
 }
 
@@ -39,12 +40,16 @@ type booking struct {
 	finish bool
 }
 
-// account books a result. It returns a zero booking when the job left
-// the queue.
-func (e *Engine) account(t task, r result, d *delivery) booking {
+// account reports a task to the scheduler with report and books the
+// result under one hold of e.mu, as changeServers does. Otherwise a
+// result that finishes the job could be booked, and the job handed to
+// post-processing or checkpointed, before an earlier result of the same
+// job (a damaged or missing segment) is counted. It returns a zero
+// booking when the job left the queue.
+func (e *Engine) account(t task, report func() result, d *delivery) booking {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.accountLocked(t, r, d)
+	return e.accountLocked(t, report(), d)
 }
 
 // accountLocked updates the counters of a result (doc.go "End of a
@@ -70,6 +75,7 @@ func (e *Engine) accountLocked(t task, r result, d *delivery) booking {
 	}
 	if r.Missing {
 		j.rec.MissingArticles++
+		f.missing++
 	}
 	if r.FileDone {
 		f.complete = true
@@ -98,8 +104,8 @@ func (e *Engine) followUp(ctx context.Context, b booking) {
 }
 
 // changeServers applies a server change to the scheduler and books the
-// segments it marked missing under one hold of e.mu, so no recheck comes
-// in between, then does what they finished.
+// segments it marked missing under one hold of e.mu, so no reset of a file
+// comes in between, then does what they finished.
 func (e *Engine) changeServers(ctx context.Context, change func() []missed) {
 	e.mu.Lock()
 	var booked []booking
@@ -115,42 +121,39 @@ func (e *Engine) changeServers(ctx context.Context, change func() []missed) {
 // fileDone saves a checkpoint for a finished file and closes it (doc.go
 // "Resume"; ROADMAP M2: fsync and close). It detaches the writer w only
 // while it is still the file's writer and the file still complete; a
-// recheck may have replaced it meanwhile.
+// reset or the end of the job may have closed it meanwhile. Detaching
+// keeps the file's identity, so a later replacement is found before the
+// job finishes (intact).
 func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile, w *fileWriter) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
 	if err := e.checkpoint(ctx); err != nil {
 		e.log.WarnContext(ctx, "checkpoint", "err", err)
 	}
+	// Closed with e.mu held, so verifyFiles never finds the file detached
+	// but not yet closed. The checkpoint above synced it, so the close
+	// is quick.
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if w == nil || f.writer != w || !f.complete {
-		e.mu.Unlock()
-		return // nothing on disk (every segment missing), or replaced
+		return // nothing on disk (every segment missing), or closed
 	}
-	if size := w.size(); size > 0 {
-		f.knownSize = size
-	}
-	f.writer = nil
-	e.mu.Unlock()
-
 	if match, checked := w.checkCRC(); checked && !match {
 		e.log.WarnContext(ctx, "file crc32 does not match, par2 must repair it", "job", j.rec.ID, "file", f.name)
 	}
-	if err := w.close(); err != nil {
-		// Its data may not be on disk: a recheck downloads it again.
-		e.mu.Lock()
-		f.unsynced = true
-		e.markRecheck(j)
-		e.mu.Unlock()
-		e.diskProblem(ctx, err)
+	if err := closeFile(f); err != nil {
+		// Its data may not be on disk: ResumeJob downloads it again.
+		e.distrust(ctx, j, f, "Closing a file of this job failed.")
+		e.diskProblemLocked(ctx, err)
 	}
 }
 
-// finishDownload ends a job whose download is finished (doc.go "End of a
-// download"): completed when no segment is missing or a par2 index can
-// repair, failed otherwise. When a segment is missing or damaged and
-// recovery volumes are still held back, it releases all of them instead
-// and the job goes on. It saves a checkpoint first.
+// finishDownload ends the download of a job (doc.go "End of a
+// download"): with Deps.PostProc it hands the job to post-processing;
+// without, the job is completed when no segment is missing or a par2
+// index can repair, and failed otherwise, but when a segment is missing
+// or damaged and recovery volumes are still held back, it releases all
+// of them instead and the job goes on. It saves a checkpoint first.
 func (e *Engine) finishDownload(ctx context.Context, j *job) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
@@ -160,20 +163,21 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.jobs[j.rec.ID] != j || j.ending() {
-		return // deleted, failing or already finishing meanwhile
+	if e.jobs[j.rec.ID] != j || j.ending() || j.postStart != "" {
+		return // deleted, failing, already finishing or handed off meanwhile
 	}
-	if j.holds > 0 {
-		j.doneReported = true // the last unhold finishes it
+	if j.holds > 0 || j.untrusted {
+		j.doneReported = true // the last unhold (after ResumeJob's reset) finishes it
 		return
 	}
 	if !j.downloaded() {
-		// A worker has not recorded its complete file yet, or volumes
-		// were released; account finishes the job once it is.
+		// Volumes were released (account books each FileDone with its
+		// scheduler result, so a JobDone never comes before one; this
+		// also guards that); account finishes the job once it is.
 		j.doneReported = true
 		return
 	}
-	if e.releaseAllRecovery(ctx, j) {
+	if e.deps.PostProc == nil && e.releaseAllRecovery(ctx, j) {
 		return
 	}
 	e.finishLocked(ctx, j)
@@ -208,18 +212,25 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 
 // finishLocked saves the end of a job with store.FinishJob, removes it
 // from the queue and publishes job.removed and history.added. No worker
-// may write to the job's files. When FinishJob fails the job stays in the
-// queue and the scheduler with finishPending set until the flusher's
-// retry succeeds: it has no segments left to hand out, and its unsaved
-// bits still reach the next checkpoint. The caller holds e.mu.
+// may write to the job's files. A job whose download ends (not failing,
+// no post-processing outcome yet) closes its files first and goes on
+// only when they are intact (verifyFiles); otherwise it is paused for
+// ResumeJob, whose unhold finishes it when nothing had to be downloaded
+// again. With Deps.PostProc such a job is handed to post-processing
+// (handOff) and comes back here with its outcome. When FinishJob fails the job stays
+// in the queue and the scheduler with finishPending set until the
+// flusher's retry succeeds: it has no segments left to hand out, and its
+// unsaved bits still reach the next checkpoint. The caller holds e.mu.
 func (e *Engine) finishLocked(ctx context.Context, j *job) {
-	if j.failure == "" && e.lostOnDisk(j) {
-		// Downloaded data vanished: recheck the job and download it
-		// again before it can finish. JobDone was already reported, so
-		// the recheck's unhold finishes the job when nothing was reset.
-		j.finishPending, j.doneReported = false, true
-		e.markRecheck(j)
-		return
+	if j.failure == "" && j.outcome == nil {
+		if !e.verifyFiles(ctx, j) {
+			j.finishPending, j.doneReported = false, true
+			return
+		}
+		if e.deps.PostProc != nil {
+			e.handOff(j)
+			return
+		}
 	}
 	h := e.historyOf(j, time.Now())
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
@@ -288,10 +299,23 @@ func (e *Engine) releaseAllRecovery(ctx context.Context, j *job) bool {
 	return released
 }
 
-// historyOf returns the history entry of a job that ends at now: failed
-// when the job is failing or segments are missing that no par2 index can
-// repair, completed otherwise. The caller holds e.mu.
+// historyOf returns the history entry of a job that ends at now: from
+// the post-processing outcome when there is one; otherwise failed when
+// the job is failing or segments are missing that no par2 index can
+// repair, completed otherwise. Its Status is always completed or failed.
+// The caller holds e.mu.
 func (e *Engine) historyOf(j *job, now time.Time) store.HistoryEntry {
+	if o := j.outcome; o != nil && j.failure == "" {
+		h := historyEntry(j.rec, e.paths.Incomplete, now, "")
+		if o.Status == store.StateCompleted {
+			h.OutputPath = o.OutputPath
+			return h
+		}
+		// postEnded made every other outcome a failure with a reason.
+		h.Status, h.FailedStage = store.StateFailed, o.FailedStage
+		h.FailureReason, h.FailureOutput = o.FailureReason, o.FailureOutput
+		return h
+	}
 	failure := j.failure
 	if failure == "" && j.rec.MissingArticles > 0 && !j.hasIndex {
 		failure = fmt.Sprintf("%d of %d articles are missing on every server, and there is no par2 file to repair them.",
@@ -316,7 +340,8 @@ func historyEntry(rec store.Job, incomplete string, now time.Time, failure strin
 		FinishedAt: now,
 		Duration:   now.Sub(start),
 	}
-	// The files stay in the job directory until M3 moves them.
+	// Without post-processing the files stay in the job directory; an
+	// Outcome sets the output path instead (historyOf).
 	if path, err := jobPath(incomplete, rec.Dir); err == nil {
 		h.OutputPath = path
 	}

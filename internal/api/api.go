@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"downstream/internal/engine"
+	"downstream/internal/postproc"
 	"downstream/internal/store"
 )
 
@@ -38,6 +39,9 @@ type Deps struct {
 	// TLSConfig is the base TLS configuration for server connection
 	// tests, as engine.Deps.TLSConfig. Nil uses the system defaults.
 	TLSConfig *tls.Config
+	// Tools is what postproc.Discover found at startup, for GET
+	// /api/tools.
+	Tools []postproc.ToolStatus
 }
 
 // NewRouter returns the daemon's root HTTP handler.
@@ -61,6 +65,7 @@ func apiRouter(d Deps) http.Handler {
 		r.Use(auth)
 
 		r.Get("/status", h.getStatus)
+		r.Get("/tools", h.getTools)
 		r.Get("/events", h.events)
 
 		r.Get("/queue", h.getQueue)
@@ -71,6 +76,15 @@ func apiRouter(d Deps) http.Handler {
 		r.Post("/nzb", h.addNZB)
 		r.Get("/settings/downloads", h.getDownloadSettings)
 		r.Put("/settings/downloads", h.putDownloadSettings)
+
+		r.Get("/history", h.listHistory)
+		r.Post("/history/{id}/retry", h.retryHistory)
+		r.Delete("/history/{id}", h.deleteHistory)
+
+		r.Get("/categories", h.listCategories)
+		r.Post("/categories", h.createCategory)
+		r.Put("/categories/{id}", h.updateCategory)
+		r.Delete("/categories/{id}", h.deleteCategory)
 
 		r.Get("/servers", h.listServers)
 		r.Post("/servers", h.createServer)

@@ -132,6 +132,7 @@ export function createMockClient(): ApiClient {
         emitStatus(ctx)
         return state.downloads
       }),
+    tools: (signal) => call(() => settings.tools, signal),
 
     subscribe: (onEvent, onConnection) => {
       if (scenario === 'offline') {

@@ -123,6 +123,11 @@ func TestSanitizeFileName(t *testing.T) {
 		{"many leading dots", "...hidden", "hidden"},
 		// Leading dots are stripped only from the final result.
 		{"dot-prefixed element not at the start keeps its dot", "dir/.hidden", "dir_.hidden"},
+		// 7-Zip replaces "*" in its -o output path with the archive name,
+		// and job folders are named from this function.
+		{"star", "Best*Of", "Best_Of"},
+		{"question mark", "What?.mkv", "What_.mkv"},
+		{"stars and question marks", "a*?*b", "a___b"},
 		{"control characters", "\x00evil\x07.rar", "evil.rar"},
 		{"delete character", "a\x7fb", "ab"},
 		{"surrounding whitespace", "  spaced  ", "spaced"},

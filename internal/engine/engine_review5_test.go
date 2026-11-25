@@ -1,8 +1,9 @@
 package engine_test
 
 // Stress tests for a job directory that vanishes while workers write to
-// it (doc.go "End of a download": ENOENT on create means the directory
-// vanished; it is opened again and lost files are downloaded again).
+// it (doc.go "End of a download": the job pauses with a warning, and
+// ResumeJob creates the directory again and downloads the lost files
+// again).
 
 import (
 	"fmt"
@@ -19,7 +20,8 @@ import (
 
 // TestE2EVanishingJobDirStress removes the directory of job A several
 // times while 8 connections write many small segments of two 3-file jobs.
-// Both jobs must complete with every file intact, without the queue ever
+// A pauses after a removal and the test resumes it each time. Both jobs
+// must complete with every file intact, without the queue or B ever
 // pausing and without looping forever.
 func TestE2EVanishingJobDirStress(t *testing.T) {
 	if testing.Short() {
@@ -114,11 +116,19 @@ func e2eVanishingDirStress(t *testing.T, delay time.Duration, aSize, removals, m
 	defer stopRemover()
 
 	start := time.Now()
+	resumes := 0
 	e2eWait(t, r, deadline, "both jobs to complete while A's directory vanishes", func() (bool, string) {
 		st := r.eng.Status()
 		if st.Paused || e2eQueue(t, r).Paused || e2eHasWarning(st, engine.WarnDiskFull, "") {
 			t.Fatalf("the queue paused because the job directory vanished: paused %v, warnings %+v (%d BODY commands)",
 				st.Paused, st.Warnings, e2eBodies(srv))
+		}
+		if env.job(t, jb.ID).State == store.StatePaused {
+			t.Fatalf("job B paused although only A's directory vanished")
+		}
+		if env.job(t, ja.ID).State == store.StatePaused {
+			e2eResume(t, r, ja.ID)
+			resumes++
 		}
 		done := true
 		for _, id := range []string{ja.ID, jb.ID} {
@@ -133,8 +143,8 @@ func e2eVanishingDirStress(t *testing.T, delay time.Duration, aSize, removals, m
 	stopRemover()
 
 	mu.Lock()
-	t.Logf("removed A's directory %d times (%d skipped because A had finished), %d BODY commands for %d segments",
-		removed, skipped, e2eBodies(srv), e2eSegments(append(aFiles, bFiles...)...))
+	t.Logf("removed A's directory %d times (%d skipped because A had finished), resumed A %d times, %d BODY commands for %d segments",
+		removed, skipped, resumes, e2eBodies(srv), e2eSegments(append(aFiles, bFiles...)...))
 	if removed == 0 {
 		t.Errorf("A finished before its directory could be removed once; the test did not exercise anything")
 	}
@@ -158,7 +168,8 @@ func e2eVanishingDirStress(t *testing.T, delay time.Duration, aSize, removals, m
 // single-file job after its last segment was written and saved but before
 // the job left the queue. Its FinishJob is held back by a trigger, which
 // makes that window deterministic. The job must not end completed with a
-// missing file: it downloads the file again.
+// missing file: it pauses, and after ResumeJob it downloads the file
+// again.
 func TestE2EVanishingJobDirBeforeFinish(t *testing.T) {
 	env := e2eNewEnv(t)
 	a := e2eNewFile("data.bin", 120_000, 4_000, 721)
@@ -181,6 +192,8 @@ func TestE2EVanishingJobDirBeforeFinish(t *testing.T) {
 	run1 := e2eBodies(srv)
 	unblock()
 
+	e2eWaitPausedForReset(t, env, r, added.ID)
+	e2eResume(t, r, added.ID)
 	env.waitCompleted(t, r, added.ID)
 	env.assertFile(t, added.ID, a)
 	if again := e2eBodies(srv) - run1; again != a.segments() {
@@ -190,9 +203,10 @@ func TestE2EVanishingJobDirBeforeFinish(t *testing.T) {
 
 // TestE2ELostFileWithExpiredArticlesEndsJob: a job whose file X was
 // complete (and closed) loses X on disk while its FinishJob is pending,
-// and X's articles are gone from every server by then. The recheck before
-// finishing downloads X again, every segment of X is missing everywhere,
-// and the job must end as failed (no par2) instead of hanging at 100 %.
+// and X's articles are gone from every server by then. The check before
+// finishing pauses the job; after ResumeJob it downloads X again, every
+// segment of X is missing everywhere, and the job must end as failed (no
+// par2) instead of hanging at 100 %.
 func TestE2ELostFileWithExpiredArticlesEndsJob(t *testing.T) {
 	env := e2eNewEnv(t)
 	x := e2eNewFile("x.bin", 60_000, 10_000, 731)
@@ -227,6 +241,8 @@ func TestE2ELostFileWithExpiredArticlesEndsJob(t *testing.T) {
 	full.CloseConnections() // pooled connections reconnect through the proxy
 	unblock()
 
+	e2eWaitPausedForReset(t, env, r, added.ID)
+	e2eResume(t, r, added.ID)
 	job := env.waitState(t, r, added.ID, store.StateFailed, 15*time.Second)
 	if job.MissingArticles != x.segments() {
 		t.Errorf("MissingArticles = %d, want %d (every segment of the lost %s)", job.MissingArticles, x.segments(), x.Name)

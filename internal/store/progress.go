@@ -18,7 +18,8 @@ type Progress struct {
 // FileProgress replaces the stored state of one file.
 type FileProgress struct {
 	FileID int64
-	// FileSize 0 keeps the stored value.
+	// FileSize is the decoded size of the file. 0 stores "unknown" (NULL),
+	// for example after the engine reset a file whose data was lost.
 	FileSize int64
 	Done     Bitmap
 	Missing  Bitmap
@@ -50,9 +51,8 @@ func (s *Store) SaveProgress(ctx context.Context, p Progress) error {
 		for _, f := range p.Files {
 			// A deleted file matches no row; both updates then do nothing.
 			if _, err := tx.ExecContext(ctx,
-				`UPDATE job_files SET file_size = CASE WHEN ? > 0 THEN ? ELSE file_size END,
-				 complete = ?, damaged_segments = ? WHERE id = ?`,
-				f.FileSize, f.FileSize, f.Complete, f.Damaged, f.FileID); err != nil {
+				"UPDATE job_files SET file_size = NULLIF(?, 0), complete = ?, damaged_segments = ? WHERE id = ?",
+				f.FileSize, f.Complete, f.Damaged, f.FileID); err != nil {
 				return fmt.Errorf("save file %d: %w", f.FileID, err)
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE segments_done SET done = ?, missing = ? WHERE file_id = ?",

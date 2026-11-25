@@ -46,7 +46,7 @@ Verified against https://sabnzbd.org/wiki/extra/nzb-spec: namespace URI, `poster
 2. Before downloading, take the text inside the first pair of double quotes in `subject`.
 3. Otherwise fall back to a sanitized form of the subject.
 
-Always sanitize the result: split on `/` and `\`, drop empty, `.` and `..` elements, join the rest with `_`, then strip leading dots and control characters (`../../etc/passwd` becomes `etc_passwd`).
+Always sanitize the result: split on `/` and `\`, drop empty, `.` and `..` elements, join the rest with `_`, then strip leading dots and control characters and replace the wildcards `*` and `?` with `_` (`../../etc/passwd` becomes `etc_passwd`). Names become job folders and archive arguments: 7-Zip expands `*` in its `-o` path, and both 7z and unrar read `*` and `?` in an archive name as wildcards. `[` and `]` are kept; they are not special to either tool.
 
 ## Classifying files
 Used for the "smart par2" logic and post-processing order. Match on the derived file name, case-insensitively:

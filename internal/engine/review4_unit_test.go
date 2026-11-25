@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -117,6 +118,16 @@ func unitEngine(t *testing.T) (*Engine, *store.Store) {
 // unitEngineWith is unitEngine with the given flush interval.
 func unitEngineWith(t *testing.T, flush time.Duration) (*Engine, *store.Store) {
 	t.Helper()
+	e, st, _ := unitEngineStoppable(t, flush)
+	return e, st
+}
+
+// unitEngineStoppable is unitEngineWith that also returns a function that
+// stops the engine and waits for Run; it fails the test when Run returns
+// an error. The store stays open until the test ends. Calling stop more
+// than once is safe.
+func unitEngineStoppable(t *testing.T, flush time.Duration) (*Engine, *store.Store, func()) {
+	t.Helper()
 	root := t.TempDir()
 	st, err := store.Open(t.Context(), filepath.Join(root, "downstream.db"))
 	if err != nil {
@@ -142,7 +153,7 @@ func unitEngineWith(t *testing.T, flush time.Duration) (*Engine, *store.Store) {
 	ctx, cancel := context.WithCancel(context.Background())
 	exited := make(chan error, 1)
 	go func() { exited <- e.Run(ctx) }()
-	t.Cleanup(func() {
+	stop := sync.OnceFunc(func() {
 		cancel()
 		select {
 		case err := <-exited:
@@ -152,6 +163,9 @@ func unitEngineWith(t *testing.T, flush time.Duration) (*Engine, *store.Store) {
 		case <-time.After(20 * time.Second):
 			t.Error("Run did not return after cancel")
 		}
+	})
+	t.Cleanup(func() {
+		stop()
 		if err := st.Close(); err != nil {
 			t.Errorf("store.Close: %v", err)
 		}
@@ -163,7 +177,7 @@ func unitEngineWith(t *testing.T, flush time.Duration) (*Engine, *store.Store) {
 		running := e.run != nil
 		e.mu.Unlock()
 		if running {
-			return e, st
+			return e, st, stop
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("engine did not start")
@@ -221,8 +235,8 @@ func TestSettleJobDoneOrdering(t *testing.T) {
 			if !tc.jobDoneFirst {
 				first, second = second, first
 			}
-			e.settle(t.Context(), first.t, first.r, &delivery{server: "fake", bytes: 1000})
-			e.settle(t.Context(), second.t, second.r, &delivery{server: "fake", bytes: 1000})
+			e.settle(t.Context(), first.t, func() result { return first.r }, &delivery{server: "fake", bytes: 1000})
+			e.settle(t.Context(), second.t, func() result { return second.r }, &delivery{server: "fake", bytes: 1000})
 
 			rec, err := st.Job(t.Context(), jv.ID)
 			if err != nil {
@@ -233,7 +247,7 @@ func TestSettleJobDoneOrdering(t *testing.T) {
 			}
 
 			// Settling again (a stray duplicate) must not finish it twice.
-			e.settle(t.Context(), second.t, second.r, &delivery{server: "fake", bytes: 1000})
+			e.settle(t.Context(), second.t, func() result { return second.r }, &delivery{server: "fake", bytes: 1000})
 
 			removed, history := 0, 0
 			timeout := time.After(500 * time.Millisecond)

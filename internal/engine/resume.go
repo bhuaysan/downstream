@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"downstream/internal/nzb"
@@ -20,25 +21,27 @@ import (
 // of the changed bitmaps, fsyncs every file with new bits and saves the
 // bitmaps, the file and job counters and the per-server usage with one
 // store.SaveProgress call. When fsync or saving fails, the snapshot and the
-// usage go back, so the next checkpoint retries them.
+// usage go back, so the next checkpoint retries them; a file whose fsync
+// failed is distrusted, so its job stays out of every later checkpoint.
 func (e *Engine) checkpoint(ctx context.Context) error {
 	e.ckMu.Lock()
 	defer e.ckMu.Unlock()
 	return e.checkpointLocked(ctx, nil)
 }
 
-// checkpointLocked is checkpoint for a caller that holds e.ckMu. Held jobs
-// stay out of it, except include: the job a recheck saves.
+// checkpointLocked is checkpoint for a caller that holds e.ckMu. Held and
+// untrusted jobs stay out of it, except include: the job ResumeJob saves
+// after its reset.
 func (e *Engine) checkpointLocked(ctx context.Context, include *job) error {
 	e.mu.Lock()
 	snap := e.sched.snapshot()
-	p, writers := e.collect(snap, include)
+	p, syncs := e.collect(ctx, snap, include)
 	e.mu.Unlock()
 	if len(p.Files) == 0 && len(p.Jobs) == 0 && len(p.Servers) == 0 {
 		return nil
 	}
 
-	if err := e.save(ctx, p, writers); err != nil {
+	if err := e.save(ctx, p, syncs); err != nil {
 		e.sched.markDirty(snap)
 		e.restoreUsage(p.Servers)
 		return err
@@ -46,11 +49,24 @@ func (e *Engine) checkpointLocked(ctx context.Context, include *job) error {
 	return nil
 }
 
-// save fsyncs the writers, then saves p, so a stored bit never points at
-// data that is not on disk.
-func (e *Engine) save(ctx context.Context, p store.Progress, writers []*fileWriter) error {
-	for _, w := range writers {
-		if err := w.sync(); err != nil {
+// fileSync is an open file whose new bits a checkpoint saves.
+type fileSync struct {
+	job    *job
+	file   *jobFile
+	writer *fileWriter
+}
+
+// save fsyncs the files, then saves p, so a stored bit never points at
+// data that is not on disk. A failed fsync distrusts its file and pauses
+// the queue, like a failed close: the writer never reports success again
+// (fileWriter.failed), and the job stays out of checkpoints.
+func (e *Engine) save(ctx context.Context, p store.Progress, syncs []fileSync) error {
+	for _, s := range syncs {
+		if err := s.writer.sync(); err != nil {
+			e.mu.Lock()
+			e.distrust(ctx, s.job, s.file, "Saving a file of this job to disk failed.")
+			e.diskProblemLocked(ctx, err)
+			e.mu.Unlock()
 			return fmt.Errorf("checkpoint: %w", err)
 		}
 	}
@@ -61,17 +77,25 @@ func (e *Engine) save(ctx context.Context, p store.Progress, writers []*fileWrit
 }
 
 // collect builds the progress to save for a snapshot, takes the usage
-// deltas and returns the writers to fsync first. It first flags the jobs
-// whose open files vanished (flagUnlinked). Held jobs other than include
-// (their data may be gone; a recheck saves them) and unsynced files (their
-// data may not be on disk; a recheck resets them) stay out; their files
-// are marked dirty again.
-// The caller holds e.mu.
-func (e *Engine) collect(snap []fileProgress, include *job) (store.Progress, []*fileWriter) {
-	e.flagUnlinked(snap)
-	out := func(j *job) bool { return j.holds > 0 && j != include }
+// deltas and returns the open files to fsync first. It first distrusts
+// the jobs whose open files are no longer intact (vanished or replaced
+// on disk). Held and untrusted jobs other than include stay out (their
+// data may be gone; ResumeJob saves them after its reset), and so do
+// untrusted files; they are marked dirty again. The caller holds e.mu.
+func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job) (store.Progress, []fileSync) {
+	out := func(j *job) bool { return (j.holds > 0 || j.untrusted) && j != include }
+	for _, fp := range snap {
+		j, ok := e.jobs[fp.Job]
+		// A job in post-processing is not rechecked: repair renames files.
+		if !ok || out(j) || j.postStart != "" {
+			continue
+		}
+		if f := j.files[fp.File]; f.writer != nil && !e.intact(j, f) {
+			e.distrust(ctx, j, f, "A file of this job was removed or replaced on disk while it was downloading.")
+		}
+	}
 	var p store.Progress
-	var writers []*fileWriter
+	var syncs []fileSync
 	var later []fileProgress
 	changed := map[*job]bool{}
 	for _, fp := range snap {
@@ -80,14 +104,17 @@ func (e *Engine) collect(snap []fileProgress, include *job) (store.Progress, []*
 			continue
 		}
 		f := j.files[fp.File]
-		if out(j) || f.unsynced {
+		// An untrusted file of a trusted job is one distrust left alone
+		// because the job is failing: its data may not be on disk, so its
+		// bits are not saved (FinishJob keeps the saved ones).
+		if out(j) || (f.untrusted && j != include) {
 			later = append(later, fp)
 			continue
 		}
 		size := f.knownSize
 		if f.writer != nil {
 			size = f.writer.size()
-			writers = append(writers, f.writer)
+			syncs = append(syncs, fileSync{job: j, file: f, writer: f.writer})
 		}
 		p.Files = append(p.Files, store.FileProgress{
 			FileID: f.id, FileSize: size, Done: fp.Done, Missing: fp.Missing,
@@ -113,7 +140,7 @@ func (e *Engine) collect(snap []fileProgress, include *job) (store.Progress, []*
 			})
 		}
 	}
-	return p, writers
+	return p, syncs
 }
 
 // restoreUsage adds usage deltas that could not be saved back to their
@@ -130,9 +157,8 @@ func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 	}
 }
 
-// flusher saves a checkpoint every FlushInterval, retries failed
-// finishes and rechecks flagged jobs, until ctx ends. A flagged job wakes
-// it at once.
+// flusher saves a checkpoint every FlushInterval and retries failed
+// finishes and rollbacks, until ctx ends.
 func (e *Engine) flusher(ctx context.Context) {
 	t := time.NewTicker(e.deps.FlushInterval)
 	defer t.Stop()
@@ -140,14 +166,14 @@ func (e *Engine) flusher(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-e.recheckWake:
 		case <-t.C:
-			if err := e.checkpoint(ctx); err != nil && ctx.Err() == nil {
-				e.log.ErrorContext(ctx, "checkpoint", "err", err)
-			}
-			e.retryFinishes(ctx)
 		}
-		e.recheckJobs(ctx)
+		if err := e.checkpoint(ctx); err != nil && ctx.Err() == nil {
+			e.log.ErrorContext(ctx, "checkpoint", "err", err)
+		}
+		e.retryFinishes(ctx)
+		e.retryRollbacks(ctx)
+		e.retryStalledPost()
 	}
 }
 
@@ -159,14 +185,13 @@ type loadedJob struct {
 	// cleared because the file on disk is gone or has the wrong size;
 	// start saves it before any download begins.
 	cleared store.Progress
+	// post is the stage post-processing starts at for a job whose
+	// download is finished and that was in post-processing; "" otherwise.
+	post store.JobState
 }
 
-// errUnloadable marks a job whose stored NZB cannot be parsed or whose
-// stored files no longer match it.
-var errUnloadable = errors.New("the stored job is damaged")
-
 // loadQueue reads every job in the queue with its NZB and bitmaps. A job
-// that is damaged (errUnloadable) is saved as failed; any other error, a
+// that is damaged (ErrJobDamaged) is saved as failed; any other error, a
 // store error, fails the start and leaves every job as it is (doc.go "End
 // of a download").
 func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob, error) {
@@ -180,8 +205,9 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 		switch {
 		case err == nil:
 			out = append(out, l)
-		case errors.Is(err, errUnloadable) && ctx.Err() == nil:
-			e.failUnloadable(ctx, rec, incomplete, err)
+		case errors.Is(err, ErrJobDamaged) && ctx.Err() == nil:
+			// On error it was logged, and the next start tries again.
+			_ = e.failUnloadable(ctx, rec, incomplete, err)
 		default:
 			for _, x := range out {
 				x.job.cancel()
@@ -193,45 +219,60 @@ func (e *Engine) loadQueue(ctx context.Context, incomplete string) ([]loadedJob,
 }
 
 // failUnloadable saves a job that cannot be loaded as failed and
-// publishes it. When that fails too, the job stays in the store and the
-// next start tries again.
-func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete string, cause error) {
+// publishes it. When that fails too, it returns the error, and the job
+// stays in the store for the next start to try again.
+func (e *Engine) failUnloadable(ctx context.Context, rec store.Job, incomplete string, cause error) error {
 	e.log.ErrorContext(ctx, "job cannot be loaded, failing it", "job", rec.ID, "err", cause)
-	reason := fmt.Sprintf("Downstream could not load this job after a restart: %v.", cause)
+	reason := fmt.Sprintf("Downstream could not load this job: %v.", cause)
 	h := historyEntry(rec, incomplete, time.Now(), reason)
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
 		e.log.ErrorContext(ctx, "fail unloadable job", "job", rec.ID, "err", err)
-		return
+		return fmt.Errorf("fail the damaged job: %w", err)
 	}
 	e.events.publish(EventJobRemoved, JobRemoved{ID: rec.ID})
 	e.events.publish(EventHistoryAdded, h)
+	return nil
 }
 
 // loadJob reads one job. A file whose done bits are set but which is
 // missing on disk or has another size than the stored FileSize gets its
-// done bits cleared. A job saved as "downloading" becomes "queued" until
-// its first segment is handed out.
+// done bits cleared, unless post-processing owns it: every file of a job
+// in post-processing, and the complete files of a job that downloads
+// more recovery blocks (postRanOn). A job saved as "downloading" becomes
+// "queued" until its first segment is handed out.
 func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) (loadedJob, error) {
 	raw, err := e.deps.Store.JobNZB(ctx, rec.ID)
 	if err != nil {
 		// The job came from the queue, so ErrNotFound means its NZB is
 		// missing, not the job.
 		if errors.Is(err, store.ErrNotFound) || corruptGzip(err) {
-			return loadedJob{}, fmt.Errorf("%w: read nzb: %w", errUnloadable, err)
+			return loadedJob{}, fmt.Errorf("%w: read nzb: %w", ErrJobDamaged, err)
 		}
 		return loadedJob{}, fmt.Errorf("read nzb: %w", err)
 	}
 	doc, err := nzb.Parse(bytes.NewReader(raw))
 	if err != nil {
-		return loadedJob{}, fmt.Errorf("%w: parse nzb: %w", errUnloadable, err)
+		return loadedJob{}, fmt.Errorf("%w: parse nzb: %w", ErrJobDamaged, err)
 	}
 	files, err := e.deps.Store.JobFiles(ctx, rec.ID)
 	if err != nil {
 		return loadedJob{}, fmt.Errorf("read files: %w", err)
 	}
+	post, err := e.postStageOf(ctx, rec)
+	if err != nil {
+		return loadedJob{}, err
+	}
+	postRan, err := e.postRanOn(ctx, rec.ID)
+	if err != nil {
+		return loadedJob{}, err
+	}
 	var cleared []int
 	for i, f := range files {
-		if f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
+		// par2 repair renames and rewrites files, so a job in
+		// post-processing no longer matches its NZB on disk, nor do the
+		// complete files of a job that downloads more recovery blocks
+		// (postOwned).
+		if post != "" || (postRan && storedComplete(f)) || f.Done.Count() == 0 || onDisk(incomplete, rec.Dir, f.Name, f.FileSize) {
 			continue
 		}
 		e.log.WarnContext(ctx, "file changed on disk, downloading it again", "job", rec.ID, "file", f.Name)
@@ -247,9 +288,32 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	}
 	j, sj, err := buildJob(ctx, rec, doc, files)
 	if err != nil {
-		return loadedJob{}, fmt.Errorf("%w: %w", errUnloadable, err)
+		return loadedJob{}, fmt.Errorf("%w: %w", ErrJobDamaged, err)
 	}
-	l := loadedJob{job: j, sched: sj}
+	if post != "" && !j.downloaded() {
+		// Its bitmaps say the download is not finished: download first.
+		e.log.WarnContext(ctx, "job in post-processing has files left to download", "job", rec.ID)
+		post = ""
+		if rec.State != store.StatePaused {
+			if err := e.deps.Store.SetJobState(ctx, rec.ID, store.StateQueued, ""); err != nil {
+				j.cancel()
+				return loadedJob{}, fmt.Errorf("reset state: %w", err)
+			}
+			j.rec.State = store.StateQueued
+		}
+		// The last stage row must say downloading, or the next start
+		// takes the job for one waiting for post-processing again.
+		if err := e.deps.Store.StartStage(ctx, rec.ID, store.StateDownloading, time.Now()); err != nil {
+			j.cancel()
+			return loadedJob{}, fmt.Errorf("save stage: %w", err)
+		}
+	}
+	if postRan {
+		for _, f := range j.files {
+			f.postOwned = f.complete
+		}
+	}
+	l := loadedJob{job: j, sched: sj, post: post}
 	for _, i := range cleared {
 		l.cleared.Files = append(l.cleared.Files, store.FileProgress{
 			FileID: files[i].ID, Done: files[i].Done, Missing: files[i].Missing, Complete: j.files[i].complete,
@@ -291,9 +355,19 @@ func corruptGzip(err error) bool {
 // the given size.
 func onDisk(incomplete, dir, name string, size int64) bool {
 	path, err := jobPath(incomplete, dir)
-	if err != nil || size <= 0 || name != nzb.SanitizeFileName(name) {
+	// The stored name is a single local path element, sanitized when the
+	// job was added. A rule added to nzb.SanitizeFileName later (for
+	// example "*" and "?") must not count the file of an older job as
+	// gone, so this checks the shape, not the current rule.
+	if err != nil || size <= 0 || !singleElement(name) {
 		return false
 	}
 	fi, err := os.Lstat(filepath.Join(path, name))
 	return err == nil && fi.Mode().IsRegular() && fi.Size() == size
+}
+
+// singleElement reports whether name is one local path element: not
+// empty, ".", "..", and without a separator or NUL.
+func singleElement(name string) bool {
+	return name != "." && filepath.IsLocal(name) && !strings.ContainsAny(name, "/\\\x00")
 }

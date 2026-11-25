@@ -151,8 +151,9 @@ func TestE2EStartupFailsJobWithoutNZB(t *testing.T) {
 
 // doc.go "End of a download": only name errors fail a job and disk
 // problems pause the queue, but a job directory that disappeared while the
-// job downloads is neither: the engine creates it again and the job
-// completes. Files written before the removal are downloaded again.
+// job downloads is neither: only that job pauses, with a warning in its
+// log, and ResumeJob creates the directory again and downloads the files
+// written before the removal again. The job then completes.
 func TestE2EJobDirRemovedDuringDownload(t *testing.T) {
 	env := e2eNewEnv(t)
 	first := e2eNewFile("first.bin", 240_000, 8_000, 631)
@@ -174,6 +175,11 @@ func TestE2EJobDirRemovedDuringDownload(t *testing.T) {
 		t.Fatalf("remove the job directory: %v", err)
 	}
 
+	e2eWaitPausedForReset(t, env, r, added.ID)
+	if st := r.eng.Status(); st.Paused {
+		t.Errorf("the whole queue paused after the job directory was removed: warnings %+v", st.Warnings)
+	}
+	e2eResume(t, r, added.ID)
 	var pausedSince time.Time
 	e2eWait(t, r, e2eWaitTimeout, "the job to complete after its directory was removed", func() (bool, string) {
 		st := r.eng.Status()
@@ -183,7 +189,7 @@ func TestE2EJobDirRemovedDuringDownload(t *testing.T) {
 		case pausedSince.IsZero():
 			pausedSince = time.Now()
 		case time.Since(pausedSince) > 3*time.Second:
-			t.Fatalf("the queue stays paused after the job directory was removed: warnings %+v", st.Warnings)
+			t.Fatalf("the queue stays paused after the job was resumed: warnings %+v", st.Warnings)
 		}
 		j := env.job(t, added.ID)
 		if e2eTerminal(j.State) && j.State != store.StateCompleted {

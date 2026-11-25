@@ -24,6 +24,8 @@ type runner struct {
 	done   chan struct{}
 	// transient counts the transient errors in a row.
 	transient atomic.Int32
+	// refused counts the 502 replies in a row.
+	refused refusals
 	// failed is set while the server is failed; guarded by Engine.mu.
 	failed bool
 }
@@ -47,10 +49,33 @@ func (r *runner) stop() {
 	<-r.done
 }
 
-// maxRefusedProbes is the number of recovery probes in a row that get
-// 502 after which a server counts as refusing the account for good
-// (doc.go "Failover"): about 20 minutes with the probe pauses.
+// maxRefusedProbes is the number of 502 replies in a row, from recovery
+// probes or ending work sessions, after which a server counts as refusing
+// the account for good (doc.go "Failover"): 15 to 20 minutes with the
+// probe pauses.
 const maxRefusedProbes = 6
+
+// refusals counts the 502 replies in a row that ended a work session or a
+// recovery probe of one server, without a delivered segment in between.
+// An account that answers the probe's DATE but sends 502 on every BODY
+// would otherwise cycle between unreachable and usable for ever. It is
+// safe for concurrent use: workers reset it.
+type refusals struct{ n atomic.Int32 }
+
+// note books the error that ended a work session or a probe and reports
+// whether the server now refuses the account for good: maxRefusedProbes
+// 502 replies in a row. Any other error starts the count again.
+func (c *refusals) note(err error) bool {
+	if !errors.Is(err, nntp.ErrServiceUnavailable) {
+		c.n.Store(0)
+		return false
+	}
+	return c.n.Add(1) >= maxRefusedProbes
+}
+
+// reset starts the count again after a delivered segment or a miss: the
+// server serves the account.
+func (c *refusals) reset() { c.n.Store(0) }
 
 // run works until ctx ends. When the server becomes unreachable it probes
 // it with growing pauses and starts working again once it answers; when
@@ -61,6 +86,9 @@ func (r *runner) run(ctx context.Context) {
 		rep, down := r.work(ctx)
 		if ctx.Err() != nil || !down {
 			return
+		}
+		if rep.state == serverUnreachable && r.refused.note(rep.cause) {
+			rep.state = serverFailed
 		}
 		r.e.serverDown(ctx, r.srv, rep.state, rep.cause)
 		if rep.state == serverUnreachable && r.recover(ctx) {
@@ -96,9 +124,10 @@ func (r *runner) work(ctx context.Context) (downReport, bool) {
 // (one connection, DATE, QUIT), with pauses from serverRetryMin doubling
 // to serverRetryMax. It returns true once the server answers, and false
 // when ctx ends, when the probe finds that the login fails, or after
-// maxRefusedProbes 502 replies in a row; the server is then failed.
+// maxRefusedProbes 502 replies in a row (refusals); the server is then
+// failed. A probe that answers does not reset the 502 count: DATE says
+// nothing about BODY.
 func (r *runner) recover(ctx context.Context) bool {
-	refused := 0
 	for wait := serverRetryMin; ; wait = min(2*wait, serverRetryMax) {
 		timer := time.NewTimer(wait)
 		select {
@@ -116,13 +145,9 @@ func (r *runner) recover(ctx context.Context) bool {
 		case classifyFetch(ctx, err) == outcomeServerDown:
 			r.e.serverDown(ctx, r.srv, serverFailed, err)
 			return false
-		case errors.Is(err, nntp.ErrServiceUnavailable):
-			if refused++; refused >= maxRefusedProbes {
-				r.e.serverDown(ctx, r.srv, serverFailed, err)
-				return false
-			}
-		default:
-			refused = 0
+		case r.refused.note(err):
+			r.e.serverDown(ctx, r.srv, serverFailed, err)
+			return false
 		}
 		r.e.log.DebugContext(ctx, "server still unreachable", "server", r.srv.Name, "err", err)
 	}

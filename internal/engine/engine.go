@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"downstream/internal/postproc"
 	"downstream/internal/store"
 )
 
@@ -28,6 +29,11 @@ var (
 	// and Subscribe work without a running engine; every other command
 	// returns ErrNotRunning then.
 	ErrNotRunning = errors.New("engine: not running")
+	// ErrJobDamaged means the stored job cannot be loaded: its NZB cannot
+	// be read or parsed, or its stored files no longer match it. RetryJob
+	// wraps it together with ErrInvalidState. Its text has no "engine:"
+	// prefix because it ends up in the failure reason users read.
+	ErrJobDamaged = errors.New("the stored job is damaged")
 )
 
 // Defaults used when the matching Deps field is zero.
@@ -61,6 +67,17 @@ type Deps struct {
 	// Nil uses the system defaults. Tests use it to trust nntptest's
 	// self-signed certificate.
 	TLSConfig *tls.Config
+	// PostProc verifies, repairs, extracts and moves a job whose download
+	// is finished (docs/postproc.md). Nil keeps the M2 end of a job: it is
+	// saved as completed or failed in the job directory.
+	PostProc PostProcessor
+}
+
+// PostProcessor runs post-processing for one job; *postproc.Processor
+// implements it. The engine calls it from one goroutine, one job at a
+// time, and cancels ctx to pause or delete the job or to stop.
+type PostProcessor interface {
+	Process(ctx context.Context, j postproc.Job, r postproc.Reporter) postproc.Outcome
 }
 
 // Engine is the download engine. Create it with New and start it with Run.
@@ -100,9 +117,13 @@ type Engine struct {
 	freeBytes      int64
 	serverWarnings map[string]Warning
 	diskWarning    *Warning
+	// rollbacks holds the ids of jobs AddNZB stored but could not queue
+	// and could not delete; the flusher retries deleting them.
+	rollbacks []string
 
-	// recheckWake wakes the flusher for a job flagged by markRecheck.
-	recheckWake chan struct{}
+	// postWake wakes the post-processing goroutine (buffer 1, never
+	// blocks the sender).
+	postWake chan struct{}
 }
 
 // runState is what one Run call owns.
@@ -135,7 +156,7 @@ func New(d Deps) *Engine {
 		meter:          newMeter(historyLen),
 		freeBytes:      -1,
 		serverWarnings: map[string]Warning{},
-		recheckWake:    make(chan struct{}, 1),
+		postWake:       make(chan struct{}, 1),
 	}
 }
 
@@ -209,7 +230,10 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	e.sched.setServers(schedServers(servers))
 	var finished []*job
 	for _, l := range loaded {
-		if l.job.downloaded() {
+		switch {
+		case l.post != "":
+			l.job.postStart = l.post
+		case l.job.downloaded():
 			finished = append(finished, l.job)
 		}
 		e.enqueue(l.job, l.sched)
@@ -222,6 +246,10 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	}
 	rs.group.Go(func() error { e.flusher(ctx); return nil })
 	rs.group.Go(func() error { e.reporter(ctx); return nil })
+	if e.deps.PostProc != nil {
+		rs.group.Go(func() error { e.postLoop(ctx); return nil })
+		e.wakePost()
+	}
 	if paths.Watch != "" {
 		w := &watcher{e: e, dir: paths.Watch, interval: e.deps.WatchInterval}
 		rs.group.Go(func() error { w.run(ctx); return nil })
@@ -231,7 +259,7 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 }
 
 // stop shuts the engine down: no more hand-outs, every goroutine stopped,
-// a final checkpoint, all files closed.
+// the files of untrusted jobs reset, a final checkpoint, all files closed.
 func (e *Engine) stop(ctx context.Context, rs *runState) error {
 	e.mu.Lock()
 	e.run = nil
@@ -240,6 +268,7 @@ func (e *Engine) stop(ctx context.Context, rs *runState) error {
 	// The goroutines only return nil; they log their own errors.
 	_ = rs.group.Wait()
 
+	e.resetUntrusted(ctx)
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
 	err := e.checkpoint(cctx)
@@ -249,6 +278,30 @@ func (e *Engine) stop(ctx context.Context, rs *runState) error {
 	}
 	e.log.InfoContext(cctx, "engine stopped")
 	return nil
+}
+
+// resetUntrusted resets and saves the files of every untrusted job that
+// is not held, once no worker runs, so a restart does not trust their old
+// bits; the jobs stay paused. It has its own storeTimeout, apart from the
+// final checkpoint's. A job whose reset cannot be saved keeps its stored
+// bits; the restart's on-disk check then finds only files that are gone
+// or have the wrong size, not a same-size replacement.
+func (e *Engine) resetUntrusted(ctx context.Context) {
+	ctx, cancel := detached(ctx)
+	defer cancel()
+	e.mu.Lock()
+	var untrusted []*job
+	for _, j := range e.queue {
+		if j.untrusted && j.holds == 0 {
+			untrusted = append(untrusted, j)
+		}
+	}
+	e.mu.Unlock()
+	for _, j := range untrusted {
+		if err := e.resetAndSave(ctx, j); err != nil {
+			e.log.ErrorContext(ctx, "save the reset of a paused job", "job", j.rec.ID, "err", err)
+		}
+	}
 }
 
 // loadPaths returns the stored paths with the defaults under DataDir, and
