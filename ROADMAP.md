@@ -231,6 +231,8 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 ---
 
 ## Later (not scheduled)
+- Job names: the character filter exists twice (`internal/api/nzb.go` `nzbName` and `internal/engine/jobs.go` `displayName`); let the API strip only path and extension and leave filtering to the engine. `engine.AddRequest.Name` is set only by tests (M3 re-review)
+- Engine: the `RetryJob` race fix (history entry read under `e.mu`) has no deterministic test (M3 re-review)
 - Post-processing: a retried extract starts at `extracting` without par2, so damaged copies a repair left behind are moved as content (M3, documented in `docs/postproc.md`)
 - Engine: after a restart, a recovery volume finished before the restart also counts as owned by post-processing, so an external deletion of it goes unnoticed (M3 final review fixes)
 - Post-processing: a nested archive, or one renamed by par2, whose path contains `*` or `?` fails the job in `extracting`; rename the set before extracting or use 7z `-spd` (M3 final review)
