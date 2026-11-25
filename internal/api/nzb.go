@@ -12,6 +12,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"downstream/internal/engine"
 	"downstream/internal/nzb"
@@ -300,12 +301,20 @@ func dispositionName(header string) string {
 }
 
 // nzbName reduces an untrusted file name to its last path element without
-// the .nzb or .nzb.gz extension.
+// the .nzb or .nzb.gz extension and without control characters. The result
+// is a display name only; the engine and postproc sanitize it again before
+// it becomes a folder name (jobDirName, postproc destination).
 func nzbName(name string) string {
 	name = strings.ReplaceAll(name, `\`, "/")
 	name = trimNZBExt(path.Base(name))
 	if name == "/" || name == "." || name == ".." {
 		return ""
 	}
-	return strings.TrimSpace(nzb.SanitizeFileName(name))
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name)
+	return strings.TrimSpace(name)
 }

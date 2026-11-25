@@ -151,6 +151,11 @@ func (h *handlers) removeJobFiles(r *http.Request, entry store.HistoryEntry, job
 			return keep(ctx, "the incomplete folder is not configured")
 		}
 		target = filepath.Join(paths.Incomplete, job.Dir)
+		// IsLocal accepts "." and "a/..", which clean to the incomplete
+		// folder itself and would delete every queued job.
+		if !inside(paths.Incomplete, target) {
+			return keep(ctx, "the job folder is not inside the incomplete folder")
+		}
 	}
 	if _, err := os.Lstat(target); errors.Is(err, fs.ErrNotExist) {
 		return keep(ctx, "the folder does not exist")
