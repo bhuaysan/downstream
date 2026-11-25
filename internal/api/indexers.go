@@ -60,10 +60,20 @@ func decodeIndexerInput(w http.ResponseWriter, r *http.Request) (in store.Indexe
 		writeError(w, http.StatusBadRequest, "url must be an http or https URL with a host.")
 		return in, false
 	}
+	// User info is a credential and would come back in GET /api/indexers;
+	// a ";" in the query could hide an apikey from removeAPIKey.
+	if u.User != nil || strings.Contains(u.RawQuery, ";") {
+		writeError(w, http.StatusBadRequest, "url must not contain a user name, password or \";\". Put the API key in its own field.")
+		return in, false
+	}
+	// An empty key means "keep the stored one", as in the UI's mock.
 	key := dto.APIKey
+	if key != nil && *key == "" {
+		key = nil
+	}
 	if urlKey, found := removeAPIKey(u); found {
 		rawURL = u.String()
-		if key == nil {
+		if key == nil && urlKey != "" {
 			key = &urlKey
 		}
 	}
@@ -106,8 +116,10 @@ func removeAPIKey(u *url.URL) (key string, found bool) {
 // createIndexer serves POST /api/indexers with an indexerInputDTO and
 // answers 201 with the indexerDTO. Validation (400 with a plain message
 // naming the field): name not empty after trimming; url an http or https
-// URL with a host. An apikey query parameter (any case) is removed from
-// the URL; when the input has no apiKey, its value becomes the key. The
+// URL with a host, without user info and without ";" in the query. An
+// apikey query parameter (any case) is removed from the URL; when the
+// input has no apiKey (absent, null or ""), a non-empty value from the URL
+// becomes the key. The
 // stored URL is the input URL without that parameter.
 func (h *handlers) createIndexer(w http.ResponseWriter, r *http.Request) {
 	in, ok := decodeIndexerInput(w, r)
@@ -159,9 +171,11 @@ func (h *handlers) deleteIndexer(w http.ResponseWriter, r *http.Request) {
 //     limit. Try again later."
 //   - other *indexer.APIError: "unreachable", "<Name> answered:
 //     <Description>"
-//   - everything else: "unreachable", "Could not reach <Name>."
+//   - indexer.ErrUnreachable, a timeout and other indexer errors:
+//     "unreachable", "Could not reach <Name>."
 //
-// Caps is null unless ok. The failure is logged with indexer id and name,
+// Any other error (the store could not save the caps) is not a test
+// outcome: 500, logged. Caps is null unless ok. The failure is logged with indexer id and name,
 // never the URL or key.
 func (h *handlers) testIndexer(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -177,6 +191,9 @@ func (h *handlers) testIndexer(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+		return
+	case err != nil && !isIndexerOutcome(err):
+		h.fail(w, r, fmt.Errorf("test indexer %s: %w", id, err))
 		return
 	}
 	writeJSON(w, http.StatusOK, h.indexerTestResult(r.Context(), ix.ID, ix.Name, caps, err))
@@ -218,6 +235,16 @@ func (h *handlers) indexerTestResult(ctx context.Context, id, name string, caps 
 	h.log.InfoContext(ctx, "indexer test failed", "indexer", id, "name", name, "error", err)
 	code, msg := describeIndexerError(name, err)
 	return indexerTestResultDTO{Error: &code, Message: msg}
+}
+
+// isIndexerOutcome reports whether err is an answer (or the lack of one)
+// from the indexer, as opposed to a failure inside Downstream.
+func isIndexerOutcome(err error) bool {
+	var apiErr *indexer.APIError
+	return errors.Is(err, indexer.ErrKeyRejected) || errors.Is(err, indexer.ErrNotNewznab) ||
+		errors.Is(err, indexer.ErrRateLimited) || errors.Is(err, indexer.ErrUnreachable) ||
+		errors.Is(err, indexer.ErrNotNZB) || errors.Is(err, indexer.ErrNoSuchItem) ||
+		errors.Is(err, context.DeadlineExceeded) || errors.As(err, &apiErr)
 }
 
 // describeIndexerError maps a caps error to the error code and message of

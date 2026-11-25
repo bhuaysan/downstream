@@ -349,6 +349,8 @@ var indexerValidationCases = []struct {
 	{name: "url without host", body: validIndexer(func(m map[string]any) { m["url"] = "https:///api" }), field: "url"},
 	{name: "scheme only", body: validIndexer(func(m map[string]any) { m["url"] = "https://" }), field: "url"},
 	{name: "not a url", body: validIndexer(func(m map[string]any) { m["url"] = "::not a url" }), field: "url"},
+	{name: "url with user info", body: validIndexer(func(m map[string]any) { m["url"] = "https://user:pw@idx.example/api" }), field: "url"},
+	{name: "url with semicolon query", body: validIndexer(func(m map[string]any) { m["url"] = "https://idx.example/api?t=x;apikey=k" }), field: "url"},
 	{name: "invalid json", body: `{"name": "x", "url": `},
 	{name: "wrong type", body: `{"name": 5, "url": "https://idx.example"}`},
 }
@@ -381,6 +383,15 @@ func TestUpdateIndexer(t *testing.T) {
 	}{
 		{name: "apiKey absent keeps the key", mod: func(m map[string]any) { delete(m, "apiKey") }, wantKey: idxKey, wantURL: "https://renamed.example/api"},
 		{name: "apiKey null keeps the key", mod: func(m map[string]any) { m["apiKey"] = nil }, wantKey: idxKey, wantURL: "https://renamed.example/api"},
+		{name: "apiKey empty keeps the key", mod: func(m map[string]any) { m["apiKey"] = "" }, wantKey: idxKey, wantURL: "https://renamed.example/api"},
+		{
+			name: "empty apikey in the URL keeps the key",
+			mod: func(m map[string]any) {
+				delete(m, "apiKey")
+				m["url"] = "https://renamed.example/api?apikey="
+			},
+			wantKey: idxKey, wantURL: "https://renamed.example/api",
+		},
 		{name: "apiKey replaces the key", mod: func(m map[string]any) { m["apiKey"] = idxKey2 }, wantKey: idxKey2, wantURL: "https://renamed.example/api"},
 		{
 			name: "key from the URL",
@@ -646,10 +657,6 @@ func TestTestStoredIndexer(t *testing.T) {
 			wantCode: "unreachable", wantMsg: "Could not reach Geek One.",
 		},
 		{
-			name: "plain error", err: fmt.Errorf("caps: %w", errors.New("something broke")),
-			wantCode: "unreachable", wantMsg: "Could not reach Geek One.",
-		},
-		{
 			name: "deadline", err: fmt.Errorf("caps: %w", context.DeadlineExceeded),
 			wantCode: "unreachable", wantMsg: "Could not reach Geek One.",
 		},
@@ -713,6 +720,9 @@ func TestTestStoredIndexerErrors(t *testing.T) {
 		{name: "deleted meanwhile", err: fmt.Errorf("refresh caps: %w", store.ErrNotFound), want: http.StatusNotFound},
 		{name: "search not running", err: search.ErrNotRunning, want: http.StatusServiceUnavailable},
 		{name: "search not running wrapped", err: fmt.Errorf("refresh caps: %w", search.ErrNotRunning), want: http.StatusServiceUnavailable},
+		// Not an indexer answer (for example the store failed to save the
+		// caps): the test itself could not run, docs/api.md Settings.
+		{name: "not an indexer outcome", err: fmt.Errorf("save caps: %w", errors.New("database is locked")), want: http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
