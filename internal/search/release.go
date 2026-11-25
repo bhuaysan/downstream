@@ -161,11 +161,37 @@ func releaseClean(s string) string {
 		s = strings.TrimSpace(s[:len(s)-len(ext)])
 	}
 	if strings.HasSuffix(s, "]") {
-		if i := strings.LastIndexByte(s, '['); i >= 0 {
+		if i := strings.LastIndexByte(s, '['); i >= 0 && !releaseHasTagOrYear(s[i+1:len(s)-1]) {
 			s = s[:i]
 		}
 	}
 	return strings.TrimSpace(s)
+}
+
+// releaseHasTagOrYear reports whether the content of a trailing bracket
+// holds a rule 7 tag or a year, so rule 1 keeps the bracket.
+func releaseHasTagOrYear(s string) bool {
+	tokens := releaseTokenize(s)
+	for i := 0; i < len(tokens); {
+		if releaseIsYear(tokens[i]) {
+			return true
+		}
+		tag, n := releaseMatch(tokens, i)
+		if tag.kind != releaseKindNone {
+			return true
+		}
+		i += n
+	}
+	return false
+}
+
+// releaseIsYear reports whether tok is four digits from 1900 to 2099.
+func releaseIsYear(tok string) bool {
+	if len(tok) != 4 || releaseDigits(tok) != 4 {
+		return false
+	}
+	y, _ := strconv.Atoi(tok)
+	return y >= 1900 && y <= 2099
 }
 
 // releaseSplitGroup applies rule 2: it returns the name without the group
@@ -290,13 +316,9 @@ func releaseYear(tokens []string, se, res int) (int, int) {
 	}
 	idx, year := -1, 0
 	for i := 1; i < end; i++ {
-		t := tokens[i]
-		if len(t) != 4 || releaseDigits(t) != 4 {
-			continue
-		}
-		y, _ := strconv.Atoi(t)
-		if y >= 1900 && y <= 2099 {
-			idx, year = i, y
+		if releaseIsYear(tokens[i]) {
+			idx = i
+			year, _ = strconv.Atoi(tokens[i])
 		}
 	}
 	return idx, year
