@@ -264,6 +264,13 @@ func ppAwait(t *testing.T, env *e2eEnv, r *e2eRun, id string, g *ppGate, what st
 		case <-tick.C:
 			r.check(t)
 			if j := env.job(t, id); e2eTerminal(j.State) {
+				// The gate may have been reached before the job ended:
+				// look again after reading the state.
+				select {
+				case <-g.entered:
+					return
+				default:
+				}
 				t.Fatalf("job %s ended %q (%q) before the post-processor reached %s", id, j.State, j.FailureReason, what)
 			}
 		}
@@ -275,14 +282,18 @@ func ppAwait(t *testing.T, env *e2eEnv, r *e2eRun, id string, g *ppGate, what st
 func ppWaitCalls(t *testing.T, env *e2eEnv, r *e2eRun, fk *ppFake, id string, n int) {
 	t.Helper()
 	e2eWait(t, r, ppAwaitTimeout, "Process call "+strconv.Itoa(n), func() (bool, string) {
-		got := fk.count()
-		if got >= n {
+		if fk.count() >= n {
 			return true, ""
 		}
 		if j := env.job(t, id); e2eTerminal(j.State) {
-			t.Fatalf("job %s ended %q (%q) after %d Process calls, want %d", id, j.State, j.FailureReason, got, n)
+			// Count again after reading the state: the last call may have
+			// ended the job between the two reads.
+			if got := fk.count(); got < n {
+				t.Fatalf("job %s ended %q (%q) after %d Process calls, want %d", id, j.State, j.FailureReason, got, n)
+			}
+			return true, ""
 		}
-		return false, strconv.Itoa(got) + " calls"
+		return false, strconv.Itoa(fk.count()) + " calls"
 	})
 }
 
@@ -299,6 +310,16 @@ func ppNoMoreCalls(t *testing.T, fk *ppFake, want int, why string) {
 	if got := fk.count(); got != want {
 		t.Errorf("Process was called %d times, want %d: %s", got, want, why)
 	}
+}
+
+// ppStatesOfEnded waits until evs recorded the history.added event of a
+// job that ended with status (published after all its job.updated
+// events), then returns ppStatesOf: the subscriber may lag behind the
+// engine.
+func ppStatesOfEnded(t *testing.T, r *e2eRun, evs *e2eEvents, id string, status store.JobState) []store.JobState {
+	t.Helper()
+	evs.waitFor(t, r, "history.added of "+id, e2eHistoryAdded(id, status))
+	return ppStatesOf(evs, id)
 }
 
 // ppStatesOf returns the states of the job.updated events of one job, with

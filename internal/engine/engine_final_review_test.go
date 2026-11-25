@@ -373,7 +373,7 @@ func TestPostProcNeedBlocksAfterRepairChangedFiles(t *testing.T) {
 			if got := fk.call(1).Job.Start; got != store.StateVerifying {
 				t.Errorf("second Process call Start = %q, want verifying", got)
 			}
-			if states := ppStatesOf(evs, id); slices.Contains(states, store.StatePaused) {
+			if states := ppStatesOfEnded(t, r, evs, id, store.StateCompleted); slices.Contains(states, store.StatePaused) {
 				t.Errorf("job.updated states = %v, want the job never paused", states)
 			}
 			frAssertQuietLog(t, env, id)

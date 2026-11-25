@@ -212,7 +212,7 @@ func TestPostProcCleanPass(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Errorf("job stages = %v, want %v", names, want)
 	}
-	if got := ppStatesOf(evs, id); !ppHasSubsequence(got, store.StateVerifying, store.StateExtracting, store.StateCleaning) {
+	if got := ppStatesOfEnded(t, r, evs, id, store.StateCompleted); !ppHasSubsequence(got, store.StateVerifying, store.StateExtracting, store.StateCleaning) {
 		t.Errorf("job.updated states = %v, want verifying, extracting, cleaning in that order", got)
 	}
 	// Only the files that are not held back were fetched.
@@ -307,7 +307,7 @@ func TestPostProcNeedBlocksReleasesVolumes(t *testing.T) {
 	env.assertAbsent(t, id, v1.Name)
 	env.assertAbsent(t, id, v3.Name)
 
-	if got := ppStatesOf(evs, id); !ppHasSubsequence(got, store.StateVerifying, store.StateDownloading, store.StateVerifying) {
+	if got := ppStatesOfEnded(t, r, evs, id, store.StateCompleted); !ppHasSubsequence(got, store.StateVerifying, store.StateDownloading, store.StateVerifying) {
 		t.Errorf("job.updated states = %v, want verifying, then downloading, then verifying again", got)
 	}
 	d := e2eDetail(t, r, id)
@@ -1173,6 +1173,7 @@ func TestPostProcRetryRefusals(t *testing.T) {
 func TestPostProcCategoriesChanged(t *testing.T) {
 	env := e2eNewEnv(t)
 	r := env.start(t)
+	r.waitRunning(t) // CategoriesChanged does nothing before Run started
 	evs := e2eSubscribe(t, r.eng, nil)
 	cat, err := env.st.CreateCategory(t.Context(), store.CategoryInput{Name: "Movies", PostProcess: true})
 	if err != nil {
