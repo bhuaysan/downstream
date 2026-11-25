@@ -475,6 +475,10 @@ func (s *Service) Retry(ctx context.Context, searchID, indexerID string) (Snapsh
 	s.mu.Unlock()
 
 	ix, err := s.deps.Store.Indexer(ctx, indexerID)
+	if errors.Is(err, store.ErrNotFound) {
+		// Deleted since the run started: nothing left to retry.
+		return Snapshot{}, ErrNotFound
+	}
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("retry: get indexer: %w", err)
 	}

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -119,7 +118,7 @@ func (s *Service) fetchNZB(ctx context.Context, src Source) (body []byte, ours b
 	defer cancel()
 	body, err = client.FetchNZB(fctx, src.Item)
 	if err != nil {
-		return nil, ctx.Err() == nil && errors.Is(fctx.Err(), context.DeadlineExceeded), fmt.Errorf("fetch from %s: %w", ix.ID, err)
+		return nil, ctx.Err() == nil && ourTimeout(fctx, err), fmt.Errorf("fetch from %s: %w", ix.ID, err)
 	}
 	if _, err := nzb.Parse(bytes.NewReader(body)); err != nil {
 		return nil, false, fmt.Errorf("check nzb: %w", err)
@@ -151,10 +150,11 @@ func (s *Service) RefreshCaps(ctx context.Context, indexerID string) (indexer.Ca
 	caps, err := client.Caps(tctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			ours := errors.Is(tctx.Err(), context.DeadlineExceeded)
-			if status, change, _ := failureStatus(err, ours); change {
+			if status, change, _ := failureStatus(err, ourTimeout(tctx, err)); change {
 				s.setStatus(ctx, ix, status, time.Time{})
 			}
+		} else if s.checkRunning() != nil {
+			return indexer.Caps{}, ErrNotRunning
 		}
 		return indexer.Caps{}, fmt.Errorf("refresh caps of %s: %w", ix.Name, err)
 	}

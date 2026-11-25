@@ -29,8 +29,8 @@ type fetchResult struct {
 }
 
 // searchIndexer asks one indexer for run r and records the outcome. It
-// runs under runCtx, the context of r, and owns the per-indexer deadline: caps refresh and search share it. The
-// caller did wg.Add(1).
+// runs under runCtx, the context of r, and owns the per-indexer deadline:
+// caps refresh and search share it. The caller did wg.Add(1).
 func (s *Service) searchIndexer(runCtx context.Context, r *run, t target, bypass bool) {
 	defer s.wg.Done()
 	ctx, cancel := context.WithTimeout(runCtx, s.timeout)
@@ -43,7 +43,7 @@ func (s *Service) searchIndexer(runCtx context.Context, r *run, t target, bypass
 	if runCtx.Err() != nil {
 		return
 	}
-	res.timedOut = res.err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
+	res.timedOut = ourTimeout(ctx, res.err)
 	s.record(r, t, res)
 }
 
@@ -205,7 +205,15 @@ func (s *Service) storeOutcome(ctx context.Context, t target, res fetchResult, n
 		case change:
 			s.setStatus(ctx, t.ix, status, searchedAt)
 		case answered:
-			s.setStatus(ctx, t.ix, t.ix.Status, searchedAt)
+			// "Unchanged" means the status stored now, not the one read
+			// when the run started: another run or a caps refresh may have
+			// changed it since.
+			cur, err := s.deps.Store.Indexer(ctx, t.ix.ID)
+			if err != nil {
+				s.log.WarnContext(ctx, "read indexer status failed", "indexer_id", t.ix.ID, "indexer", t.ix.Name, "error", err)
+				return
+			}
+			s.setStatus(ctx, t.ix, cur.Status, searchedAt)
 		}
 	}
 }
@@ -214,4 +222,10 @@ func (s *Service) setStatus(ctx context.Context, ix store.Indexer, status store.
 	if err := s.deps.Store.SetIndexerStatus(ctx, ix.ID, status, searchedAt); err != nil {
 		s.log.WarnContext(ctx, "store indexer status failed", "indexer_id", ix.ID, "indexer", ix.Name, "error", err)
 	}
+}
+
+// ourTimeout reports whether err was caused by ctx's own deadline, not by
+// an answer that happened to arrive just before it.
+func ourTimeout(ctx context.Context, err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) && errors.Is(ctx.Err(), context.DeadlineExceeded)
 }
