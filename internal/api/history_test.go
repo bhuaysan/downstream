@@ -973,6 +973,25 @@ func TestDeleteHistoryFilesNothingToDeleteWarns(t *testing.T) {
 			},
 		},
 		{
+			// "." passes filepath.IsLocal but the job folder would be the
+			// incomplete folder itself, which holds every queued job.
+			name: "failed, Dir is the incomplete folder itself (.)",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				other := mkTree(t, filepath.Join(env.paths.Incomplete, "Other"))
+				return env.seedHistory(t, histSpec{name: "Release.One", status: store.StateFailed, dir: "."}),
+					[]string{env.paths.Incomplete, other, filepath.Join(other, "movie.mkv"), filepath.Join(other, "sub", "extra.nfo")}
+			},
+		},
+		{
+			// "a/.." is local too but cleans to the incomplete folder.
+			name: "failed, Dir cleans to the incomplete folder (a/..)",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				other := mkTree(t, filepath.Join(env.paths.Incomplete, "Other"))
+				return env.seedHistory(t, histSpec{name: "Release.One", status: store.StateFailed, dir: "a/.."}),
+					[]string{env.paths.Incomplete, other, filepath.Join(other, "movie.mkv"), filepath.Join(other, "sub", "extra.nfo")}
+			},
+		},
+		{
 			name: "failed, Dir is an absolute path",
 			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
 				out := mkTree(t, filepath.Join(t.TempDir(), "abs"))
