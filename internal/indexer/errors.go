@@ -2,6 +2,8 @@ package indexer
 
 import (
 	"errors"
+	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -55,13 +57,24 @@ type APIError struct {
 // Error returns "indexer: error <code>: <description>", or "indexer:
 // HTTP <status>" for an HTTP status error.
 func (e *APIError) Error() string {
-	return "indexer: " + errNotImplemented.Error()
+	if e.HTTPStatus != 0 {
+		return "indexer: HTTP " + strconv.Itoa(e.HTTPStatus)
+	}
+	return "indexer: error " + strconv.Itoa(e.Code) + ": " + e.Description
 }
 
 // Is maps the code to a sentinel: 100, 101, 102, 910 and HTTP 401/403 to
 // ErrKeyRejected, 500, 501 and HTTP 429 to ErrRateLimited, 300 to
 // ErrNoSuchItem. Other codes match no sentinel.
 func (e *APIError) Is(target error) bool {
-	_ = target
+	switch target { //nolint:errorlint // comparing sentinels is what Is is for
+	case ErrKeyRejected:
+		return e.Code == 100 || e.Code == 101 || e.Code == 102 || e.Code == 910 ||
+			e.HTTPStatus == http.StatusUnauthorized || e.HTTPStatus == http.StatusForbidden
+	case ErrRateLimited:
+		return e.Code == 500 || e.Code == 501 || e.HTTPStatus == http.StatusTooManyRequests
+	case ErrNoSuchItem:
+		return e.Code == 300
+	}
 	return false
 }

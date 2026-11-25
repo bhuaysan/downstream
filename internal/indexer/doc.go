@@ -20,9 +20,3 @@
 // characters and cut, and details links are kept only when they are
 // http(s) and do not contain the API key.
 package indexer
-
-import "errors"
-
-// errNotImplemented marks the API stubs of the test-first phase
-// (docs/claude-workflow.md). The implementation removes it.
-var errNotImplemented = errors.New("indexer: not implemented")

@@ -1,5 +1,10 @@
 package indexer
 
+import (
+	"slices"
+	"strings"
+)
+
 // Function is a Newznab search function, the t= parameter.
 type Function string
 
@@ -51,27 +56,60 @@ type Category struct {
 // its supportedParams. Param "q" counts as supported whenever f is
 // available, because every Newznab search function takes q.
 func (c Caps) Supports(f Function, param string) bool {
-	_, _ = f, param
-	return false
+	sc, ok := c.searchCaps(f)
+	if !ok || !sc.Available {
+		return false
+	}
+	param = strings.ToLower(param)
+	return param == "q" || slices.Contains(sc.Params, param)
 }
 
 // Available reports whether function f is available.
 func (c Caps) Available(f Function) bool {
-	_ = f
-	return false
+	sc, ok := c.searchCaps(f)
+	return ok && sc.Available
 }
 
 // HasCategory reports whether id is in the category tree, as a top-level
 // category or a subcategory.
 func (c Caps) HasCategory(id int) bool {
-	_ = id
-	return false
+	_, ok := c.findCategory(id)
+	return ok
 }
 
 // CategoryName returns the display name of id: "Parent > Sub" for a
 // subcategory, the name for a top-level category, "" when id is not in
 // the tree.
 func (c Caps) CategoryName(id int) string {
-	_ = id
-	return ""
+	name, _ := c.findCategory(id)
+	return name
+}
+
+// searchCaps returns the caps of f; false for an unknown function.
+func (c Caps) searchCaps(f Function) (SearchCaps, bool) {
+	switch f {
+	case FuncSearch:
+		return c.Search, true
+	case FuncTVSearch:
+		return c.TVSearch, true
+	case FuncMovie:
+		return c.Movie, true
+	}
+	return SearchCaps{}, false
+}
+
+// findCategory returns the display name of id and whether it is in the
+// tree.
+func (c Caps) findCategory(id int) (string, bool) {
+	for _, cat := range c.Categories {
+		if cat.ID == id {
+			return cat.Name, true
+		}
+		for _, sub := range cat.Subcategories {
+			if sub.ID == id {
+				return cat.Name + " > " + sub.Name, true
+			}
+		}
+	}
+	return "", false
 }
