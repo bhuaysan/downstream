@@ -191,8 +191,10 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
   - [ ] Report errors per indexer
 - [ ] Dedupe: normalized title plus size within ~1%, merged into one result that keeps every source
 - [ ] Ranking (relevance from term match, completeness, grabs and age), sorting options, facets
-- [ ] Result cache with a TTL, search history, saved searches, "already downloaded" badge
+- [ ] Result cache with a TTL, search history, "already downloaded" / "in queue" flags (saved searches: `GET /api/search/saved` returns `[]` until the UI can save one, see the D1 deferred list)
 - [ ] `GET /api/search`, `POST /api/search/grab` (fetch the NZB, then queue it)
+
+Phase A (merged): `docs/search-syntax.md`, `docs/search.md`, Newznab (verify) items resolved, stubs for `indexer`, `search` and the store, migration `0002_search.sql`. Decisions: a search run and the indexer response cache live 15 min after last use (max 50 runs), caps are cached 24 h in SQLite; 15 s timeout per indexer, no setting; grab falls back to the next source on its own, `search` returns NZB bytes and the API handler queues them; `source:`, `hdr:` and `audio:` operators added because the D1 UI offers them.
 
 **Done when:**
 - The parser tests are table-driven and cover every operator.
@@ -214,6 +216,7 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] Show a job that the engine paused because its files changed on disk (folder removed, file replaced, failed fsync or close). Today the warning is only in its job log; the queue and status bar need a field or warning kind in `docs/api.md` (from the M3 engine rework).
 - [ ] A job that failed because of damaged articles and no par2 cannot be fixed by "Retry download": `RequeueJob` clears only the missing bits, so the damaged segments still count as done and the retry fails the same way. Either track damaged bits per segment or do not offer "Retry download" for this failure (from M3).
 - [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
+- [ ] Search UI against the M4 grammar: `queryText.ts` accepts other digit counts for `sXXeYY` than `docs/search-syntax.md`; the mock's problem messages differ from the fixed texts; drop the "Try another source" action (grab falls back on its own); grab status codes 404/503/500 are only in `docs/search.md` so far, add them to `docs/api.md` (from M4 Phase A)
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 
 **Done when:** `pnpm -C web build`, type-check and lint pass. Every screen works against a running daemon with a real server and indexer, has been checked in the browser at desktop and phone width, and still matches `DESIGN.md`.
@@ -239,6 +242,8 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - Post-processing: a crash between `claimDest`'s `Mkdir` and `SetOutputPath` leaves an empty `<name>` folder in the category folder; the resume claims `<name>.2` (no data lost; M3 final review)
 - Post-processing: a crash while deleting the source of a cross-filesystem folder move leaves a leftover that resume copies again as `<name>.2` (M3 T3, accepted)
 - Detect a same-size file replaced while the daemon was stopped (startup checks only the size; M3 engine rework)
+- Search: the run cache does not notice a newly enabled indexer until the run expires (M4 Phase A review)
+- Search: job names are cut to 255 bytes but result titles to 512; the facet "1 to 5 GB" writes an inclusive range while the bucket is half-open; whether `imdb:… s02` without words counts as "no words" and whether history stores the trimmed query are open; `ep:0` with a season gives `S02E00` (M4 Phase A review)
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
