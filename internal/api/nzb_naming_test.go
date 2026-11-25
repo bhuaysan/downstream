@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // docs/api.md "Queue": "A job added by URL is named from the NZB's <meta
@@ -282,6 +283,23 @@ func TestNZBName(t *testing.T) {
 		{name: "mixed separators", in: `a/b\..\c/Name.nzb`, want: "Name"},
 		{name: "question mark behind a path", in: "../dir/What If?.nzb", want: "What If?"},
 
+		// Unicode format and line-separator characters are dropped, not
+		// replaced (bidi overrides and isolates, zero-width, U+2028/U+2029).
+		{name: "right-to-left override", in: "Movie\u202eevil.nzb", want: "Movieevil"},
+		{name: "left-to-right isolate", in: "Movie\u2066evil.nzb", want: "Movieevil"},
+		{name: "zero width space", in: "Movie\u200bevil.nzb", want: "Movieevil"},
+		{name: "line separator", in: "Movie\u2028evil.nzb", want: "Movieevil"},
+		{name: "paragraph separator", in: "Movie\u2029evil.nzb", want: "Movieevil"},
+		{name: "format characters next to kept unicode", in: "\u202e日本\u200b語\u2066.nzb", want: "日本語"},
+
+		// Names are cut to at most 255 bytes at a UTF-8 boundary.
+		{name: "255 bytes are kept", in: strings.Repeat("a", 255) + ".nzb", want: strings.Repeat("a", 255)},
+		{name: "256 ASCII bytes are cut", in: strings.Repeat("a", 256) + ".nzb", want: strings.Repeat("a", 255)},
+		{name: "long ASCII name is cut", in: strings.Repeat("a", 300) + ".nzb", want: strings.Repeat("a", 255)},
+		{name: "two byte runes are cut at a boundary", in: strings.Repeat("\u00e9", 200) + ".nzb", want: strings.Repeat("\u00e9", 127)},
+		{name: "three byte runes fit exactly", in: strings.Repeat("日", 100) + ".nzb", want: strings.Repeat("日", 85)},
+		{name: "four byte runes are cut at a boundary", in: strings.Repeat("\U0001F600", 70) + ".nzb", want: strings.Repeat("\U0001F600", 63)},
+
 		// Names with no usable last element.
 		{name: "empty", in: "", want: ""},
 		{name: "dot", in: ".", want: ""},
@@ -298,5 +316,25 @@ func TestNZBName(t *testing.T) {
 				t.Errorf("nzbName(%q) = %q, want no path parts", tt.in, got)
 			}
 		})
+	}
+	// Whatever the input, the result is valid UTF-8, at most 255 bytes, and
+	// for names without path parts a prefix of the input.
+	for _, in := range []string{
+		strings.Repeat("a", 1000) + ".nzb",
+		strings.Repeat("\u00e9", 500) + ".nzb.gz",
+		strings.Repeat("日本", 300) + ".nzb",
+		"x" + strings.Repeat("\U0001F600", 100) + ".nzb",
+		"xy" + strings.Repeat("\u00e9", 300),
+	} {
+		got := nzbName(in)
+		if len(got) > 255 {
+			t.Errorf("nzbName(%d byte input) has %d bytes, want at most 255", len(in), len(got))
+		}
+		if !utf8.ValidString(got) {
+			t.Errorf("nzbName(%d byte input) = %q, want valid UTF-8", len(in), got)
+		}
+		if got == "" || !strings.HasPrefix(in, got) {
+			t.Errorf("nzbName(%d byte input) = %q, want a non-empty prefix of the input", len(in), got)
+		}
 	}
 }

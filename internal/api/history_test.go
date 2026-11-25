@@ -992,6 +992,34 @@ func TestDeleteHistoryFilesNothingToDeleteWarns(t *testing.T) {
 			},
 		},
 		{
+			// "a/../Other" is local and cleans to incomplete/Other, a sibling
+			// job folder. A job Dir must be a single path element.
+			name: "failed, Dir cleans to a sibling folder (a/../Other)",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				other := mkTree(t, filepath.Join(env.paths.Incomplete, "Other"))
+				return env.seedHistory(t, histSpec{name: "Release.One", status: store.StateFailed, dir: "a/../Other"}),
+					[]string{env.paths.Incomplete, other, filepath.Join(other, "movie.mkv"), filepath.Join(other, "sub", "extra.nfo")}
+			},
+		},
+		{
+			// incomplete/link points outside the incomplete folder; link/x
+			// is local by name but resolves into the outside tree.
+			name: "failed, Dir goes through a symlink out of the incomplete folder (link/x)",
+			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
+				outside := t.TempDir()
+				x := mkTree(t, filepath.Join(outside, "x"))
+				if err := os.MkdirAll(env.paths.Incomplete, 0o755); err != nil {
+					t.Fatalf("mkdir incomplete: %v", err)
+				}
+				link := filepath.Join(env.paths.Incomplete, "link")
+				if err := os.Symlink(outside, link); err != nil {
+					t.Skipf("symlinks not supported: %v", err)
+				}
+				return env.seedHistory(t, histSpec{name: "Release.One", status: store.StateFailed, dir: "link/x"}),
+					[]string{link, outside, x, filepath.Join(x, "movie.mkv"), filepath.Join(x, "sub", "extra.nfo")}
+			},
+		},
+		{
 			name: "failed, Dir is an absolute path",
 			setup: func(t *testing.T, env *testEnv) (store.Job, []string) {
 				out := mkTree(t, filepath.Join(t.TempDir(), "abs"))
