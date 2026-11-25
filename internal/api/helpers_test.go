@@ -78,6 +78,11 @@ type envOpts struct {
 	postProc engine.PostProcessor
 	// tools is Deps.Tools of the router.
 	tools []postproc.ToolStatus
+	// search is Deps.Search. Nil uses a fakeSearcher that the test does
+	// not configure; its subscription never sends.
+	search Searcher
+	// httpClient is Deps.HTTPClient.
+	httpClient *http.Client
 }
 
 // testEnv is one daemon: store, engine and router.
@@ -143,6 +148,10 @@ func newEnv(t *testing.T, opts envOpts) *testEnv {
 	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "ui:"+r.URL.Path)
 	})
+	searcher := opts.search
+	if searcher == nil {
+		searcher = newFakeSearcher()
+	}
 	e := &testEnv{
 		st:    st,
 		root:  root,
@@ -150,13 +159,15 @@ func newEnv(t *testing.T, opts envOpts) *testEnv {
 		logs:  logs,
 		eng:   eng,
 		router: NewRouter(Deps{
-			Logger:    log,
-			APIKey:    testKey,
-			UI:        ui,
-			Engine:    eng,
-			Store:     st,
-			TLSConfig: opts.tlsConfig,
-			Tools:     opts.tools,
+			Logger:     log,
+			APIKey:     testKey,
+			UI:         ui,
+			Engine:     eng,
+			Store:      st,
+			TLSConfig:  opts.tlsConfig,
+			Tools:      opts.tools,
+			Search:     searcher,
+			HTTPClient: opts.httpClient,
 		}),
 		runExited: make(chan struct{}),
 	}
