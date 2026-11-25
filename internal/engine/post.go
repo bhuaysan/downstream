@@ -460,7 +460,12 @@ func (e *Engine) RetryJob(ctx context.Context, id string, stage RetryStage) (Job
 	if stage != RetryDownload && e.deps.PostProc == nil {
 		return JobView{}, fmt.Errorf("retry job %s: no post-processing: %w", id, ErrInvalidState)
 	}
+	// Under e.mu: finishLocked saves the history entry and then the last
+	// stage row with e.mu held, so a retry never starts between the two
+	// and gets that row after its own (endFailedRun, postStageOf).
+	e.mu.Lock()
 	failed, err := e.checkRetry(ctx, id, stage)
+	e.mu.Unlock()
 	if err != nil {
 		return JobView{}, err
 	}
@@ -612,7 +617,8 @@ func fileBits(ctx context.Context, st *store.Store, jobID string) ([]store.FileP
 }
 
 // checkRetry checks that a job is failed and that stage is not later than
-// the stage it failed in, and returns its history entry.
+// the stage it failed in, and returns its history entry. The caller holds
+// e.mu.
 func (e *Engine) checkRetry(ctx context.Context, id string, stage RetryStage) (store.HistoryEntry, error) {
 	h, err := e.deps.Store.HistoryEntry(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
