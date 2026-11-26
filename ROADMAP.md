@@ -230,6 +230,8 @@ T5 merged: queue, status line, sparkline, engine-paused jobs, add-NZB results by
 
 T3 merged: nullable `publishedAt`, `pausedReason` and `job-paused`, `retryStages` with 409 (damaged-article failures get no download retry), status counts, per-resource 404/409/500 texts, stage durations, history `limit` 400.
 
+T10 and T12 merged: a saved-server test without a free connection keeps the stored status; router 404/500 texts; no query retries on 4xx; pause in verifying/repairing/extracting; mock triggers `indexer-failing`, `grab-502`, `grab-503`, `search-expired`, `history-no-retry`, `large-queue`, `job-paused`, `logged-out` (listed in `web/src/api/mock/scenarios.ts`). Next: T13 doc sync, then T11 integration check.
+
 **Done when:** `pnpm -C web build`, type-check and lint pass. Every screen works against a running daemon with a real server and indexer, has been checked in the browser at desktop and phone width, and still matches `DESIGN.md`.
 
 ---
