@@ -531,7 +531,7 @@ func TestSetPathsValid(t *testing.T) {
 		if got := ptStored(t, env); got != want {
 			t.Errorf("stored paths = %+v, want %+v", got, want)
 		}
-		if got := ptEnginePaths(t, r.eng); !reflect.DeepEqual(got, info) {
+		if got := ptEnginePaths(t, r.eng); !reflect.DeepEqual(ptNoFree(got), ptNoFree(info)) {
 			t.Errorf("Paths = %+v, differs from the SetPaths result %+v", got, info)
 		}
 	})
@@ -548,7 +548,7 @@ func TestSetPathsValid(t *testing.T) {
 		if got := ptStored(t, env); got != want {
 			t.Errorf("stored paths = %+v, want %+v (watch folder off)", got, want)
 		}
-		if got := ptEnginePaths(t, r.eng); !reflect.DeepEqual(got, info) {
+		if got := ptEnginePaths(t, r.eng); !reflect.DeepEqual(ptNoFree(got), ptNoFree(info)) {
 			t.Errorf("Paths = %+v, differs from the SetPaths result %+v", got, info)
 		}
 	})
@@ -934,7 +934,24 @@ func TestSetPathsConcurrent(t *testing.T) {
 	if got := ptStored(t, env); got != final {
 		t.Errorf("stored paths = %+v, want %+v", got, final)
 	}
-	if got := ptEnginePaths(t, r.eng); !reflect.DeepEqual(got, info) {
+	if got := ptEnginePaths(t, r.eng); !reflect.DeepEqual(ptNoFree(got), ptNoFree(info)) {
 		t.Errorf("Paths = %+v, differs from the last SetPaths result %+v", got, info)
 	}
+}
+
+// ptNoFree keeps only whether FreeBytes is known: it is a live statfs value
+// that changes between two calls, so two reports cannot match exactly.
+func ptNoFree(info engine.PathsInfo) engine.PathsInfo {
+	norm := func(pi engine.PathInfo) engine.PathInfo {
+		if pi.FreeBytes >= 0 {
+			pi.FreeBytes = 0
+		}
+		return pi
+	}
+	info.Incomplete, info.Completed = norm(info.Incomplete), norm(info.Completed)
+	if info.Watch != nil {
+		w := norm(*info.Watch)
+		info.Watch = &w
+	}
+	return info
 }

@@ -185,7 +185,7 @@ func TestPutPathsValid(t *testing.T) {
 		}
 		// The response equals a following GET.
 		got := env.get(t, "/api/settings/paths").want(t, http.StatusOK).object(t)
-		if !reflect.DeepEqual(got, res.object(t)) {
+		if !reflect.DeepEqual(noFreeBytes(got), noFreeBytes(res.object(t))) {
 			t.Errorf("GET after PUT = %v, want the PUT response %v", got, res.object(t))
 		}
 	})
@@ -232,7 +232,7 @@ func TestPutPathsValid(t *testing.T) {
 				t.Errorf("stored Watch = %q, want empty", got.Watch)
 			}
 			got := env.get(t, "/api/settings/paths").want(t, http.StatusOK).object(t)
-			if !reflect.DeepEqual(got, res.object(t)) {
+			if !reflect.DeepEqual(noFreeBytes(got), noFreeBytes(res.object(t))) {
 				t.Errorf("GET after PUT = %v, want the PUT response %v", got, res.object(t))
 			}
 		})
@@ -463,4 +463,26 @@ func TestPutPathsEngineNotRunning(t *testing.T) {
 	if dirExists(dir) {
 		t.Error("PUT created a folder although the engine is not running")
 	}
+}
+
+// noFreeBytes keeps only whether freeBytes is known in a Paths object: it is
+// a live statfs value that changes between two calls.
+func noFreeBytes(paths map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range paths {
+		info, ok := v.(map[string]any)
+		if !ok {
+			out[k] = v
+			continue
+		}
+		c := map[string]any{}
+		for ik, iv := range info {
+			c[ik] = iv
+		}
+		if c["freeBytes"] != nil {
+			c["freeBytes"] = "known"
+		}
+		out[k] = c
+	}
+	return out
 }
