@@ -11,6 +11,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Shown when the daemon does not answer at all (status 0). */
+export const unreachableMessage = "Can't reach Downstream."
+
+function isAbort(err: unknown, signal?: AbortSignal): boolean {
+  return signal?.aborted === true || (err instanceof DOMException && err.name === 'AbortError')
+}
+
 type Params = Record<string, string | number | boolean | undefined>
 
 export function withQuery(path: string, params: Params): string {
@@ -31,13 +38,21 @@ async function request<T>(
   headers?: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    body,
-    signal,
-    credentials: 'same-origin',
-    headers: { Accept: 'application/json', ...headers },
-  })
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method,
+      body,
+      signal,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', ...headers },
+    })
+  } catch (err) {
+    if (isAbort(err, signal)) {
+      throw err
+    }
+    throw new ApiError(0, unreachableMessage)
+  }
   if (!res.ok) {
     throw new ApiError(res.status, await errorMessage(res))
   }
