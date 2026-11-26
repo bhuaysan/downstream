@@ -124,12 +124,14 @@ func (h *handlers) failHistory(w http.ResponseWriter, r *http.Request, err error
 	}
 }
 
-// removeJobFiles deletes the files of a finished job. A path that is not
-// inside the configured completed or incomplete folder is left alone and
-// logged: both values come from the database, not from the request, but a
-// moved or edited path must never make us delete something else.
+// removeJobFiles deletes the files of a finished job. The folders are the
+// ones in effect (engine PathsInEffect): the saved paths, or the defaults
+// under the data dir when none were saved. A path that is not inside the
+// completed or incomplete folder in effect is left alone and logged: both
+// values come from the database, not from the request, but a moved or
+// edited path must never make us delete something else.
 func (h *handlers) removeJobFiles(r *http.Request, entry store.HistoryEntry, job store.Job) error {
-	paths, err := h.deps.Store.Paths(r.Context())
+	paths, err := h.deps.Engine.PathsInEffect(r.Context())
 	if err != nil {
 		return fmt.Errorf("read paths: %w", err)
 	}

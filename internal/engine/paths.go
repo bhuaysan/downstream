@@ -61,6 +61,14 @@ func (e *Engine) Paths(ctx context.Context) (PathsInfo, error) {
 	return pathsInfo(p), nil
 }
 
+// PathsInEffect returns the folders in effect as Paths does, without
+// their free space and writability: the stored paths with the defaults
+// under DataDir for unset incomplete and completed folders. It reads the
+// store and touches no folder.
+func (e *Engine) PathsInEffect(ctx context.Context) (store.Paths, error) {
+	return e.storedPaths(ctx)
+}
+
 // pathsInfo describes the folders of p.
 func pathsInfo(p store.Paths) PathsInfo {
 	info := PathsInfo{Incomplete: pathInfo(p.Incomplete), Completed: pathInfo(p.Completed)}
