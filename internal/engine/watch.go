@@ -117,6 +117,8 @@ func (w *watcher) take(ctx context.Context, root *os.Root, name string) (stuck b
 	case errors.Is(err, nzb.ErrInvalid), errors.Is(err, nzb.ErrTooLarge), errors.Is(err, nzb.ErrNoFiles):
 		log.WarnContext(ctx, "watch folder file is not a usable NZB", "err", err)
 		suffix = suffixFailed
+	case ctx.Err() != nil:
+		return false // the watcher is stopping; the file stays for the next one
 	default:
 		log.ErrorContext(ctx, "add watch folder file", "err", err)
 		return false

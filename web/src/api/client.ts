@@ -11,6 +11,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Shown when the daemon does not answer at all (status 0). */
+export const unreachableMessage = "Can't reach Downstream."
+
+function isAbort(err: unknown, signal?: AbortSignal): boolean {
+  return signal?.aborted === true || (err instanceof DOMException && err.name === 'AbortError')
+}
+
 type Params = Record<string, string | number | boolean | undefined>
 
 export function withQuery(path: string, params: Params): string {
@@ -31,15 +38,29 @@ async function request<T>(
   headers?: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    body,
-    signal,
-    credentials: 'same-origin',
-    headers: { Accept: 'application/json', ...headers },
-  })
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method,
+      body,
+      signal,
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', ...headers },
+    })
+  } catch (err) {
+    if (isAbort(err, signal)) {
+      throw err
+    }
+    throw new ApiError(0, unreachableMessage)
+  }
   if (!res.ok) {
-    throw new ApiError(res.status, await errorMessage(res))
+    const message = await errorMessage(res)
+    // A proxy in front of a stopped daemon answers 502/503/504 without the
+    // daemon's JSON error; treat that like a network failure.
+    if ((res.status === 502 || res.status === 503 || res.status === 504) && message === null) {
+      throw new ApiError(0, unreachableMessage)
+    }
+    throw new ApiError(res.status, message ?? `${String(res.status)} ${res.statusText}`)
   }
   const text = await res.text()
   // The single place where the response is trusted to match the wire type.
@@ -81,7 +102,8 @@ export function apiPostForm<T>(path: string, form: FormData): Promise<T> {
   return request<T>('POST', path, form)
 }
 
-async function errorMessage(res: Response): Promise<string> {
+/** The daemon's JSON `error`, or null when the body has none. */
+async function errorMessage(res: Response): Promise<string | null> {
   try {
     const body = (await res.json()) as { error?: unknown }
     if (typeof body.error === 'string') {
@@ -90,5 +112,5 @@ async function errorMessage(res: Response): Promise<string> {
   } catch {
     // Not JSON (for example a proxy error page); fall back to the status text.
   }
-  return `${String(res.status)} ${res.statusText}`
+  return null
 }

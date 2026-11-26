@@ -1,11 +1,14 @@
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type JSX } from 'react'
 
+import { useAuth, useAuthStore, isUnauthorized } from '../api/auth'
+import { useApi } from '../api/useApi'
 import { useServers, useStatus } from '../api/queries'
 import { useConnection } from '../api/useConnection'
 import { useServerEvents } from '../api/useServerEvents'
 import { focusQueryInput } from '../lib/focusQuery'
 import { useHotkeys } from '../lib/useHotkeys'
+import { LoginPage } from '../pages/LoginPage'
 import { rememberSetup, setupWasOffered } from '../pages/onboarding/skip'
 import { AddNzbHost } from './AddNzbHost'
 import { OfflineBanner } from './OfflineBanner'
@@ -29,7 +32,46 @@ const nav: {
   { to: '/settings', label: 'Settings', keys: 'g ,', icon: 'monitor' },
 ]
 
+// Gate: the shell, its data hooks and the event stream exist only while
+// logged in, so logging out closes the stream by unmounting.
 export function AppShell(): JSX.Element {
+  const auth = useAuth()
+  const store = useAuthStore()
+  const client = useApi()
+
+  useEffect(() => {
+    if (store.get() !== 'checking') {
+      return
+    }
+    const abort = new AbortController()
+    client.session(abort.signal).then(
+      () => {
+        store.set('in')
+      },
+      (err: unknown) => {
+        if (abort.signal.aborted) {
+          return
+        }
+        // Daemon down or failing: show the shell, whose banner says so. The
+        // stream's probe moves on to the login once the daemon answers 401.
+        store.set(isUnauthorized(err) ? 'out' : 'in')
+      },
+    )
+    return () => {
+      abort.abort()
+    }
+  }, [client, store])
+
+  if (auth === 'checking') {
+    return <div className="h-dvh bg-bg" />
+  }
+  if (auth === 'out') {
+    return <LoginPage />
+  }
+  return <Shell />
+}
+
+function Shell(): JSX.Element {
   useServerEvents()
   const navigate = useNavigate()
   const { data: status } = useStatus()

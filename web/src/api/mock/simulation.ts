@@ -2,7 +2,7 @@
 
 import type { HistoryItem, Job, JobState } from '../types'
 import { createRng, MB, type Rng } from './rng'
-import type { MockContext } from './state'
+import type { MockContext, MockState } from './state'
 import { emitStatus } from './status'
 
 const postStates: readonly JobState[] = ['verifying', 'repairing', 'extracting', 'cleaning']
@@ -11,6 +11,14 @@ const stageStep: Partial<Record<JobState, number>> = {
   repairing: 0.08,
   extracting: 0.07,
   cleaning: 0.5,
+}
+
+/** Moves a job into a stage and remembers when, for the job detail's stage times. */
+export function enterStage(state: MockState, job: Job, stage: JobState): void {
+  job.state = stage
+  const starts = state.stageStarts.get(job.id) ?? {}
+  starts[stage] = new Date().toISOString()
+  state.stageStarts.set(job.id, starts)
 }
 
 export function renumber(jobs: Job[]): void {
@@ -27,7 +35,7 @@ function download(ctx: MockContext, rng: Rng): void {
   if (!job && !state.paused) {
     job = [...state.jobs].sort((a, b) => a.position - b.position).find((j) => j.state === 'queued')
     if (job) {
-      job.state = 'downloading'
+      enterStage(state, job, 'downloading')
       job.missingArticles = rng.chance(0.3) ? rng.int(20, 900) : 0
     }
   }
@@ -54,7 +62,7 @@ function download(ctx: MockContext, rng: Rng): void {
   state.freeBytes = Math.max(0, state.freeBytes - speed)
   sample(speed)
   if (job.doneBytes >= job.sizeBytes) {
-    job.state = 'verifying'
+    enterStage(state, job, 'verifying')
     job.stageProgress = 0
     job.speed = 0
     job.etaSeconds = null
@@ -78,10 +86,13 @@ function finish(ctx: MockContext, job: Job): void {
     outputPath: `${state.paths.completed.path}/${folder}/${job.name}`,
     failureReason: null,
     failedStage: null,
+    retryStages: [],
   }
   state.jobs = state.jobs.filter((j) => j.id !== job.id)
+  state.stageStarts.delete(job.id)
   renumber(state.jobs)
   state.history = [item, ...state.history]
+  state.historySources.set(job.id, job.source)
   ctx.emit({ type: 'job.removed', data: { id: job.id } })
   ctx.emit({ type: 'history.added', data: item })
 }
@@ -103,12 +114,28 @@ function postProcess(ctx: MockContext, job: Job): void {
     finish(ctx, job)
     return
   }
-  job.state = following
+  enterStage(ctx.state, job, following)
   job.stageProgress = 0
   ctx.emit({ type: 'job.updated', data: { ...job } })
 }
 
+/**
+ * A resumed job that was paused after its download starts again at
+ * verifying (docs/api.md, Queue). Post-processing does not wait for the
+ * download slot or the global pause.
+ */
+function restartPostProcessing(ctx: MockContext): void {
+  for (const job of ctx.state.jobs) {
+    if (job.state === 'queued' && job.sizeBytes > 0 && job.doneBytes >= job.sizeBytes) {
+      enterStage(ctx.state, job, 'verifying')
+      job.stageProgress = 0
+      ctx.emit({ type: 'job.updated', data: { ...job } })
+    }
+  }
+}
+
 function tick(ctx: MockContext, rng: Rng): void {
+  restartPostProcessing(ctx)
   download(ctx, rng)
   for (const job of [...ctx.state.jobs]) {
     if (postStates.includes(job.state)) {

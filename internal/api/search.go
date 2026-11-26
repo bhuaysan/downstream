@@ -163,7 +163,7 @@ func (h *handlers) grab(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.log.ErrorContext(ctx, "add grabbed nzb",
 			"result", req.ResultID, "indexer", g.IndexerName, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
+		writeError(w, http.StatusInternalServerError, msgInternal)
 	}
 }
 

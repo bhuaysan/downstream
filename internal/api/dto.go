@@ -22,6 +22,7 @@ type jobDTO struct {
 	TotalArticles   int      `json:"totalArticles"`
 	Source          string   `json:"source"`
 	AddedAt         string   `json:"addedAt"`
+	PausedReason    *string  `json:"pausedReason"`
 }
 
 // queueSnapshotDTO is QueueSnapshot: jobs sorted by position.
@@ -48,7 +49,8 @@ type serverUsageDTO struct {
 	Bytes      int64  `json:"bytes"`
 }
 
-// stageTimingDTO is StageTiming; DurationSeconds is null while running.
+// stageTimingDTO is StageTiming; DurationSeconds is null only while the
+// stage runs. The terminal stage (completed, failed) has 0.
 type stageTimingDTO struct {
 	Stage           string   `json:"stage"`
 	StartedAt       string   `json:"startedAt"`
@@ -73,10 +75,11 @@ type jobDetailDTO struct {
 	OutputPath    *string            `json:"outputPath"`
 	FailureReason *string            `json:"failureReason"`
 	FailureOutput *string            `json:"failureOutput"`
+	RetryStages   []string           `json:"retryStages"`
 }
 
-// statusWarningDTO is StatusWarning; SubjectID is null for non-server
-// warnings.
+// statusWarningDTO is StatusWarning; SubjectID is the server id for
+// server warnings, the job id for job-paused, else null.
 type statusWarningDTO struct {
 	Kind      string  `json:"kind"`
 	Message   string  `json:"message"`
@@ -185,16 +188,17 @@ type serverTestResultDTO struct {
 // historyItemDTO is HistoryItem, sent with the history.added event.
 // Status is "completed" or "failed"; FailedStage is null when completed.
 type historyItemDTO struct {
-	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Category        string  `json:"category"`
-	Status          string  `json:"status"`
-	SizeBytes       int64   `json:"sizeBytes"`
-	FinishedAt      string  `json:"finishedAt"`
-	DurationSeconds float64 `json:"durationSeconds"`
-	OutputPath      *string `json:"outputPath"`
-	FailureReason   *string `json:"failureReason"`
-	FailedStage     *string `json:"failedStage"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Category        string   `json:"category"`
+	Status          string   `json:"status"`
+	SizeBytes       int64    `json:"sizeBytes"`
+	FinishedAt      string   `json:"finishedAt"`
+	DurationSeconds float64  `json:"durationSeconds"`
+	OutputPath      *string  `json:"outputPath"`
+	FailureReason   *string  `json:"failureReason"`
+	FailedStage     *string  `json:"failedStage"`
+	RetryStages     []string `json:"retryStages"`
 }
 
 // historyPageDTO is HistoryPage. NextCursor is null on the last page.
@@ -330,12 +334,13 @@ type indexerSearchStatusDTO struct {
 	DurationMs  *int64  `json:"durationMs"`
 }
 
-// searchResultDTO is SearchResult. PublishedAt is the earliest post date.
+// searchResultDTO is SearchResult. PublishedAt is the earliest post date,
+// null when no source has a date.
 type searchResultDTO struct {
 	ID                string             `json:"id"`
 	Title             string             `json:"title"`
 	SizeBytes         int64              `json:"sizeBytes"`
-	PublishedAt       string             `json:"publishedAt"`
+	PublishedAt       *string            `json:"publishedAt"`
 	Sources           []releaseSourceDTO `json:"sources"`
 	Info              releaseInfoDTO     `json:"info"`
 	SuggestedCategory string             `json:"suggestedCategory"`
@@ -344,12 +349,13 @@ type searchResultDTO struct {
 }
 
 // releaseSourceDTO is ReleaseSource. Grabs is null when unknown (-1),
-// DetailsURL null when empty, Category the source's category name.
+// DetailsURL null when empty, PublishedAt null when the indexer sent no
+// date, Category the source's category name.
 type releaseSourceDTO struct {
 	IndexerID   string  `json:"indexerId"`
 	IndexerName string  `json:"indexerName"`
 	Grabs       *int    `json:"grabs"`
-	PublishedAt string  `json:"publishedAt"`
+	PublishedAt *string `json:"publishedAt"`
 	DetailsURL  *string `json:"detailsUrl"`
 	Category    string  `json:"category"`
 }

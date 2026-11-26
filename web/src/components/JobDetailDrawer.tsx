@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { useJob } from '../api/queries'
-import type { Job, JobDetail } from '../api/types'
+import type { Job, JobDetail, RetryStage } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import { formatBytes, formatDuration, formatSpeed } from '../lib/format'
 import {
@@ -16,8 +16,12 @@ import {
 import { DeleteJobsDialog } from './DeleteJobsDialog'
 import { FilesSection, ServersSection } from './jobDetail/FilesSection'
 import { FailureSection, OutputSection } from './jobDetail/OutcomeSections'
-import { retryLabels, retryStageFor, type RetryStage } from './jobDetail/retryStage'
+import { PostProcessStatus } from './jobDetail/PostProcessStatus'
+import { RetryActions } from './jobDetail/RetryActions'
+import { noRetryHint } from './jobDetail/retryLabels'
+import { isIdle, runningStage } from './jobDetail/stageTiming'
 import { LogSection, StagesSection } from './jobDetail/StagesSection'
+import { useNow } from './jobDetail/useNow'
 import { Badge, StatusDot } from './ui/Badge'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
@@ -87,11 +91,10 @@ function DrawerBody({
   const actions = useJobActions()
   const offline = useConnection() === 'offline'
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const progress = jobProgress(job)
   const missing = missingLabel(job)
   const inQueue = job.state !== 'completed' && job.state !== 'failed'
-  const failedStage = detail.stages[detail.stages.length - 1]?.stage
-  const retryStage = retryStageFor(failedStage)
+  const running = runningStage(job, detail.stages)
+  const now = useNow(running !== undefined && !isIdle(job.state))
 
   return (
     <div className="flex flex-col gap-5">
@@ -109,19 +112,11 @@ function DrawerBody({
 
       {inQueue && (
         <div className="flex flex-col gap-2">
-          <ProgressBar value={progress.value} tone={progress.tone} label="Progress" />
-          <p className="flex flex-wrap gap-x-3 font-mono text-xs text-muted">
-            <span>{percent(progress.value)}</span>
-            <span>
-              {isPostProcessing(job.state)
-                ? formatBytes(job.sizeBytes)
-                : `${formatBytes(job.doneBytes)} / ${formatBytes(job.sizeBytes)}`}
-            </span>
-            {job.state === 'downloading' && job.speed > 0 && <span>{formatSpeed(job.speed)}</span>}
-            {job.state === 'downloading' && job.etaSeconds !== null && (
-              <span>{formatDuration(job.etaSeconds)} left</span>
-            )}
-          </p>
+          {isPostProcessing(job.state) ? (
+            <PostProcessStatus job={job} stage={running} now={now} />
+          ) : (
+            <DownloadStatus job={job} />
+          )}
           {missing && (
             <p className="flex items-center gap-1 text-xs text-warn">
               <Icon name="alert" size={12} />
@@ -155,51 +150,38 @@ function DrawerBody({
       )}
 
       {!inQueue && onRemove && (
-        <div className="flex flex-wrap gap-2">
-          {job.state === 'failed' && onRetry && (
-            <>
-              <Button
-                size="sm"
-                variant="primary"
-                icon="retry"
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            {job.state === 'failed' && onRetry && (
+              <RetryActions
+                stages={detail.retryStages}
                 disabled={offline}
-                onClick={() => {
-                  onRetry(job, retryStage)
+                onRetry={(stage) => {
+                  onRetry(job, stage)
                 }}
-              >
-                {retryLabels[retryStage]}
-              </Button>
-              {retryStage !== 'download' && (
-                <Button
-                  size="sm"
-                  icon="retry"
-                  disabled={offline}
-                  onClick={() => {
-                    onRetry(job, 'download')
-                  }}
-                >
-                  Retry from download
-                </Button>
-              )}
-            </>
+              />
+            )}
+            <Button
+              size="sm"
+              variant="danger"
+              icon="trash"
+              disabled={offline}
+              onClick={() => {
+                setConfirmDelete(true)
+              }}
+            >
+              Delete entry
+            </Button>
+          </div>
+          {job.state === 'failed' && onRetry && detail.retryStages.length === 0 && (
+            <p className="text-xs text-muted">{noRetryHint}</p>
           )}
-          <Button
-            size="sm"
-            variant="danger"
-            icon="trash"
-            disabled={offline}
-            onClick={() => {
-              setConfirmDelete(true)
-            }}
-          >
-            Delete entry
-          </Button>
         </div>
       )}
 
       {job.state === 'failed' && <FailureSection detail={detail} />}
       {job.state === 'completed' && <OutputSection detail={detail} />}
-      <StagesSection job={job} stages={detail.stages} />
+      <StagesSection job={job} stages={detail.stages} now={now} />
       <FilesSection files={detail.files} />
       <ServersSection servers={detail.servers} />
       <LogSection log={detail.log} />
@@ -221,6 +203,24 @@ function DrawerBody({
         }}
       />
     </div>
+  )
+}
+
+/** Download progress with size, speed and time left. */
+function DownloadStatus({ job }: { job: Job }) {
+  const progress = jobProgress(job)
+  return (
+    <>
+      <ProgressBar value={progress.value} tone={progress.tone} label="Progress" />
+      <p className="flex flex-wrap gap-x-3 font-mono text-xs text-muted">
+        <span>{percent(progress.value)}</span>
+        <span>{`${formatBytes(job.doneBytes)} / ${formatBytes(job.sizeBytes)}`}</span>
+        {job.state === 'downloading' && job.speed > 0 && <span>{formatSpeed(job.speed)}</span>}
+        {job.state === 'downloading' && job.etaSeconds !== null && (
+          <span>{formatDuration(job.etaSeconds)} left</span>
+        )}
+      </p>
+    </>
   )
 }
 

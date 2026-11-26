@@ -1,8 +1,8 @@
 import { useNavigate } from '@tanstack/react-router'
 
 import { useDeleteHistoryItem, useRetryJob } from '../../api/mutations'
+import type { RetryStage } from '../../api/types'
 import { useToast } from '../../components/ui/toastContext'
-import type { RetryStage } from '../../components/jobDetail/retryStage'
 
 interface Entry {
   id: string

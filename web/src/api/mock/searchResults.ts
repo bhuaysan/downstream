@@ -3,7 +3,16 @@
 import type { Indexer, SearchResult } from '../types'
 import { buildName, randomVariant, releaseInfo, sizeFor, type Variant } from './releases'
 import { hashString, type Rng } from './rng'
-import { norm, type Filter, type ParsedQuery, type Range } from './searchQuery'
+import {
+  ageDays,
+  canonical,
+  norm,
+  tagsOf,
+  type Filter,
+  type ParsedQuery,
+  type Range,
+  type ValueKey,
+} from './searchQuery'
 
 interface Slot {
   title: string
@@ -84,26 +93,32 @@ function inRange(value: number, range: Range): boolean {
   return (range.min === null || value >= range.min) && (range.max === null || value <= range.max)
 }
 
+function valuesOf(result: SearchResult, key: ValueKey): string[] {
+  const info = result.info
+  const one = (v: string | null) => (v === null ? [] : [v])
+  switch (key) {
+    case 'res':
+      return one(info.resolution)
+    case 'source':
+    case 'codec':
+      return one(canonical(key, info[key]))
+    case 'hdr':
+    case 'audio':
+      return tagsOf(key, info[key])
+    case 'group':
+      return one(info.group === null ? null : norm(info.group))
+    case 'cat':
+      return [norm(result.suggestedCategory)]
+  }
+}
+
 function matches(result: SearchResult, filter: Filter, now: number): boolean {
   if ('range' in filter) {
-    const value =
-      filter.key === 'size' ? result.sizeBytes : (now - Date.parse(result.publishedAt)) / 86_400_000
+    const value = filter.key === 'size' ? result.sizeBytes : ageDays(result.publishedAt, now)
     return inRange(value, filter.range)
   }
-  if (filter.key === 'indexer') {
-    return result.sources.some((s) => norm(s.indexerName) === filter.value)
-  }
-  const info = result.info
-  const actual: Record<Exclude<typeof filter.key, 'indexer'>, string | null> = {
-    res: info.resolution,
-    source: info.source,
-    codec: info.codec,
-    hdr: info.hdr,
-    audio: info.audio,
-    group: info.group,
-    cat: result.suggestedCategory,
-  }
-  return norm(actual[filter.key] ?? '') === filter.value
+  const has = valuesOf(result, filter.key).some((v) => filter.values.includes(v))
+  return filter.negated ? !has : has
 }
 
 export function generateResults(

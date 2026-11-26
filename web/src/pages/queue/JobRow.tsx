@@ -1,3 +1,5 @@
+import { memo, useCallback } from 'react'
+
 import type { Category, Job } from '../../api/types'
 import { StatusDot } from '../../components/ui/Badge'
 import { Icon } from '../../components/ui/Icon'
@@ -30,18 +32,29 @@ interface Props {
   categories: Category[]
   handlers: RowHandlers
   menuOpen: boolean
-  onMenuOpenChange: (open: boolean) => void
+  /** Opens the menu of the job with this id, or closes it with null. */
+  onMenu: (id: string | null) => void
 }
 
-export function JobRow(props: Props) {
-  const { job, count, focused, checked, flash, disabled, categories, handlers } = props
+/** Memoised: on a queue tick only the rows whose job changed render again. */
+export const JobRow = memo(function JobRow(props: Props) {
+  const { job, count, focused, checked, flash, disabled, categories, handlers, onMenu } = props
+  // Stable, so an open menu does not re-run its effects on every progress tick.
+  const onMenuOpenChange = useCallback(
+    (open: boolean) => {
+      onMenu(open ? job.id : null)
+    },
+    [onMenu, job.id],
+  )
   const progress = jobProgress(job)
   const missing = missingLabel(job)
   // A job that was downloading when the whole queue paused is not running.
   const held = props.queuePaused && job.state === 'downloading'
   const muted = held || job.state === 'paused' || job.state === 'queued'
+  // Paused by the engine itself because its files changed on disk.
+  const stopped = job.state === 'paused' && job.pausedReason !== null
   const dot = held ? 'waiting' : dotFor(job.state)
-  const label = held ? 'Waiting' : stateLabels[job.state]
+  const label = held ? 'Waiting' : stopped ? 'Paused by Downstream' : stateLabels[job.state]
   return (
     <Tr
       id={`job-${job.id}`}
@@ -80,6 +93,12 @@ export function JobRow(props: Props) {
         >
           {breakName(job.name)}
         </button>
+        {stopped && (
+          <p className="mt-0.5 flex items-center gap-1 text-xs text-warn">
+            <Icon name="alert" size={12} />
+            {job.pausedReason}
+          </p>
+        )}
         {missing && (
           <p className="mt-0.5 flex items-center gap-1 text-xs text-warn">
             <Icon name="alert" size={12} />
@@ -87,7 +106,12 @@ export function JobRow(props: Props) {
           </p>
         )}
         <div className="mt-1.5 flex items-center gap-2 text-xs xl:hidden">
-          <span className="inline-flex shrink-0 items-center gap-1.5 lg:hidden">
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1.5 lg:hidden',
+              stopped && 'text-warn',
+            )}
+          >
             <StatusDot state={dot} />
             {label}
           </span>
@@ -106,7 +130,7 @@ export function JobRow(props: Props) {
       <Td className="hidden lg:table-cell">
         <span className="inline-flex items-center gap-2">
           <StatusDot state={dot} />
-          <span className={muted ? 'text-muted' : undefined}>{label}</span>
+          <span className={stopped ? 'text-warn' : muted ? 'text-muted' : undefined}>{label}</span>
         </span>
       </Td>
       <Td className="hidden w-36 xl:table-cell">
@@ -170,14 +194,14 @@ export function JobRow(props: Props) {
             categories={categories}
             handlers={handlers}
             open={props.menuOpen}
-            onOpenChange={props.onMenuOpenChange}
+            onOpenChange={onMenuOpenChange}
             disabled={disabled}
           />
         </span>
       </Td>
     </Tr>
   )
-}
+})
 
 function sizeLabel(job: Job): string {
   return `${formatBytes(job.doneBytes)} / ${formatBytes(job.sizeBytes)}`

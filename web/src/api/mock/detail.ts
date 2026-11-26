@@ -5,6 +5,7 @@ import type {
   Job,
   JobDetail,
   JobFile,
+  JobSource,
   JobState,
   StageLogEntry,
   StageTiming,
@@ -15,13 +16,14 @@ import type { MockState } from './state'
 
 const pipeline: JobState[] = ['downloading', 'verifying', 'repairing', 'extracting', 'cleaning']
 
-function jobFromHistory(item: HistoryItem): Job {
+function jobFromHistory(item: HistoryItem, source: JobSource): Job {
   const failedRepair = item.failedStage === 'repairing'
   return makeJob(item.id, {
     name: item.name,
     category: item.category,
     sizeBytes: item.sizeBytes,
     state: item.status,
+    source,
     doneBytes:
       item.failedStage === 'downloading' ? Math.round(item.sizeBytes * 0.7) : item.sizeBytes,
     missingArticles: failedRepair ? 2310 : 0,
@@ -83,19 +85,49 @@ function stageList(job: Job, endStage: JobState | null): JobState[] {
     .filter((s) => s !== 'repairing' || job.missingArticles > 0 || end === 'repairing')
 }
 
-function buildStages(job: Job, item: HistoryItem | null): StageTiming[] {
+/**
+ * Stage times. A stage the simulation moved the job into starts when it
+ * did (`starts`) and, once closed, lasts until the next one started. The
+ * others get made-up durations: back to back from when the job was added,
+ * or, before a recorded stage, ending when that stage started.
+ */
+function buildStages(
+  job: Job,
+  item: HistoryItem | null,
+  starts: Partial<Record<JobState, string>>,
+): StageTiming[] {
   const stages = stageList(job, item?.failedStage ?? null)
   const finished = item !== null
-  const start = Date.parse(job.addedAt)
-  let at = start
+  const fakeDuration = (stage: JobState) =>
+    Math.round((stage === 'downloading' ? 0.7 : 0.1) * (item?.durationSeconds ?? 600) + 4)
+  const recorded = stages.map((stage) => {
+    const at = starts[stage]
+    return at === undefined ? undefined : Date.parse(at)
+  })
+  const begins: number[] = []
+  let at = Date.parse(job.addedAt)
+  for (const [i, stage] of stages.entries()) {
+    at = recorded[i] ?? at
+    begins.push(at)
+    at += fakeDuration(stage) * 1000
+  }
+  for (let i = stages.length - 2; i >= 0; i--) {
+    const stage = stages[i]
+    const next = begins[i + 1]
+    if (stage !== undefined && next !== undefined && recorded[i] === undefined) {
+      begins[i] = Math.min(begins[i] ?? next, next - fakeDuration(stage) * 1000)
+    }
+  }
   return stages.map((stage, i) => {
+    const begin = begins[i] ?? at
+    const next = begins[i + 1]
     const open = !finished && i === stages.length - 1
     const duration = open
       ? null
-      : Math.round((stage === 'downloading' ? 0.7 : 0.1) * (item?.durationSeconds ?? 600) + 4)
-    const timing = { stage, startedAt: new Date(at).toISOString(), durationSeconds: duration }
-    at += (duration ?? 0) * 1000
-    return timing
+      : next === undefined || recorded[i] === undefined
+        ? fakeDuration(stage)
+        : Math.max(0, Math.round((next - begin) / 1000))
+    return { stage, startedAt: new Date(begin).toISOString(), durationSeconds: duration }
   })
 }
 
@@ -135,7 +167,8 @@ function buildLog(job: Job, stages: StageTiming[], item: HistoryItem | null): St
 export function buildJobDetail(state: MockState, id: string): JobDetail | null {
   const queued = state.jobs.find((j) => j.id === id)
   const item = queued ? null : (state.history.find((h) => h.id === id) ?? null)
-  const job = queued ?? (item ? jobFromHistory(item) : null)
+  const job =
+    queued ?? (item ? jobFromHistory(item, state.historySources.get(item.id) ?? 'search') : null)
   if (!job) {
     return null
   }
@@ -156,7 +189,7 @@ export function buildJobDetail(state: MockState, id: string): JobDetail | null {
       bytes: backup * 500 * KB,
     },
   ]
-  const stages = buildStages(job, item)
+  const stages = buildStages(job, item, queued ? (state.stageStarts.get(id) ?? {}) : {})
   return {
     job,
     files: buildFiles(job),
@@ -166,5 +199,6 @@ export function buildJobDetail(state: MockState, id: string): JobDetail | null {
     outputPath: item?.outputPath ?? null,
     failureReason: item?.failureReason ?? null,
     failureOutput: item ? (state.failureOutput.get(item.id) ?? null) : null,
+    retryStages: item?.retryStages ?? [],
   }
 }

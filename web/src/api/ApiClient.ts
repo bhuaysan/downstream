@@ -36,6 +36,16 @@ import type {
  * Methods reject with ApiError for non-2xx responses.
  */
 export interface ApiClient {
+  // Browser session (docs/ui-integration.md, "Browser auth"). The real
+  // client relies on the HttpOnly session cookie these set and clear; it
+  // never stores the API key.
+  /** Resolves when this browser is logged in; rejects with ApiError 401 when not. */
+  session(signal?: AbortSignal): Promise<void>
+  /** Trades the API key for a session cookie; ApiError 401 for a wrong key. */
+  login(apiKey: string): Promise<void>
+  /** Clears the session cookie. */
+  logout(): Promise<void>
+
   status(signal?: AbortSignal): Promise<Status>
 
   // Queue

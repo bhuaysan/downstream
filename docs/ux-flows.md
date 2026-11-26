@@ -23,8 +23,9 @@ Downstream
 │   ├── Indexers
 │   ├── Categories
 │   ├── Paths
-│   └── Downloads     (speed limit, par2 behaviour)
-└── Onboarding        (full-screen flow, shown when no server is configured)
+│   └── Downloads     (speed limit, cleanup after success)
+├── Onboarding        (full-screen flow, shown when no server is configured)
+└── Login             (full screen, shown when the browser has no valid session; no URL of its own)
 ```
 
 - **Search is the landing page.** M0 currently routes `/` to Queue; D1 moves Queue to `/queue`. Opening the app puts the cursor in the search field.
@@ -41,6 +42,19 @@ Downstream
 - **URLs carry state that is worth sharing or reloading:** the search query (`/?q=...`), active facets, the sort order, the open job.
 
 ## User flows
+
+### Login
+
+Trigger: the browser has no valid session. That happens on the first visit, after the session expires (30 days), or after the API key was changed. Any request or the event stream answering 401 leads here. The route stays in the address bar, so after the login you are back where you were.
+
+1. Full-screen page without the sidebar and status bar: the `~/downstream` mark, one field "API key" and a "Log in" button.
+2. The hint under the field says where the key is: the file `api_key` in Downstream's data folder, or `api_key` in `config.yaml`.
+3. "Log in" trades the key for a session cookie. The field is cleared after every attempt; the browser never stores the key.
+   - Wrong key: "That API key doesn't match." under the field.
+   - Daemon not reachable: "Can't reach Downstream."
+4. On success the app loads as usual (first run, if no server is configured yet).
+
+If the daemon is down when the page loads, the app opens with the offline banner instead, and switches to the login page once the daemon answers and the session turns out to be invalid.
 
 ### 1. First run
 
@@ -74,7 +88,7 @@ Trigger: the UI loads and there is no news server configured.
 5. **Grab** with one click on the row's grab button (or `Enter` on the focused row).
    - The category is picked from the indexer's category mapping. A small arrow next to grab opens a menu to choose another category or "Grab paused".
    - The row switches to "Queued" in place and a toast says "Queued *name*" with a "Show in queue" link. No navigation happens.
-   - A grab that fails (indexer returns an error, NZB is invalid) shows an error toast with the reason and a "Try another source" action if other indexers have the same release.
+   - A grab that fails (every source failed, or the NZB is invalid) shows an error toast with the reason the daemon gives. Grab already tries the next source on its own, so there is no "Try another source" action. If the search has expired, the toast offers "Run it again" instead.
 6. Watch progress in the status bar, or open **Queue** to see the job move through `queued → downloading → verifying → repairing → extracting → cleaning`.
 7. When it finishes, the job leaves the queue and appears at the top of **History** as completed, with its final path. Failed jobs also land in History, marked failed, and bump the History badge.
 
@@ -102,6 +116,7 @@ Each problem says what happened, what Downstream already did about it, and what 
 | **Server rejects login** | Status bar warning, Settings → Servers row | "Login to *server* failed. Downloads use your other servers." If it was the only server, downloads pause and the warning says so. |
 | **Server unreachable / too many connections** | Same as above | Downstream retries with backoff; the warning says when it tries next. |
 | **Disk full** (or below a safety margin) | Status bar error, Queue banner | Downloads pause automatically. "Downloads are paused: only 1.2 GB is free on /downloads, and the current job needs about 8 GB." Action: Resume (after freeing space). |
+| **Session ended** (key changed, 30 days passed) | Login page | Any 401 from a request or the event stream replaces the app with the login page; the event stream stops reconnecting. |
 | **Daemon offline** | Full-width banner, connection dot | "Can't reach Downstream. Retrying…" Data stays visible but is greyed out and actions are disabled. Reconnects and refreshes on its own. |
 
 ## Screen inventory and states
@@ -123,6 +138,8 @@ Screen-specific states:
 | Searching | Indexer chips spinning; skeleton rows until the first indexer answers. |
 | Results | Facets, table, result count, sort control (relevance, age, size, grabs). |
 | Partial | Results from the indexers that answered, plus a banner naming each failed indexer and why, with "Retry". |
+| Still searching | One indexer has answered and another is slow. Its chip reads "still searching", and the results of the others stay in the table. |
+| Expired | The daemon no longer knows the search (it keeps a search for 15 minutes after its last use). A banner says "This search has expired. Run it again." with a "Run it again" button. The last results stay below, marked "What you see below is from before." |
 | No results | "No results for *query*", shows which filters/operators are active and offers removing them one by one. |
 | All indexers failed | Error panel listing each indexer and its error; "Retry all". |
 | Query error | The query still runs; the invalid part is underlined with its reason. |
@@ -137,7 +154,8 @@ Screen-specific states:
 | Paused (job) | Row muted, "Paused" label, resume button. |
 | Post-processing | Row shows the stage (verifying, repairing 34%, extracting 2/5) instead of download progress. |
 | Problem on a job | Missing articles count, warning style; detail in the drawer. |
-| Many jobs (40+, 500+) | Header shows totals; "Move to top/bottom" in the row menu and Shift+arrow keys reorder. *Later (ROADMAP): virtualised list for 500+ jobs, drag to reorder on desktop.* |
+| Paused by the engine | The engine paused the job because its files changed on disk. The row shows the reason. A warning banner names the job ("*name* was paused: its folder was removed from the disk." or "… its files on disk changed or could not be saved.") and has one action, "Resume job". The action appears only while the job is in the queue. |
+| Many jobs (more than 100) | The list is windowed: only the rows on screen, with a few above and below, are drawn, so long queues stay fast. Header shows totals; "Move to top/bottom" in the row menu and Shift+arrow keys reorder. *Later (ROADMAP): drag to reorder on desktop.* |
 | Selection | Checkboxes appear; bulk actions: pause, resume, delete, move to top. *Later (ROADMAP): change category for the selection.* |
 | Drop overlay | Full-window overlay while dragging a file. |
 
@@ -149,7 +167,7 @@ Job row actions: pause/resume, move up/down/top/bottom, change category, delete 
 | Downloading | Files in the job with per-file progress, servers used and articles per server, missing count, par2 status (held back / fetched). |
 | Post-processing | Stage timeline with the current stage highlighted and its progress. |
 | Completed | Final path (copyable), size, duration, average speed, stage timeline with durations. |
-| Failed | The failing stage, the reason in plain words, the raw tool output collapsed underneath, actions (Retry, Retry this stage, Delete). |
+| Failed | The failing stage, the reason in plain words, the raw tool output collapsed underneath. One button per retry the daemon offers (Retry download, Retry repair, Retry extract), and Delete entry. A failed job with no retry on offer, such as one that failed on damaged articles, shows no retry button, only the hint "A retry would fail the same way, so none is offered. Grab the release again from search, or delete this entry." |
 | Log | Chronological stage log, always available as a tab. |
 
 ### History
@@ -169,8 +187,16 @@ Row actions: open detail, retry (failed only), delete entry, delete entry and fi
 | Indexers | List with status and last search time. Add / edit with Test; the caps preview shows supported search types and categories. Empty: explains that search needs one. |
 | Categories | Name, target folder, which indexer categories map to it, post-processing on/off. A "Default" category always exists and can't be deleted. |
 | Paths | Download (incomplete) folder, completed folder, watch folder; each shows free space and whether it is writable. |
-| Downloads | Speed limit (off / value), par2 behaviour, what to do after success (delete par2/archives). |
+| Downloads | Speed limit (empty or 0 = no limit), what to do after success (delete par2/archives). |
 | Form states | Unsaved changes (Save / Discard bar), saving, saved (brief inline confirmation), validation errors next to the field, server-side error at the top of the form. |
+
+### Login
+| State | What is shown |
+|---|---|
+| Idle | Field empty and focused, "Log in" enabled. |
+| Logging in | Button shows the pending state. |
+| Wrong key | Inline error under the field; the field is cleared. |
+| Daemon unreachable | Inline "Can't reach Downstream."; trying again is up to the user. |
 
 ### Onboarding
 Welcome, Server, Indexer, Done (see flow 1). Each step: idle, testing, test passed, test failed (with reason), saving.
@@ -208,5 +234,4 @@ All shortcuts have a visible equivalent (button or menu item); nothing is keyboa
 
 ## Open questions
 
-- **Browser auth (M5):** how the UI gets the API key is not decided. The prototype assumes the UI is already authorised. If M5 needs a login or key-entry screen, it is added to this file then.
 - **"Already downloaded" badge:** needs search to match results against history (M4). The prototype shows the badge from mock data.

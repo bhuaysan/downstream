@@ -10,6 +10,11 @@ import (
 	"downstream/internal/store"
 )
 
+const (
+	msgJobNotQueued = "This job is no longer in the queue."
+	msgJobNotFound  = "This job is no longer in the queue or the history."
+)
+
 // getQueue serves GET /api/queue: queueSnapshotDTO from Engine.Queue.
 func (h *handlers) getQueue(w http.ResponseWriter, r *http.Request) {
 	q, err := h.deps.Engine.Queue(r.Context())
@@ -72,26 +77,26 @@ func (h *handlers) patchJob(w http.ResponseWriter, r *http.Request) {
 			err = eng.ResumeJob(ctx, id)
 		}
 		if err != nil {
-			h.fail(w, r, err)
+			h.failGone(w, r, err, msgJobNotQueued)
 			return
 		}
 	}
 	if req.Category != nil {
 		if err := eng.SetJobCategory(ctx, id, category); err != nil {
-			h.fail(w, r, err)
+			h.failGone(w, r, err, msgJobNotQueued)
 			return
 		}
 	}
 	if req.Position != nil {
 		if err := eng.MoveJob(ctx, id, *req.Position); err != nil {
-			h.fail(w, r, err)
+			h.failGone(w, r, err, msgJobNotQueued)
 			return
 		}
 	}
 
 	d, err := eng.Job(ctx, id)
 	if err != nil {
-		h.fail(w, r, fmt.Errorf("read job %s: %w", id, err))
+		h.failGone(w, r, fmt.Errorf("read job %s: %w", id, err), msgJobNotQueued)
 		return
 	}
 	writeJSON(w, http.StatusOK, jobToDTO(d.Job))
@@ -110,7 +115,7 @@ func (h *handlers) deleteJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.deps.Engine.DeleteJob(r.Context(), chi.URLParam(r, "id"), deleteFiles); err != nil {
-		h.fail(w, r, err)
+		h.failGone(w, r, err, msgJobNotQueued)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -121,7 +126,7 @@ func (h *handlers) deleteJob(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) getJob(w http.ResponseWriter, r *http.Request) {
 	d, err := h.deps.Engine.Job(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		h.fail(w, r, err)
+		h.failGone(w, r, err, msgJobNotFound)
 		return
 	}
 	writeJSON(w, http.StatusOK, jobDetailToDTO(d))

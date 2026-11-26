@@ -63,7 +63,7 @@ export function SearchIdle({
       <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted md:col-span-2">
         Press <Kbd>/</Kbd> to search. Narrow it down with operators like
         <code className="font-mono text-xs text-warn">res:1080p</code>,
-        <code className="font-mono text-xs text-warn">size:&lt;8gb</code> or
+        <code className="font-mono text-xs text-warn">size:&gt;2gb</code> or
         <code className="font-mono text-xs text-danger">-hevc</code>.
         <button
           type="button"
@@ -239,5 +239,33 @@ export function AllFailed({
         ))}
       </ul>
     </EmptyState>
+  )
+}
+
+/** The daemon forgot this search; the last snapshot, if any, stays below. */
+export function SearchExpired({
+  message,
+  kept,
+  onRun,
+}: {
+  message: string
+  /** Whether the last snapshot is still shown below. */
+  kept: boolean
+  onRun: () => void
+}) {
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm"
+    >
+      <Icon name="info" size={14} className="shrink-0 text-warn" />
+      <span>
+        {message}
+        {kept && <span className="text-muted"> What you see below is from before.</span>}
+      </span>
+      <Button size="sm" icon="retry" onClick={onRun}>
+        Run it again
+      </Button>
+    </div>
   )
 }

@@ -48,19 +48,16 @@ export function idGroup(id: number): string | undefined {
   return roots[Math.floor(id / 1000) * 1000]
 }
 
-export function validateCategory(d: CategoryDraft, others: Category[]) {
+// A duplicate name (409) and a folder that leaves the completed folder
+// (400) are checked by the daemon; its message is shown at the form.
+export function validateCategory(d: CategoryDraft) {
   const errors: Partial<Record<CategoryField, string>> = {}
-  const name = d.name.trim()
-  if (name === '') {
+  if (d.name.trim() === '') {
     errors.name = 'Give the category a name.'
-  } else if (others.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
-    errors.name = 'Another category already has this name.'
   }
   const folder = d.folder.trim()
-  if (folder === '') {
-    errors.folder = 'Enter a folder name, like TV.'
-  } else if (/^([/\\]|[A-Za-z]:)/.test(folder) || /(^|[/\\])\.\.([/\\]|$)/.test(folder)) {
-    errors.folder = 'Use a folder inside the completed folder: no leading / and no "..".'
+  if (/^([/\\]|[A-Za-z]:)/.test(folder)) {
+    errors.folder = 'Use a folder inside the completed folder, without a leading /.'
   }
   const bad = tokens(d.ids).find((t) => !/^\d{1,6}$/.test(t))
   if (bad !== undefined) {

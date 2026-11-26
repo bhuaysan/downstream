@@ -1,5 +1,5 @@
 import type { HistoryItem } from '../../api/types'
-import { retryLabels, retryStageFor } from '../../components/jobDetail/retryStage'
+import { primaryRetry, retryLabels } from '../../components/jobDetail/retryLabels'
 import { StatusDot } from '../../components/ui/Badge'
 import { Icon } from '../../components/ui/Icon'
 import { Kbd } from '../../components/ui/Kbd'
@@ -24,7 +24,7 @@ const exactTime = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle
 
 export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }: Props) {
   const failed = item.status === 'failed'
-  const stage = retryStageFor(item.failedStage)
+  const stage = primaryRetry(item.retryStages)
   const label = failed ? 'Failed' : 'Completed'
   const finished = new Date(item.finishedAt)
   return (
@@ -98,14 +98,14 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
                 className="hidden items-center gap-1 text-xs text-muted 2xl:inline-flex"
               >
                 open <Kbd>⏎</Kbd>
-                {failed && (
+                {stage && (
                   <>
                     retry <Kbd>r</Kbd>
                   </>
                 )}
               </span>
             )}
-            {failed && (
+            {stage && (
               <button
                 type="button"
                 disabled={disabled}

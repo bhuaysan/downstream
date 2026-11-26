@@ -22,23 +22,19 @@ import { useShownErrors } from './useShownErrors'
 interface Props {
   /** The category being edited, or null for a new one. */
   category: Category | null
-  all: Category[]
   offline: boolean
   onDelete: (category: Category) => void
   onClose: () => void
 }
 
-export function CategoryDrawer({ category, all, offline, onDelete, onClose }: Props) {
+export function CategoryDrawer({ category, offline, onDelete, onClose }: Props) {
   const toast = useToast()
   const [initial] = useState(() => draftFromCategory(category))
   const [draft, setDraft] = useState(initial)
   const [failure, setFailure] = useState<string | null>(null)
   const create = useCreateCategory()
   const update = useUpdateCategory()
-  const errors = validateCategory(
-    draft,
-    all.filter((c) => c.id !== category?.id),
-  )
+  const errors = validateCategory(draft)
   const shown = useShownErrors(errors)
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const ids = parseIds(draft.ids)
@@ -72,13 +68,12 @@ export function CategoryDrawer({ category, all, offline, onDelete, onClose }: Pr
       onClose={onClose}
       footer={(close) => (
         <>
-          {category && (
+          {category && !category.isDefault && (
             <Button
               className="mr-auto"
               variant="danger"
               icon="trash"
-              disabled={offline || category.isDefault}
-              aria-describedby={category.isDefault ? 'default-delete-note' : undefined}
+              disabled={offline}
               onClick={() => {
                 onDelete(category)
               }}
@@ -134,7 +129,7 @@ export function CategoryDrawer({ category, all, offline, onDelete, onClose }: Pr
         <Field
           label="Folder"
           error={shown.error('folder')}
-          hint="Inside the completed folder. Finished jobs of this category go here."
+          hint="Inside the completed folder. Finished jobs of this category go here; empty puts them straight into the completed folder."
         >
           {(f) => (
             <Input
@@ -191,7 +186,7 @@ export function CategoryDrawer({ category, all, offline, onDelete, onClose }: Pr
           </ul>
         )}
         {category?.isDefault && (
-          <p id="default-delete-note" className="text-xs text-muted">
+          <p className="text-xs text-muted">
             The Default category can't be deleted. Jobs from deleted categories move to it.
           </p>
         )}

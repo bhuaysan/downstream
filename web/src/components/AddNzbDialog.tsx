@@ -1,5 +1,6 @@
 import { useRef, useState, type ChangeEvent } from 'react'
 
+import { ApiError } from '../api/client'
 import { useAddNzb } from '../api/mutations'
 import { useCategories } from '../api/queries'
 import { useConnection } from '../api/useConnection'
@@ -32,12 +33,16 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
   const [url, setUrl] = useState(initial.url ?? '')
   const [category, setCategory] = useState<string | null>(null)
   const [paused, setPaused] = useState(false)
-  const [results, setResults] = useState<ReadonlyMap<string, ResultItem>>(new Map())
-  const [failure, setFailure] = useState<string | null>(null)
+  // The daemon answers one item per uploaded file, in upload order.
+  const [results, setResults] = useState<ReadonlyMap<File, ResultItem>>(new Map())
+  const [urlResult, setUrlResult] = useState<ResultItem | null>(null)
+  // A whole-request failure (400, 413, 415, or status 0 when Downstream
+  // could not be reached): nothing was added.
+  const [failure, setFailure] = useState<Error | null>(null)
 
   const list = categories.data ?? []
   const effectiveCategory = category ?? list.find((c) => c.isDefault)?.name ?? 'Default'
-  const pending = files.filter((f) => !results.get(f.name)?.jobId)
+  const pending = files.filter((f) => !results.get(f)?.jobId)
   const canSubmit = !offline && (mode === 'files' ? pending.length > 0 : url.trim() !== '')
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
@@ -51,16 +56,39 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
 
   const submit = () => {
     setFailure(null)
+    const sent = mode === 'files' ? pending : []
     const req =
       mode === 'files'
-        ? { files: pending, category: effectiveCategory, paused }
+        ? { files: sent, category: effectiveCategory, paused }
         : { url: url.trim(), category: effectiveCategory, paused }
     add.mutate(req, {
       onSuccess: (res) => {
-        setResults(
-          (current) => new Map([...current, ...res.items.map((i) => [i.name, i] as const)]),
-        )
-        const added = res.items.filter((i) => i.error === null).length
+        // The daemon answers one item per uploaded file, in upload order. A
+        // file without an item was not added: never count it as a success.
+        const missing = (name: string) => ({
+          name,
+          jobId: null,
+          error: 'Downstream sent no result for this file. Check the queue, then try again.',
+        })
+        const items =
+          mode === 'files'
+            ? sent.map((file, i) => res.items[i] ?? missing(file.name))
+            : [res.items[0] ?? missing(url.trim())]
+        if (mode === 'files') {
+          setResults((current) => {
+            const next = new Map(current)
+            sent.forEach((file, i) => {
+              const item = items[i]
+              if (item) {
+                next.set(file, item)
+              }
+            })
+            return next
+          })
+        } else {
+          setUrlResult(items[0] ?? null)
+        }
+        const added = items.filter((i) => i.error === null).length
         if (added > 0) {
           toast.show({
             tone: 'success',
@@ -69,18 +97,18 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
             detail: paused ? 'Paused. Resume it from the queue.' : `In ${effectiveCategory}`,
           })
         }
-        if (added === res.items.length) {
+        if (added === items.length) {
           onClose()
         }
       },
-      onError: (err) => {
-        setFailure(err.message)
-      },
+      onError: setFailure,
     })
   }
 
-  const urlError =
-    mode === 'url' ? (failure ?? [...results.values()][0]?.error ?? undefined) : undefined
+  const unreachable = failure instanceof ApiError && failure.status === 0
+  const outcomes = files.map((f) => results.get(f)).filter((r) => r !== undefined)
+  const addedCount = outcomes.filter((r) => r.jobId !== null).length
+  const failedCount = outcomes.filter((r) => r.error !== null).length
 
   return (
     <Dialog
@@ -137,12 +165,21 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
               ref={fileInput}
               type="file"
               multiple
-              accept=".nzb,application/x-nzb"
+              accept=".nzb,.gz,application/x-nzb"
               onChange={pick}
               className="sr-only"
               tabIndex={-1}
               aria-hidden="true"
             />
+            {failedCount > 0 && (
+              <p role="status" className="text-sm">
+                {addedCount} of {outcomes.length} {outcomes.length === 1 ? 'file' : 'files'} added.{' '}
+                <span className="text-muted">
+                  {failedCount === 1 ? 'The file below says' : 'The files below say'} why{' '}
+                  {failedCount === 1 ? 'it was' : 'they were'} not added.
+                </span>
+              </p>
+            )}
             <FileList
               files={files}
               results={results}
@@ -163,7 +200,7 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
           <Field
             label="Link to an NZB"
             hint="The link must point straight to the NZB file, not to a web page."
-            error={urlError}
+            error={urlResult?.error ?? undefined}
           >
             {({ id, describedBy, invalid }) => (
               <Input
@@ -175,6 +212,7 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
                 placeholder="https://indexer.example/getnzb/…"
                 onChange={(e) => {
                   setUrl(e.target.value)
+                  setUrlResult(null)
                   setFailure(null)
                 }}
               />
@@ -206,12 +244,17 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
           label="Add paused"
           description="The job waits in the queue until you resume it."
         />
-        {failure && mode === 'files' && (
+        {failure && (
           <p role="alert" className="text-sm text-danger">
-            {failure}
+            {failure.message}{' '}
+            <span className="text-muted">
+              {unreachable
+                ? 'Nothing was added. Try again once the connection is back.'
+                : 'Nothing was added.'}
+            </span>
           </p>
         )}
-        {offline && (
+        {offline && !unreachable && (
           <p className="text-sm text-muted">
             Downstream can't be reached right now, so nothing can be added yet.
           </p>

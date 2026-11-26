@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import { putSnapshot, removeJob, setPaused, upsertJob } from './cache'
 import { queryKeys } from './queryKeys'
-import type { AddNzbRequest, GrabRequest, SearchSort } from './types'
+import type { AddNzbRequest, GrabRequest, RetryStage, SearchSort } from './types'
 import { useApi } from './useApi'
 
 // Queue, history and search writes. The event stream usually delivers the
@@ -61,7 +61,7 @@ export function useRetryJob() {
   const api = useApi()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { historyId: string; stage?: 'download' | 'repair' | 'extract' }) =>
+    mutationFn: (v: { historyId: string; stage?: RetryStage }) =>
       api.retryJob(v.historyId, { stage: v.stage }),
     onSuccess: async (job) => {
       upsertJob(qc, job)

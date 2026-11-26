@@ -546,7 +546,7 @@ func assertTimestamp(t *testing.T, what, s string) {
 
 var jobKeys = []string{
 	"id", "name", "category", "state", "position", "sizeBytes", "doneBytes", "speed", "etaSeconds",
-	"stageProgress", "missingArticles", "totalArticles", "source", "addedAt",
+	"stageProgress", "missingArticles", "totalArticles", "source", "addedAt", "pausedReason",
 }
 
 // checkJobShape checks the keys and basic types of a Job.

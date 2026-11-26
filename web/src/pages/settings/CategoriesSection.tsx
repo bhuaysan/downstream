@@ -15,6 +15,9 @@ import { SectionError, SectionHeader, SectionSkeleton } from './SettingsStates'
 
 type Editing = Category | 'new' | null
 
+/** An empty folder puts finished jobs straight into the completed folder. */
+const folderLabel = (c: Category): string => (c.folder === '' ? '(top level)' : c.folder)
+
 export function CategoriesSection() {
   const query = useCategories()
   const toast = useToast()
@@ -99,11 +102,11 @@ export function CategoriesSection() {
                     {c.isDefault && <Badge>Default</Badge>}
                   </span>
                   <p className="mt-0.5 truncate font-mono text-2xs text-muted sm:hidden">
-                    {c.folder} · post-process {c.postProcess ? 'on' : 'off'}
+                    {folderLabel(c)} · post-process {c.postProcess ? 'on' : 'off'}
                   </p>
                 </Td>
                 <Td mono muted className="hidden sm:table-cell">
-                  {c.folder}
+                  {folderLabel(c)}
                 </Td>
                 <Td mono muted className="hidden md:table-cell">
                   {c.indexerCategories.length > 0 ? c.indexerCategories.join(', ') : 'None'}
@@ -146,7 +149,6 @@ export function CategoriesSection() {
         <CategoryDrawer
           key={editing === 'new' ? 'new' : editing.id}
           category={editing === 'new' ? null : editing}
-          all={categories}
           offline={offline}
           onDelete={setDeleting}
           onClose={() => {

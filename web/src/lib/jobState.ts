@@ -34,9 +34,23 @@ export function dotFor(state: JobState): 'ok' | 'running' | 'waiting' | 'failed'
   }
 }
 
-/** Jobs that can be paused or resumed by the user. */
+/**
+ * Jobs that can be paused or resumed by the user (docs/api.md, Queue): every
+ * state up to extracting. A cleaning job cannot be paused (409); a paused
+ * post-processing job starts again at verifying when resumed.
+ */
 export function canTogglePause(job: Job): boolean {
-  return job.state === 'queued' || job.state === 'downloading' || job.state === 'paused'
+  switch (job.state) {
+    case 'queued':
+    case 'downloading':
+    case 'verifying':
+    case 'repairing':
+    case 'extracting':
+    case 'paused':
+      return true
+    default:
+      return false
+  }
 }
 
 export function isFinished(state: JobState): boolean {

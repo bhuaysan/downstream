@@ -1,4 +1,4 @@
-import type { HistoryQuery } from '../../api/types'
+import type { Category, HistoryQuery } from '../../api/types'
 import { unquote } from '../../lib/urlParams'
 
 /** The History filters as they live in the URL: ?status=failed&category=TV&text=... */
@@ -50,4 +50,19 @@ export function describeFilters(filters: HistoryFilters): string {
 
 export function toQuery(filters: HistoryFilters): Omit<HistoryQuery, 'cursor'> {
   return { status: filters.status, category: filters.category, text: filters.text }
+}
+
+/**
+ * The category option a URL value stands for. The daemon matches categories
+ * ignoring case, so ?category=tv selects "TV"; an unknown value stays as is.
+ */
+export function categoryOption(
+  category: string | undefined,
+  categories: Category[],
+): string | undefined {
+  if (category === undefined) {
+    return undefined
+  }
+  const wanted = category.toLowerCase()
+  return categories.find((c) => c.name.toLowerCase() === wanted)?.name ?? category
 }

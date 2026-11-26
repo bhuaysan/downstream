@@ -8,30 +8,50 @@ import type {
   ServerTestResult,
 } from '../types'
 
+// Texts from internal/api/servers.go (testConnection, describeConnectionError).
+// Trigger words in the host or name pick an outcome: "bad" (login rejected),
+// "tls", "busy" (too many connections), "down"/"unreach" (unreachable),
+// "partial" (only some connections open).
 export function checkServer(input: ServerInput): ServerTestResult {
-  if (/bad/i.test(input.name) || /bad/i.test(input.host)) {
-    return {
-      ok: false,
-      connections: null,
-      error: 'login-rejected',
-      message: `${input.host} rejected the username or password.`,
-    }
+  const fail = (
+    error: NonNullable<ServerTestResult['error']>,
+    message: string,
+  ): ServerTestResult => ({
+    ok: false,
+    connections: null,
+    error,
+    message,
+  })
+  const text = `${input.name} ${input.host}`
+  if (/bad/i.test(text)) {
+    return fail('login-rejected', 'The server rejected the username or password.')
+  }
+  if (/busy/i.test(text)) {
+    return fail(
+      'too-many-connections',
+      'The server has no free connection for this account. Close other news readers and try again.',
+    )
+  }
+  if (/tls/i.test(input.host)) {
+    return fail(
+      'tls',
+      `The secure connection to ${input.host} failed. Check the port, and that the server's certificate is valid.`,
+    )
   }
   if (/down|unreach/i.test(input.host)) {
-    return {
-      ok: false,
-      connections: null,
-      error: 'unreachable',
-      message: `Could not reach ${input.host}:${String(input.port)}. Check the host name and port.`,
-    }
+    return fail(
+      'unreachable',
+      `Could not connect to ${input.host} on port ${String(input.port)}. Check the host and port.`,
+    )
   }
-  const connections = Math.min(input.connections, 30)
-  return {
-    ok: true,
-    connections,
-    error: null,
-    message: `Connected and logged in with ${String(connections)} connections.`,
-  }
+  const opened = /partial/i.test(text)
+    ? Math.max(1, Math.ceil(input.connections * 0.75) - 1)
+    : input.connections
+  const message =
+    opened < input.connections
+      ? `Connected and logged in, but only ${String(opened)} of ${String(input.connections)} connections opened.`
+      : `Connected and logged in with ${String(opened)} ${opened === 1 ? 'connection' : 'connections'}.`
+  return { ok: true, connections: opened, error: null, message }
 }
 
 const sub = (id: number, name: string) => ({ id, name })
@@ -75,27 +95,30 @@ export const standardCaps: IndexerCaps = {
   ],
 }
 
+// Texts from internal/api/indexers.go (indexerTestResult,
+// describeIndexerError). Trigger words in the URL: "bad" (key rejected),
+// "html"/"notnewznab" (not Newznab), "down"/"unreach" (unreachable).
 export function checkIndexer(input: IndexerInput): IndexerTestResult {
+  const fail = (
+    error: NonNullable<IndexerTestResult['error']>,
+    message: string,
+  ): IndexerTestResult => ({
+    ok: false,
+    error,
+    message,
+    caps: null,
+  })
   if (/bad/i.test(input.url)) {
-    return {
-      ok: false,
-      error: 'key-rejected',
-      message: `${input.name} rejected the API key.`,
-      caps: null,
-    }
+    return fail('key-rejected', `${input.name} rejected the API key.`)
   }
-  if (!/^https?:\/\//i.test(input.url)) {
-    return {
-      ok: false,
-      error: 'unreachable',
-      message: 'The address must start with http:// or https://.',
-      caps: null,
-    }
+  if (/html|notnewznab/i.test(input.url)) {
+    return fail(
+      'not-newznab',
+      `${input.name} did not answer like a Newznab indexer. Check the URL.`,
+    )
   }
-  return {
-    ok: true,
-    error: null,
-    message: 'Connected. The indexer supports search, TV and movie search.',
-    caps: standardCaps,
+  if (/down|unreach/i.test(input.url)) {
+    return fail('unreachable', `Could not reach ${input.name}.`)
   }
+  return { ok: true, error: null, message: `Connected to ${input.name}.`, caps: standardCaps }
 }

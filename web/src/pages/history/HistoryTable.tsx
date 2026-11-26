@@ -1,7 +1,7 @@
 import { useEffect, type KeyboardEvent, type Ref } from 'react'
 
 import type { HistoryItem } from '../../api/types'
-import { retryStageFor } from '../../components/jobDetail/retryStage'
+import { primaryRetry } from '../../components/jobDetail/retryLabels'
 import { Table, Th, THead } from '../../components/ui/Table'
 import { HistoryRow } from './HistoryRow'
 import type { RowHandlers } from './rowHandlers'
@@ -56,8 +56,9 @@ export function HistoryTable(props: Props) {
       handlers.onOpen(current)
     } else if (e.key === 'r') {
       e.preventDefault()
-      if (current.status === 'failed' && !disabled) {
-        handlers.onRetry(current, retryStageFor(current.failedStage))
+      const stage = primaryRetry(current.retryStages)
+      if (stage && !disabled) {
+        handlers.onRetry(current, stage)
       }
     } else if (e.key === 'Delete') {
       e.preventDefault()

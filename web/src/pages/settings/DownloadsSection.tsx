@@ -16,24 +16,35 @@ import { useShownErrors } from './useShownErrors'
 const MB = 1024 * 1024
 
 interface Draft {
-  limited: boolean
-  /** Speed limit in MB/s, as typed. */
+  /** Speed limit in MB/s, as typed. Empty or 0 means no limit. */
   mb: string
   cleanup: boolean
 }
 
 function storedDraft(s: DownloadSettings): Draft {
   return {
-    limited: s.speedLimit !== null,
     mb: s.speedLimit === null ? '' : String(Math.round((s.speedLimit / MB) * 10) / 10),
     cleanup: s.cleanupAfterSuccess,
   }
 }
 
+/**
+ * Bytes per second, or null for no limit. An untouched field sends the stored
+ * value back as is: the field shows it rounded, and saving the rounded value
+ * would change or drop a limit the user did not edit.
+ */
+function speedLimit(d: Draft, stored: DownloadSettings): number | null {
+  if (d.mb === storedDraft(stored).mb) {
+    return stored.speedLimit
+  }
+  const bytes = Math.round(Number(d.mb.trim() || '0') * MB)
+  return bytes > 0 ? bytes : null
+}
+
 function validate(d: Draft): Partial<Record<'mb', string>> {
-  const mb = Number(d.mb)
-  if (d.limited && !(d.mb.trim() !== '' && mb > 0 && mb <= 100_000)) {
-    return { mb: 'Enter a speed above 0, like 25.' }
+  const mb = Number(d.mb.trim() || '0')
+  if (!Number.isFinite(mb) || mb < 0 || (mb > 0 && Math.round(mb * MB) === 0)) {
+    return { mb: 'Enter a speed in MB/s, like 25, or leave it empty for no limit.' }
   }
   return {}
 }
@@ -48,13 +59,13 @@ export function DownloadsSection() {
   const shown = useShownErrors(draft ? validate(draft) : {})
 
   const submit = () => {
-    if (!draft || !shown.submit()) {
+    if (!draft || !query.data || !shown.submit()) {
       return
     }
     setFailure(null)
     save.mutate(
       {
-        speedLimit: draft.limited ? Math.round(Number(draft.mb) * MB) : null,
+        speedLimit: speedLimit(draft, query.data),
         cleanupAfterSuccess: draft.cleanup,
       },
       {
@@ -101,37 +112,31 @@ export function DownloadsSection() {
           }}
         >
           <FormError message={failure} />
-          <Switch
-            checked={draft.limited}
-            onChange={(limited) => {
-              form.edit({ ...draft, limited })
-            }}
-            label="Limit download speed"
-            description="Keeps some bandwidth free for other things. Off downloads as fast as your servers allow."
-          />
-          {draft.limited && (
-            <div className="max-w-48">
-              <Field label="Speed limit (MB/s)" error={shown.error('mb')}>
-                {(f) => (
-                  <Input
-                    id={f.id}
-                    mono
-                    inputMode="decimal"
-                    aria-invalid={f.invalid}
-                    aria-describedby={f.describedBy}
-                    value={draft.mb}
-                    placeholder="25"
-                    onChange={(e) => {
-                      form.edit({ ...draft, mb: e.target.value })
-                    }}
-                    onBlur={() => {
-                      shown.touch('mb')
-                    }}
-                  />
-                )}
-              </Field>
-            </div>
-          )}
+          <div className="max-w-56">
+            <Field
+              label="Speed limit (MB/s)"
+              error={shown.error('mb')}
+              hint="Empty or 0 means no limit."
+            >
+              {(f) => (
+                <Input
+                  id={f.id}
+                  mono
+                  inputMode="decimal"
+                  aria-invalid={f.invalid}
+                  aria-describedby={f.describedBy}
+                  value={draft.mb}
+                  placeholder="No limit"
+                  onChange={(e) => {
+                    form.edit({ ...draft, mb: e.target.value })
+                  }}
+                  onBlur={() => {
+                    shown.touch('mb')
+                  }}
+                />
+              )}
+            </Field>
+          </div>
           <Switch
             checked={draft.cleanup}
             onChange={(cleanup) => {

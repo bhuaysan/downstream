@@ -7,16 +7,25 @@ function byPosition(a: Job, b: Job): number {
   return a.position - b.position
 }
 
+/** A finished job leaves the queue; it shows up in the history instead. */
+export function isFinished(state: Job['state']): boolean {
+  return state === 'completed' || state === 'failed'
+}
+
 export function upsertJob(qc: QueryClient, job: Job): void {
-  qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
-    if (!queue) {
-      return queue
-    }
-    const jobs = queue.jobs.some((j) => j.id === job.id)
-      ? queue.jobs.map((j) => (j.id === job.id ? job : j))
-      : [...queue.jobs, job]
-    return { ...queue, jobs: jobs.sort(byPosition) }
-  })
+  if (isFinished(job.state)) {
+    removeJob(qc, job.id)
+  } else {
+    qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
+      if (!queue) {
+        return queue
+      }
+      const jobs = queue.jobs.some((j) => j.id === job.id)
+        ? queue.jobs.map((j) => (j.id === job.id ? job : j))
+        : [...queue.jobs, job]
+      return { ...queue, jobs: jobs.sort(byPosition) }
+    })
+  }
   const key = queryKeys.job(job.id)
   const detail = qc.getQueryData<JobDetail>(key)
   if (detail) {
@@ -72,6 +81,8 @@ export function applyEvent(qc: QueryClient, event: ServerEvent): void {
       break
     case 'history.added':
       void qc.invalidateQueries({ queryKey: queryKeys.historyAll })
+      // The daemon never sends a final job.updated; refetch an open detail.
+      void qc.invalidateQueries({ queryKey: queryKeys.job(event.data.id) })
       break
     case 'search.snapshot':
       putSnapshot(qc, event.data)

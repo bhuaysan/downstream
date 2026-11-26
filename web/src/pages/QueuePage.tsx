@@ -1,14 +1,16 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useRef, useState, type JSX } from 'react'
 
+import { ApiError } from '../api/client'
 import { useCategories, useQueue, useStatus } from '../api/queries'
-import type { Job } from '../api/types'
+import type { Category, Job } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import { useAddNzbDialog } from '../components/addNzbContext'
 import { DeleteJobsDialog } from '../components/DeleteJobsDialog'
 import { JobDetailDrawer } from '../components/JobDetailDrawer'
 import { useJobActions } from '../components/useJobActions'
 import { useQueuePause } from '../components/useQueuePause'
+import { SPEED_WINDOW } from '../lib/sparkPath'
 import { BulkBar, QueueHeader } from './queue/QueueHeader'
 import { SpeedPanel } from './queue/SpeedPanel'
 import { QueueTable } from './queue/QueueTable'
@@ -19,8 +21,11 @@ import {
   QueueSkeleton,
   WarningBanners,
 } from './queue/QueueStates'
-import type { RowHandlers } from './queue/rowHandlers'
+import { useRowHandlers } from './queue/useRowHandlers'
 import { useStateFlash } from './queue/useStateFlash'
+
+/** Stable while categories load, so memoised rows do not re-render. */
+const noCategories: Category[] = []
 
 /** The job id in /queue/<id>, or null on /queue. */
 function jobIdFrom(pathname: string): string | null {
@@ -57,12 +62,11 @@ export function QueuePage(): JSX.Element {
     pause.setPaused(false)
   }
 
-  const handlers: RowHandlers = {
-    onFocus: (id) => {
-      setFocusedId(id)
-      listRef.current?.focus()
-    },
-    onCheck: (id) => {
+  const handlers = useRowHandlers({
+    jobs,
+    actions,
+    setFocusedId,
+    toggleChecked: (id) => {
       setCheckedIds((s) => {
         const next = new Set(s)
         if (!next.delete(id)) {
@@ -71,13 +75,20 @@ export function QueuePage(): JSX.Element {
         return next
       })
     },
-    onOpen: (job) => {
+    open: (job) => {
       void navigate({ to: '/queue/$jobId', params: { jobId: job.id } })
     },
-    onTogglePause: (job) => void actions.togglePause(job),
-    onMove: (job, to) => void actions.move(job, to, jobs?.length ?? 0),
-    onCategory: (job, category) => void actions.setCategory(job, category),
-    onDelete: setDeleting,
+    setDeleting,
+    // The table scrolls the focused row into view itself.
+    focusList: () => {
+      listRef.current?.focus({ preventScroll: true })
+    },
+  })
+  const resumeJob = (id: string) => {
+    const job = jobs?.find((j) => j.id === id)
+    if (job) {
+      void actions.setPaused([job], false)
+    }
   }
 
   return (
@@ -94,12 +105,20 @@ export function QueuePage(): JSX.Element {
           addNzb.open()
         }}
       />
-      <WarningBanners warnings={warnings} paused={paused} onResume={resume} disabled={offline} />
+      <WarningBanners
+        warnings={warnings}
+        paused={paused}
+        onResume={resume}
+        jobIds={jobs?.map((j) => j.id)}
+        onResumeJob={resumeJob}
+        disabled={offline}
+      />
       {paused && !diskFull && <PausedBanner onResume={resume} disabled={offline} />}
 
       {jobs === undefined ? (
         queue.isError ? (
           <QueueError
+            unreachable={queue.error instanceof ApiError && queue.error.status === 0}
             message={queue.error.message}
             onRetry={() => {
               void queue.refetch()
@@ -114,7 +133,7 @@ export function QueuePage(): JSX.Element {
         <div className={offline ? 'flex flex-col gap-3 opacity-60' : 'flex flex-col gap-3'}>
           {status.data && (
             <SpeedPanel
-              samples={status.data.speedHistory}
+              samples={status.data.speedHistory.slice(-SPEED_WINDOW)}
               speed={status.data.speed}
               limit={status.data.speedLimit}
               paused={paused}
@@ -142,7 +161,7 @@ export function QueuePage(): JSX.Element {
             checked={checked}
             flashing={flashing}
             disabled={offline}
-            categories={categories.data ?? []}
+            categories={categories.data ?? noCategories}
             handlers={handlers}
             menuFor={menuFor}
             onMenu={setMenuFor}

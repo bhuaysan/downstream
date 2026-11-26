@@ -31,7 +31,7 @@ export function FilesSection({ files }: { files: JobFile[] }) {
         <THead>
           <tr>
             <Th className="w-full">Name</Th>
-            <Th>Kind</Th>
+            <Th className="hidden sm:table-cell">Kind</Th>
             <Th className="text-right">Size</Th>
             <Th className="text-right">Done</Th>
           </tr>
@@ -42,7 +42,7 @@ export function FilesSection({ files }: { files: JobFile[] }) {
               <Td mono wrap className="max-w-0 whitespace-nowrap" title={f.name}>
                 <MiddleTruncate text={f.name} />
               </Td>
-              <Td muted>
+              <Td muted className="hidden sm:table-cell">
                 {f.heldBack ? <Badge tone="warn">held back</Badge> : kindLabels[f.kind]}
               </Td>
               <Td mono muted className="text-right">
@@ -100,7 +100,7 @@ function MiddleTruncate({ text }: { text: string }) {
   return (
     <span className="flex min-w-0">
       <span className="truncate">{text.slice(0, -tail)}</span>
-      <span className="shrink-0">{text.slice(-tail)}</span>
+      <span className="shrink-0 max-sm:min-w-0 max-sm:truncate">{text.slice(-tail)}</span>
     </span>
   )
 }

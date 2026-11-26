@@ -17,10 +17,13 @@ type handlers struct {
 
 // Error mapping shared by all handlers (docs/api.md "Conventions"): bad
 // JSON or invalid input 400 with a plain message; engine.ErrNotFound and
-// store.ErrNotFound 404; engine.ErrInvalidState 409; engine.ErrNotRunning
-// 503 "Downstream is starting or stopping. Try again in a moment.";
-// anything else 500 "internal error" with the error logged (never with
-// passwords or URLs that carry apikey=). Request bodies are limited with
+// store.ErrNotFound 404 (with the resource's own text where the route names
+// it, else "This no longer exists. Reload and try again."); an unknown API
+// route 404 "There is no such API route."; engine.ErrInvalidState 409;
+// engine.ErrNotRunning 503 "Downstream is starting or stopping. Try again
+// in a moment."; anything else 500 "Something went wrong in Downstream. The
+// log has the details." with the error logged (never with passwords or URLs
+// that carry apikey=). Request bodies are limited with
 // http.MaxBytesReader: 1 MiB for JSON, maxUploadBytes for NZB uploads.
 const (
 	maxJSONBytes   = 1 << 20

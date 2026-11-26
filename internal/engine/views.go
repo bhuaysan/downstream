@@ -33,6 +33,11 @@ type JobView struct {
 	TotalArticles   int
 	Source          store.Source
 	AddedAt         time.Time
+	// PausedReason is a plain sentence why the engine paused the job on
+	// its own because its files changed on disk (distrust); "" for a job
+	// the user paused or one that is not paused. Resuming clears it. It
+	// is kept in memory only.
+	PausedReason string
 }
 
 // QueueView is the whole queue.
@@ -65,6 +70,9 @@ type JobDetailView struct {
 	OutputPath    string
 	FailureReason string
 	FailureOutput string
+	// RetryStages are the retries that can help a failed job, in the
+	// order download, repair, extract (RetryStages); empty otherwise.
+	RetryStages []RetryStage
 }
 
 // ServerUsageView is what one server delivered for one job.
@@ -85,6 +93,9 @@ const (
 	WarnServerUnreachable WarningKind = "server-unreachable"
 	WarnDiskLow           WarningKind = "disk-low"
 	WarnDiskFull          WarningKind = "disk-full"
+	// WarnJobPaused: the engine paused a job on its own because its files
+	// changed on disk. One per such job, with JobID set.
+	WarnJobPaused WarningKind = "job-paused"
 )
 
 // Warning is one status bar warning.
@@ -95,6 +106,8 @@ type Warning struct {
 	Message string
 	// ServerID is set for server warnings.
 	ServerID string
+	// JobID is set for WarnJobPaused.
+	JobID string
 }
 
 // StatusView is the global status, the engine's form of Status in
@@ -106,8 +119,11 @@ type StatusView struct {
 	JobsActive     int
 	QueueLeftBytes int64
 	ETA            *time.Duration
-	// CurrentStage is the state of the job at the top of the queue, ""
-	// when the queue is empty.
+	// JobsActive counts the jobs in an active state (downloading through
+	// cleaning); QueueLeftBytes is what is left to download of every job
+	// in the queue, paused ones included.
+	// CurrentStage is the state of the first job in queue order that is
+	// in an active state, "" when none is.
 	CurrentStage store.JobState
 	DownloadPath string
 	// FreeBytes is the free space of DownloadPath, -1 when unknown (on
@@ -139,6 +155,7 @@ func jobViewOf(rec store.Job) JobView {
 // view returns the live view of a job. The caller holds Engine.mu.
 func (j *job) view() JobView {
 	v := jobViewOf(j.rec)
+	v.PausedReason = j.pausedReason
 	v.Speed = j.speed()
 	v.StageProgress = j.stage()
 	if j.rec.State == store.StateDownloading {

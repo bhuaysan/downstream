@@ -5,12 +5,12 @@ import { useIndexers } from '../../api/queries'
 import { useCreateIndexer, useTestIndexer } from '../../api/settingsMutations'
 import type { IndexerTestResult } from '../../api/types'
 import { Button } from '../../components/ui/Button'
-import { useToast } from '../../components/ui/toastContext'
 import { IndexerFields } from '../settings/IndexerFields'
 import { draftFromIndexer, hostOf, indexerInput, validateIndexer } from '../settings/indexerForm'
 import { FormError } from '../settings/SettingsStates'
-import { IndexerTestOutcome } from '../settings/TestOutcomes'
+import { IndexerTestOutcome, TestRunError } from '../settings/TestOutcomes'
 import { useShownErrors } from '../settings/useShownErrors'
+import { useTested } from '../settings/useTested'
 import { OfflineNote, SavedNote, StepHeading } from './parts'
 
 interface Props {
@@ -20,20 +20,19 @@ interface Props {
 }
 
 export function IndexerStep({ offline, onBack, onNext }: Props) {
-  const toast = useToast()
   const { data: indexers } = useIndexers()
   // Read once: after saving, the list changes before the step does.
   const [saved] = useState(() => indexers?.[0])
   const [draft, setDraft] = useState(() => draftFromIndexer(null))
-  const [tested, setTested] = useState<{ key: string; result: IndexerTestResult } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const create = useCreateIndexer()
   const test = useTestIndexer()
   const errors = validateIndexer(draft, false)
   const shown = useShownErrors(errors)
 
-  const key = JSON.stringify([draft.url.trim(), draft.apiKey.trim()])
-  const result = tested?.key === key ? tested.result : null
+  const key = JSON.stringify([draft.name.trim(), draft.url.trim(), draft.apiKey.trim()])
+  const tested = useTested<IndexerTestResult>(key)
+  const result = tested.result
 
   if (saved) {
     return (
@@ -59,11 +58,9 @@ export function IndexerStep({ offline, onBack, onNext }: Props) {
       { input: indexerInput(draft) },
       {
         onSuccess: (r) => {
-          setTested({ key, result: r })
+          tested.passed(r)
         },
-        onError: (e) => {
-          toast.show({ tone: 'error', title: 'The test could not run', detail: e.message })
-        },
+        onError: tested.failed,
       },
     )
   }
@@ -113,7 +110,8 @@ export function IndexerStep({ offline, onBack, onNext }: Props) {
             Test
           </Button>
         </div>
-        {result && <IndexerTestOutcome result={result} name={draft.name.trim()} />}
+        {tested.error !== null && <TestRunError message={tested.error} />}
+        {result && <IndexerTestOutcome result={result} />}
       </div>
       {offline && <OfflineNote />}
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">

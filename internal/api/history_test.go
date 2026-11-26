@@ -21,7 +21,7 @@ import (
 
 var historyItemKeys = []string{
 	"id", "name", "category", "status", "sizeBytes", "finishedAt", "durationSeconds",
-	"outputPath", "failureReason", "failedStage",
+	"outputPath", "failureReason", "failedStage", "retryStages",
 }
 
 // histSpec describes a finished job that seedHistory creates.
@@ -356,8 +356,8 @@ func TestHistoryBadQuery(t *testing.T) {
 	}
 }
 
-// store.MaxHistoryLimit: a limit above 200 is capped, not an error;
-// store.DefaultHistoryLimit: no limit means 50 (handler passes 0).
+// store.MaxHistoryLimit: 200 is the largest limit (above it is a 400, see
+// TestHistoryLimitOutOfRange); store.DefaultHistoryLimit: no limit means 50 (handler passes 0).
 func TestHistoryLimitCapAndDefault(t *testing.T) {
 	env := newEnv(t, envOpts{notRunning: true})
 	const total = 205
@@ -365,8 +365,8 @@ func TestHistoryLimitCapAndDefault(t *testing.T) {
 		env.seedHistory(t, histSpec{name: fmt.Sprintf("bulk-%03d", i), at: histBase.Add(time.Duration(i) * time.Second)})
 	}
 
-	t.Run("limit above the maximum is capped to 200", func(t *testing.T) {
-		p := env.history(t, "limit=1000")
+	t.Run("the maximum limit is 200", func(t *testing.T) {
+		p := env.history(t, "limit=200")
 		if len(p.Items) != 200 {
 			t.Errorf("len(items) = %d, want 200", len(p.Items))
 		}
@@ -777,9 +777,9 @@ func TestHistoryAndCategoryRoutesRequireAPIKey(t *testing.T) {
 }
 
 // With the valid key every route above exists: neither 405 (method not
-// registered) nor the router's generic "not found" (path not registered). A
-// handler may answer 404, but then with its own message; a bare "not found"
-// is what chi's NotFound and the unmapped store.ErrNotFound both produce.
+// registered) nor the router's unknown-route text (path not registered). A
+// handler may answer 404, but then with its own message, not the generic
+// fallback of an unmapped store.ErrNotFound.
 func TestHistoryAndCategoryRoutesAreRegistered(t *testing.T) {
 	for _, rt := range historyCategoryRoutes {
 		t.Run(rt.method+" "+rt.path, func(t *testing.T) {
@@ -803,7 +803,11 @@ func TestHistoryAndCategoryRoutesAreRegistered(t *testing.T) {
 			if err := json.Unmarshal(res.Body, &obj); err != nil {
 				return
 			}
-			if msg, ok := obj["error"].(string); ok && strings.EqualFold(msg, "not found") {
+			msg, _ := obj["error"].(string)
+			switch {
+			case strings.EqualFold(msg, "not found"),
+				msg == "There is no such API route.",
+				msg == "This no longer exists. Reload and try again.":
 				t.Errorf("status %d with the generic message %q: the route is missing or its handler does not name what is missing", res.Status, msg)
 			}
 		})

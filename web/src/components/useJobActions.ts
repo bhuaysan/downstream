@@ -1,3 +1,4 @@
+import { ApiError } from '../api/client'
 import { useDeleteJob, useUpdateJob } from '../api/mutations'
 import type { Job } from '../api/types'
 import { canTogglePause } from '../lib/jobState'
@@ -28,7 +29,12 @@ export function useJobActions() {
     toast.show({
       tone: 'error',
       title,
-      detail: err instanceof Error ? err.message : 'Try again in a moment.',
+      detail:
+        err instanceof ApiError && err.status === 0
+          ? `${err.message} Try again once the connection is back.`
+          : err instanceof Error
+            ? err.message
+            : 'Try again in a moment.',
     })
   }
 

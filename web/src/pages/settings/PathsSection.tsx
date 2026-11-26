@@ -66,6 +66,9 @@ const fields: { key: PathField; label: string; hint: string }[] = [
 ]
 
 function PathStatus({ info, current }: { info: PathInfo | null; current: string }) {
+  if (current.trim() === '') {
+    return null
+  }
   if (info === null || info.path !== current.trim()) {
     return <span>Free space and write access are checked when you save.</span>
   }

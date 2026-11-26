@@ -106,7 +106,7 @@ func (h *handlers) updateServer(w http.ResponseWriter, r *http.Request) {
 	}
 	s, err := h.deps.Store.UpdateServer(r.Context(), chi.URLParam(r, "id"), in.toStore())
 	if err != nil {
-		h.fail(w, r, fmt.Errorf("update server: %w", err))
+		h.failGone(w, r, fmt.Errorf("update server: %w", err), msgServerGone)
 		return
 	}
 	if err := h.reloadServers(r); err != nil {
@@ -119,7 +119,7 @@ func (h *handlers) updateServer(w http.ResponseWriter, r *http.Request) {
 // deleteServer serves DELETE /api/servers/{id}: store, ReloadServers, 204.
 func (h *handlers) deleteServer(w http.ResponseWriter, r *http.Request) {
 	if err := h.deps.Store.DeleteServer(r.Context(), chi.URLParam(r, "id")); err != nil {
-		h.fail(w, r, fmt.Errorf("delete server: %w", err))
+		h.failGone(w, r, fmt.Errorf("delete server: %w", err), msgServerGone)
 		return
 	}
 	if err := h.reloadServers(r); err != nil {
@@ -129,6 +129,10 @@ func (h *handlers) deleteServer(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// msgServerBusyTest is the message of a saved-server test that found no
+// free connection: Downstream itself may hold them all.
+const msgServerBusyTest = "The server allows no more connections right now. Downstream or another news reader is using them, so this test could not open its own."
+
 // testServer serves POST /api/servers/{id}/test: runs nntp.TestConnections
 // with the server's connection count on the stored server; a passing test
 // returns ok with the number of connections that opened and the message
@@ -137,19 +141,28 @@ func (h *handlers) deleteServer(w http.ResponseWriter, r *http.Request) {
 // ok). It saves the status (ok, login-failed or
 // unreachable) with the test time, calls ReloadServers when the status
 // changed, and returns 200 with serverTestResultDTO even when the test
-// fails. Error codes: nntp.ErrAuthFailed and ErrInsecureAuth
-// "login-rejected"; ErrTooManyConnections "too-many-connections"; TLS
-// handshake and certificate errors "tls"; everything else "unreachable".
+// fails. A "too-many-connections" result is the exception: the engine's own
+// connections can fill the provider's limit (docs/ui-integration.md G6), so
+// it says nothing about the server. Then the stored status and lastTestedAt
+// stay unchanged, nothing is reloaded and the message is msgServerBusyTest.
+// Error codes: nntp.ErrAuthFailed and ErrInsecureAuth "login-rejected";
+// ErrTooManyConnections "too-many-connections"; TLS handshake and
+// certificate errors "tls"; everything else "unreachable".
 // The message is plain language for the UI and never contains the
 // password.
 func (h *handlers) testServer(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	srv, err := h.deps.Store.Server(r.Context(), id)
 	if err != nil {
-		h.fail(w, r, fmt.Errorf("read server %s: %w", id, err))
+		h.failGone(w, r, fmt.Errorf("read server %s: %w", id, err), msgServerGone)
 		return
 	}
 	res := h.testConnection(r, srv)
+	if res.Error != nil && *res.Error == errCodeTooManyConns {
+		res.Message = msgServerBusyTest
+		writeJSON(w, http.StatusOK, res)
+		return
+	}
 
 	status := store.ServerUnreachable
 	switch {
@@ -256,7 +269,8 @@ func plural(n int, noun string) string {
 // isTLSError reports whether err is a TLS handshake or certificate error.
 func isTLSError(err error) bool {
 	var (
-		recordHeader *tls.RecordHeaderError
+		recordHeader tls.RecordHeaderError
+		recordHdrPtr *tls.RecordHeaderError
 		certVerify   *tls.CertificateVerificationError
 		alert        tls.AlertError
 		unknownAuth  x509.UnknownAuthorityError
@@ -264,6 +278,7 @@ func isTLSError(err error) bool {
 		certInvalid  x509.CertificateInvalidError
 	)
 	return errors.As(err, &recordHeader) ||
+		errors.As(err, &recordHdrPtr) ||
 		errors.As(err, &certVerify) ||
 		errors.As(err, &alert) ||
 		errors.As(err, &unknownAuth) ||

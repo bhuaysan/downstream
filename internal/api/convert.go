@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -57,6 +58,7 @@ func jobToDTO(v engine.JobView) jobDTO {
 		TotalArticles:   v.TotalArticles,
 		Source:          string(v.Source),
 		AddedAt:         formatTime(v.AddedAt),
+		PausedReason:    stringPtr(v.PausedReason),
 	}
 }
 
@@ -85,7 +87,10 @@ func jobDetailToDTO(d engine.JobDetailView) jobDetailDTO {
 	stages := make([]stageTimingDTO, len(d.Stages))
 	for i, s := range d.Stages {
 		stages[i] = stageTimingDTO{Stage: string(s.Stage), StartedAt: formatTime(s.StartedAt)}
-		if s.Duration > 0 {
+		// A running stage has no duration yet; the terminal stage has none
+		// to wait for, so it shows 0.
+		terminal := s.Stage == store.StateCompleted || s.Stage == store.StateFailed
+		if !s.Open || terminal {
 			secs := s.Duration.Seconds()
 			stages[i].DurationSeconds = &secs
 		}
@@ -105,6 +110,7 @@ func jobDetailToDTO(d engine.JobDetailView) jobDetailDTO {
 		OutputPath:    stringPtr(d.OutputPath),
 		FailureReason: stringPtr(d.FailureReason),
 		FailureOutput: stringPtr(d.FailureOutput),
+		RetryStages:   retryStagesToDTO(d.RetryStages),
 	}
 }
 
@@ -138,7 +144,7 @@ func statusToDTO(s engine.StatusView) statusDTO {
 	warnings := make([]statusWarningDTO, len(s.Warnings))
 	for i, w := range s.Warnings {
 		warnings[i] = statusWarningDTO{
-			Kind: string(w.Kind), Message: w.Message, SubjectID: stringPtr(w.ServerID),
+			Kind: string(w.Kind), Message: w.Message, SubjectID: stringPtr(cmp.Or(w.ServerID, w.JobID)),
 		}
 	}
 	history := make([]int64, len(s.SpeedHistory))
@@ -170,7 +176,17 @@ func historyToDTO(h store.HistoryEntry) historyItemDTO {
 		OutputPath:      stringPtr(h.OutputPath),
 		FailureReason:   stringPtr(h.FailureReason),
 		FailedStage:     stringPtr(string(h.FailedStage)),
+		RetryStages:     retryStagesToDTO(engine.RetryStages(h)),
 	}
+}
+
+// retryStagesToDTO returns the stage names; never nil, so it encodes as [].
+func retryStagesToDTO(stages []engine.RetryStage) []string {
+	out := make([]string, len(stages))
+	for i, s := range stages {
+		out[i] = string(s)
+	}
+	return out
 }
 
 func serverToDTO(s store.Server) serverDTO {
@@ -318,7 +334,7 @@ func resultToDTO(r search.Result) searchResultDTO {
 		sources[i] = releaseSourceDTO{
 			IndexerID:   src.IndexerID,
 			IndexerName: src.IndexerName,
-			PublishedAt: formatTime(src.Item.PostedAt),
+			PublishedAt: timePtr(src.Item.PostedAt),
 			DetailsURL:  stringPtr(src.Item.DetailsURL),
 			Category:    src.CategoryName,
 		}
@@ -331,7 +347,7 @@ func resultToDTO(r search.Result) searchResultDTO {
 		ID:                r.ID,
 		Title:             r.Title,
 		SizeBytes:         r.Size,
-		PublishedAt:       formatTime(r.PublishedAt),
+		PublishedAt:       timePtr(r.PublishedAt),
 		Sources:           sources,
 		Info:              releaseInfoToDTO(r.Info),
 		SuggestedCategory: r.SuggestedCategory,

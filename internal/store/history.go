@@ -25,6 +25,10 @@ type HistoryEntry struct {
 	// FailureOutput is the raw tool output of the failed stage. It is
 	// saved in jobs.failure_output, not in the history table.
 	FailureOutput string
+	// Damaged reports whether a delivered segment of the job was damaged
+	// (job_files.damaged_segments). Read by HistoryEntry and ListHistory;
+	// FinishJob ignores it.
+	Damaged bool
 }
 
 // StageTiming is one stage a job went through.
@@ -33,6 +37,10 @@ type StageTiming struct {
 	StartedAt time.Time
 	// Duration is 0 while the stage is running.
 	Duration time.Duration
+	// Open reports that the stage has no saved duration yet: it is
+	// running, or it is the terminal stage (completed or failed) that
+	// nothing closes.
+	Open bool
 }
 
 // LogEntry is one line of a job's stage log.
@@ -53,6 +61,22 @@ type LogEntry struct {
 // missing. Unknown job: ErrNotFound; a job that already left the queue:
 // ErrConflict.
 func (s *Store) FinishJob(ctx context.Context, h HistoryEntry) error {
+	return s.FinishJobWithDamage(ctx, h, nil)
+}
+
+// FileDamage is the number of delivered segments of one job file whose
+// data was damaged.
+type FileDamage struct {
+	FileID  int64
+	Damaged int
+}
+
+// FinishJobWithDamage is FinishJob that also saves the damaged counts of
+// the job's files (job_files.damaged_segments) in the same transaction, so
+// HistoryEntry.Damaged reads what the job ended with even when no
+// checkpoint saved the counts before. It writes only these counts, never
+// the done or missing bitmaps. A file of another job is not touched.
+func (s *Store) FinishJobWithDamage(ctx context.Context, h HistoryEntry, files []FileDamage) error {
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var pos sql.NullInt64
 		if err := tx.QueryRowContext(ctx, "SELECT position FROM jobs WHERE id = ?", h.JobID).Scan(&pos); err != nil {
@@ -67,6 +91,13 @@ func (s *Store) FinishJob(ctx context.Context, h HistoryEntry) error {
 			h.Status, formatTime(h.FinishedAt), h.FailureReason, h.FailureOutput, h.OutputPath,
 			h.Status, h.JobID); err != nil {
 			return fmt.Errorf("update job: %w", err)
+		}
+		for _, f := range files {
+			if _, err := tx.ExecContext(ctx,
+				"UPDATE job_files SET damaged_segments = ? WHERE id = ? AND job_id = ?",
+				f.Damaged, f.FileID, h.JobID); err != nil {
+				return fmt.Errorf("save damaged count of file %d: %w", f.FileID, err)
+			}
 		}
 		if err := renumberQueue(ctx, tx); err != nil {
 			return err
@@ -165,6 +196,7 @@ func (s *Store) JobStages(ctx context.Context, jobID string) ([]StageTiming, err
 			return nil, fmt.Errorf("stages of job %s: %w", jobID, err)
 		}
 		st.Duration = time.Duration(math.Round(dur.Float64 * float64(time.Second)))
+		st.Open = !dur.Valid
 		out = append(out, st)
 	}
 	if err := rows.Err(); err != nil {

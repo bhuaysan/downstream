@@ -16,8 +16,9 @@ import {
   validateServer,
 } from './serverForm'
 import { FormError } from './SettingsStates'
-import { ServerTestOutcome } from './TestOutcomes'
+import { ServerTestOutcome, TestRunError } from './TestOutcomes'
 import { useShownErrors } from './useShownErrors'
+import { useTested } from './useTested'
 
 interface Props {
   /** The server being edited, or null for a new one. */
@@ -36,7 +37,6 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
     server ? draftFromServer(server) : newServerDraft(nextPriority),
   )
   const [draft, setDraft] = useState(initial)
-  const [tested, setTested] = useState<{ key: string; result: ServerTestResult } | null>(null)
   const [asking, setAsking] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const create = useCreateServer()
@@ -46,28 +46,32 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
   const shown = useShownErrors(errors)
 
   const key = connectionKey(draft)
-  const result = tested?.key === key ? tested.result : null
-  const unchangedAndOk = server?.status === 'ok' && key === connectionKey(initial)
-  const passes = result?.ok === true || unchangedAndOk
+  const tested = useTested<ServerTestResult>(key)
+  const result = tested.result
+  const unchanged = key === connectionKey(initial)
+  const passes = result?.ok === true || (server?.status === 'ok' && unchanged)
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const saving = create.isPending || update.isPending
 
+  // The stored password is only used when the saved server is tested by id,
+  // so changed details need the password typed again (docs/api.md, open points).
+  const needsPassword = server?.hasPassword === true && draft.password === '' && !unchanged
+
   const runTest = () => {
-    if (errors.host !== undefined || errors.port !== undefined) {
+    if (
+      errors.host !== undefined ||
+      errors.port !== undefined ||
+      errors.connections !== undefined
+    ) {
       shown.submit()
       return
     }
-    test.mutate(
-      { input: serverInput(draft) },
-      {
-        onSuccess: (r) => {
-          setTested({ key, result: r })
-        },
-        onError: (e) => {
-          toast.show({ tone: 'error', title: 'The test could not run', detail: e.message })
-        },
+    test.mutate(server && unchanged ? { id: server.id } : { input: serverInput(draft) }, {
+      onSuccess: (r) => {
+        tested.passed(r)
       },
-    )
+      onError: tested.failed,
+    })
   }
 
   const save = () => {
@@ -151,7 +155,14 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
                 Test connection
               </Button>
             </div>
-            {result && <ServerTestOutcome result={result} draft={draft} />}
+            {needsPassword && !result && (
+              <p className="text-xs text-muted">
+                Type the password again to test the changed details. The stored password is only
+                used for the saved details.
+              </p>
+            )}
+            {tested.error !== null && <TestRunError message={tested.error} />}
+            {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
           </div>
         </form>
       </DrawerShell>

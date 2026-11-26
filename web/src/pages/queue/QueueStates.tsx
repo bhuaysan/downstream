@@ -63,14 +63,26 @@ export function QueueEmpty({ disabled }: { disabled: boolean }) {
   )
 }
 
-export function QueueError({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function QueueError(props: {
+  message: string
+  /** The request never reached Downstream (ApiError status 0). */
+  unreachable: boolean
+  onRetry: () => void
+}) {
+  const { message, unreachable, onRetry } = props
   return (
     <div
       role="alert"
       className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
     >
       <Icon name="alert" size={14} className="text-danger" />
-      The queue could not be loaded: {message}
+      {unreachable ? (
+        <span>
+          {message} <span className="text-muted">The queue loads once the connection is back.</span>
+        </span>
+      ) : (
+        <span>The queue could not be loaded: {message}</span>
+      )}
       <Button size="sm" icon="retry" onClick={onRetry}>
         Try again
       </Button>
@@ -119,6 +131,11 @@ const followUp: Record<WarningKind, { text: string; settings: boolean; severe: b
     settings: true,
     severe: false,
   },
+  'job-paused': {
+    text: 'Check the files of the job, then resume it.',
+    settings: false,
+    severe: false,
+  },
 }
 
 /** Warnings from the status stream: what happened, what Downstream did, what to do. */
@@ -126,6 +143,9 @@ export function WarningBanners(props: {
   warnings: StatusWarning[]
   paused: boolean
   onResume: () => void
+  /** Jobs in the queue, so a job-paused warning only offers "Resume job" for a job that is there. */
+  jobIds: string[] | undefined
+  onResumeJob: (id: string) => void
   disabled: boolean
 }) {
   const navigate = useNavigate()
@@ -133,6 +153,10 @@ export function WarningBanners(props: {
     <>
       {props.warnings.map((w) => {
         const info = followUp[w.kind]
+        const pausedJob =
+          w.kind === 'job-paused' && w.subjectId !== null && props.jobIds?.includes(w.subjectId)
+            ? w.subjectId
+            : null
         const tone = info.severe ? 'border-danger/40 bg-danger/10' : 'border-warn/40 bg-warn/10'
         return (
           <div
@@ -145,7 +169,9 @@ export function WarningBanners(props: {
               size={14}
               className={`mt-[3px] shrink-0 ${info.severe ? 'text-danger' : 'text-warn'}`}
             />
-            <span className="min-w-0 flex-1">
+            {/* Release names have no spaces: let them break anywhere, and push
+                the buttons onto their own line on narrow screens. */}
+            <span className="min-w-0 flex-1 basis-56 wrap-anywhere">
               {w.message} <span className="text-muted">{info.text}</span>
             </span>
             {w.kind === 'disk-full' && props.paused && (
@@ -157,6 +183,18 @@ export function WarningBanners(props: {
                 onClick={props.onResume}
               >
                 Resume
+              </Button>
+            )}
+            {pausedJob !== null && (
+              <Button
+                size="sm"
+                icon="play"
+                disabled={props.disabled}
+                onClick={() => {
+                  props.onResumeJob(pausedJob)
+                }}
+              >
+                Resume job
               </Button>
             )}
             {info.settings && (

@@ -1,7 +1,7 @@
 import { useTestServer, useUpdateServer } from '../../api/settingsMutations'
 import type { Server } from '../../api/types'
 import { useToast } from '../../components/ui/toastContext'
-import { inputFromServer } from './serverForm'
+import { inputFromServer, isPartial } from './serverForm'
 
 /** Actions on saved servers that do not need the form. `servers` is in priority order. */
 export function useServerActions(servers: Server[]) {
@@ -44,9 +44,9 @@ export function useServerActions(servers: Server[]) {
       toast.show(
         r.ok
           ? {
-              tone: 'success',
+              tone: isPartial(r, server.connections) ? 'info' : 'success',
               title: `${server.name} works`,
-              detail: `Connected and logged in with ${String(r.connections ?? 0)} connections.`,
+              detail: r.message,
             }
           : { tone: 'error', title: `${server.name} failed the test`, detail: r.message },
       )

@@ -19,14 +19,15 @@ import (
 )
 
 const (
-	errHistoryGone = "This item is no longer in the history."
-	msgJobInQueue  = "The job is still in the queue. Remove it from the queue instead."
-	msgCannotRetry = "This job cannot be retried from that step. Only failed jobs can be retried, and not from a later step than the one that failed."
-	msgJobDamaged  = "The stored job is damaged and cannot be retried."
+	errHistoryGone     = "This item is no longer in the history."
+	msgJobInQueue      = "The job is still in the queue. Remove it from the queue instead."
+	msgCannotRetry     = "This job cannot be retried from that step. Only failed jobs can be retried, and not from a later step than the one that failed."
+	msgDownloadDamaged = "Downloading again cannot help: some articles of this job arrived damaged and would fail again."
+	msgJobDamaged      = "The stored job is damaged and cannot be retried."
 )
 
 // listHistory serves GET /api/history: a historyPageDTO. Invalid status,
-// limit or cursor are 400.
+// limit (not a whole number from 1 to 200) or cursor are 400.
 func (h *handlers) listHistory(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.HistoryFilter{
@@ -43,8 +44,8 @@ func (h *handlers) listHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			writeError(w, http.StatusBadRequest, "limit must be a positive whole number.")
+		if err != nil || n < 1 || n > store.MaxHistoryLimit {
+			writeError(w, http.StatusBadRequest, "limit must be a whole number from 1 to 200.")
 			return
 		}
 		f.Limit = n
@@ -123,12 +124,14 @@ func (h *handlers) failHistory(w http.ResponseWriter, r *http.Request, err error
 	}
 }
 
-// removeJobFiles deletes the files of a finished job. A path that is not
-// inside the configured completed or incomplete folder is left alone and
-// logged: both values come from the database, not from the request, but a
-// moved or edited path must never make us delete something else.
+// removeJobFiles deletes the files of a finished job. The folders are the
+// ones in effect (engine PathsInEffect): the saved paths, or the defaults
+// under the data dir when none were saved. A path that is not inside the
+// completed or incomplete folder in effect is left alone and logged: both
+// values come from the database, not from the request, but a moved or
+// edited path must never make us delete something else.
 func (h *handlers) removeJobFiles(r *http.Request, entry store.HistoryEntry, job store.Job) error {
-	paths, err := h.deps.Store.Paths(r.Context())
+	paths, err := h.deps.Engine.PathsInEffect(r.Context())
 	if err != nil {
 		return fmt.Errorf("read paths: %w", err)
 	}
@@ -182,7 +185,8 @@ func inside(root, target string) bool {
 // {"stage": "download"|"repair"|"extract"} body (empty body or no stage:
 // "download"): 200 with the requeued jobDTO, 400 for an unknown stage,
 // 404 for an unknown job, 409 when the job is not failed or the stage is
-// later than where it failed.
+// not in its retryStages (engine.RetryStages); a download refused only
+// because of damaged articles has its own message.
 func (h *handlers) retryHistory(w http.ResponseWriter, r *http.Request) {
 	var in retryInputDTO
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBytes)
@@ -212,6 +216,10 @@ func (h *handlers) retryHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, engine.ErrJobDamaged) {
 		writeError(w, http.StatusConflict, msgJobDamaged)
+		return
+	}
+	if errors.Is(err, engine.ErrDownloadDamaged) {
+		writeError(w, http.StatusConflict, msgDownloadDamaged)
 		return
 	}
 	if errors.Is(err, engine.ErrInvalidState) {

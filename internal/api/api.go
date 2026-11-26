@@ -39,7 +39,9 @@ type Searcher interface {
 type Deps struct {
 	Logger *slog.Logger
 	// APIKey must be sent in the X-Api-Key header for every /api route
-	// except /api/health.
+	// except /api/health, /api/session login and logout. A browser may
+	// send a session cookie minted from it instead (see session.go); a
+	// present X-Api-Key header always decides alone.
 	APIKey string
 	// UI serves all paths outside /api.
 	UI http.Handler
@@ -69,21 +71,28 @@ func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, logRequests(d.Logger), recoverPanics(d.Logger))
 
-	r.Mount("/api", apiRouter(d))
+	cop := http.NewCrossOriginProtection()
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusForbidden, "This request came from another website and was blocked.")
+	}))
+	r.Mount("/api", cop.Handler(apiRouter(d)))
 	r.Handle("/*", d.UI)
 	return r
 }
 
 func apiRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
-	auth := requireAPIKey(d.APIKey)
+	auth := requireAuth(d.APIKey)
 
 	r.Get("/health", handleHealth)
 
 	h := &handlers{deps: d, log: d.Logger}
+	r.Post("/session", h.login)
+	r.Delete("/session", h.logout)
 	r.Group(func(r chi.Router) {
 		r.Use(auth)
 
+		r.Get("/session", h.getSession)
 		r.Get("/status", h.getStatus)
 		r.Get("/tools", h.getTools)
 		r.Get("/events", h.events)
@@ -96,6 +105,8 @@ func apiRouter(d Deps) http.Handler {
 		r.Post("/nzb", h.addNZB)
 		r.Get("/settings/downloads", h.getDownloadSettings)
 		r.Put("/settings/downloads", h.putDownloadSettings)
+		r.Get("/settings/paths", h.getPaths)
+		r.Put("/settings/paths", h.putPaths)
 
 		r.Get("/history", h.listHistory)
 		r.Post("/history/{id}/retry", h.retryHistory)
@@ -131,7 +142,7 @@ func apiRouter(d Deps) http.Handler {
 	// Unknown routes also require the key, so callers without one cannot
 	// probe which endpoints exist.
 	r.NotFound(auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
+		writeError(w, http.StatusNotFound, msgNoSuchRoute)
 	})).ServeHTTP)
 	r.MethodNotAllowed(auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -143,13 +154,22 @@ func handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// requireAPIKey rejects requests whose X-Api-Key header does not match key.
-func requireAPIKey(key string) func(http.Handler) http.Handler {
+// requireAuth accepts a request with the right X-Api-Key header or, when the
+// header is absent, a valid session cookie. A present header decides alone,
+// even when empty. An empty key never authenticates.
+func requireAuth(key string) func(http.Handler) http.Handler {
 	want := []byte(key)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			got := []byte(r.Header.Get("X-Api-Key"))
-			if len(want) == 0 || subtle.ConstantTimeCompare(got, want) != 1 {
+			ok := false
+			if len(want) > 0 {
+				if hdr, present := r.Header["X-Api-Key"]; present {
+					ok = len(hdr) == 1 && subtle.ConstantTimeCompare([]byte(hdr[0]), want) == 1
+				} else if c, err := r.Cookie(sessionCookieKey); err == nil {
+					ok = validSession(key, c.Value, time.Now())
+				}
+			}
+			if !ok {
 				writeError(w, http.StatusUnauthorized, "missing or invalid API key")
 				return
 			}
@@ -208,7 +228,7 @@ func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 					"path", r.URL.Path,
 					"stack", string(debug.Stack()),
 				)
-				writeError(w, http.StatusInternalServerError, "internal error")
+				writeError(w, http.StatusInternalServerError, msgInternal)
 			}(r.Context())
 			next.ServeHTTP(w, r)
 		})

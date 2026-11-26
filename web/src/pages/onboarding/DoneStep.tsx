@@ -21,8 +21,14 @@ export function DoneStep() {
       </StepHeading>
       <div className="flex flex-col gap-2 text-sm text-muted">
         <p>
-          Finished downloads go to{' '}
-          <span className="font-mono break-all text-fg">{paths?.completed.path ?? '…'}</span>.{' '}
+          {paths ? (
+            <>
+              Finished downloads go to{' '}
+              <span className="font-mono break-all text-fg">{paths.completed.path}</span>.
+            </>
+          ) : (
+            'Finished downloads go to the completed folder.'
+          )}{' '}
           <Link to="/settings/$section" params={{ section: 'paths' }} className={link}>
             Change this in Settings › Paths
           </Link>

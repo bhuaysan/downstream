@@ -1,20 +1,20 @@
 import { cn } from '../lib/cn'
-import { linePath, speedScaleMax } from '../lib/sparkPath'
+import { linePath, SPEED_WINDOW, speedScaleMax } from '../lib/sparkPath'
 
 const W = 48
 const H = 14
 
 // The last minute of download speed as a tiny line next to the speed in the
 // status line. Decorative: the number beside it already says the value.
-export function SpeedSparkline({
-  samples,
-  limit,
-  className,
-}: {
+// Fewer than 60 samples (the first minute) start further right; an empty or
+// all-zero history draws nothing or a flat line on the baseline.
+export function SpeedSparkline(props: {
   samples: readonly number[]
   limit: number | null
   className?: string
 }) {
+  const { limit, className } = props
+  const samples = props.samples.slice(-SPEED_WINDOW)
   const max = speedScaleMax(samples, limit)
   return (
     <svg

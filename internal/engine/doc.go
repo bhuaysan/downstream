@@ -13,7 +13,8 @@
 //     is synchronous, so the workers are what fills the pipeline),
 //   - the flusher, which saves a resume checkpoint every FlushInterval,
 //   - the reporter, which publishes status and job progress once a second,
-//   - the watcher, which polls the watch folder when one is set,
+//   - the watcher, which polls the watch folder when one is set;
+//     SetPaths stops it and starts a new one when the folder changes,
 //   - the post-processing goroutine when Deps.PostProc is set (see
 //     "Post-processing").
 //
@@ -22,8 +23,11 @@
 //
 // # Locks
 //
-// The engine has three mutexes, always taken in this order:
+// The engine has four mutexes, always taken in this order:
 //
+//   - the paths mutex serialises SetPaths. SetPaths stops an old watcher
+//     only after it released the command mutex, because the watcher's
+//     AddNZB takes it.
 //   - the command mutex serialises the commands and Run's startup.
 //     Commands that wait for goroutines hold it while they wait:
 //     DeleteJob and ResumeJob for the leases of their job, ReloadServers
