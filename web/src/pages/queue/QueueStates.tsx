@@ -143,10 +143,11 @@ export function WarningBanners(props: {
   warnings: StatusWarning[]
   paused: boolean
   onResume: () => void
-  /** Jobs in the queue, so a job-paused warning only offers actions for a job that is there. */
+  /** Jobs in the queue, so a job-paused warning only offers "Resume job" for a job that is there. */
   jobIds: string[] | undefined
   onResumeJob: (id: string) => void
-  onShowJob: (id: string) => void
+  /** Not used: the banner has one action, and the status line links to the job. */
+  onShowJob?: (id: string) => void
   disabled: boolean
 }) {
   const navigate = useNavigate()
@@ -187,27 +188,16 @@ export function WarningBanners(props: {
               </Button>
             )}
             {pausedJob !== null && (
-              <>
-                <Button
-                  size="sm"
-                  icon="play"
-                  disabled={props.disabled}
-                  onClick={() => {
-                    props.onResumeJob(pausedJob)
-                  }}
-                >
-                  Resume job
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    props.onShowJob(pausedJob)
-                  }}
-                >
-                  Show job
-                </Button>
-              </>
+              <Button
+                size="sm"
+                icon="play"
+                disabled={props.disabled}
+                onClick={() => {
+                  props.onResumeJob(pausedJob)
+                }}
+              >
+                Resume job
+              </Button>
             )}
             {info.settings && (
               <Button
