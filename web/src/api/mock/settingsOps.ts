@@ -19,11 +19,36 @@ import { checkIndexer, checkServer } from './checks'
 import { newId, type MockContext } from './state'
 import { emitStatus } from './status'
 
+// 404 texts follow docs/api.md Conventions ("This server no longer
+// exists."); Go answers a bare "not found" until M5 T3 (G4).
 function notFound(what: string): ApiError {
   return new ApiError(404, `This ${what} no longer exists.`)
 }
 
+function badRequest(message: string): ApiError {
+  return new ApiError(400, message)
+}
+
 // --- Servers -----------------------------------------------------------------
+
+/** internal/api/servers.go validateServerInput: the first invalid field. */
+function validateServer(input: ServerInput): void {
+  const message =
+    input.name === ''
+      ? 'name must not be empty.'
+      : input.host === ''
+        ? 'host must not be empty.'
+        : input.port < 1 || input.port > 65535
+          ? 'port must be between 1 and 65535.'
+          : input.connections < 1 || input.connections > 100
+            ? 'connections must be between 1 and 100.'
+            : input.priority < 0
+              ? 'priority must not be negative.'
+              : null
+  if (message !== null) {
+    throw badRequest(message)
+  }
+}
 
 function serverStatus(server: Server, input: ServerInput): Server['status'] {
   if (!input.enabled) {
@@ -33,6 +58,7 @@ function serverStatus(server: Server, input: ServerInput): Server['status'] {
 }
 
 export function createServer(ctx: MockContext, input: ServerInput): Server {
+  validateServer(input)
   const { password, ...rest } = input
   const server: Server = {
     ...rest,
@@ -47,6 +73,7 @@ export function createServer(ctx: MockContext, input: ServerInput): Server {
 }
 
 export function updateServer(ctx: MockContext, id: string, input: ServerInput): Server {
+  validateServer(input)
   const server = ctx.state.servers.find((s) => s.id === id)
   if (!server) {
     throw notFound('server')
@@ -61,6 +88,9 @@ export function updateServer(ctx: MockContext, id: string, input: ServerInput): 
 }
 
 export function deleteServer(ctx: MockContext, id: string): void {
+  if (!ctx.state.servers.some((s) => s.id === id)) {
+    throw notFound('server')
+  }
   ctx.state.servers = ctx.state.servers.filter((s) => s.id !== id)
   emitStatus(ctx)
 }
@@ -70,6 +100,7 @@ export function testServer(
   target: { id: string } | { input: ServerInput },
 ): ServerTestResult {
   if ('input' in target) {
+    validateServer(target.input)
     return checkServer(target.input)
   }
   const server = ctx.state.servers.find((s) => s.id === target.id)
@@ -77,6 +108,8 @@ export function testServer(
     throw notFound('server')
   }
   const result = checkServer(server)
+  // internal/api/servers.go testServer: login-rejected is login-failed,
+  // every other failure unreachable.
   const failed = result.error === 'login-rejected' ? 'login-failed' : 'unreachable'
   server.status = server.enabled ? (result.ok ? 'ok' : failed) : 'disabled'
   server.lastTestedAt = new Date().toISOString()
@@ -86,12 +119,76 @@ export function testServer(
 
 // --- Indexers ----------------------------------------------------------------
 
+/**
+ * internal/api/indexers.go decodeIndexerInput: trims name and URL, checks
+ * the URL, and moves an apikey query parameter (any case) out of the URL.
+ * The URL's key is used only when the input has no apiKey ("" counts as
+ * none). Returns the cleaned URL and the key to store (undefined keeps
+ * the stored one).
+ */
+function cleanIndexerInput(input: IndexerInput): {
+  name: string
+  url: string
+  apiKey: string | undefined
+} {
+  const name = input.name.trim()
+  if (name === '') {
+    throw badRequest('name must not be empty.')
+  }
+  let url: URL
+  try {
+    url = new URL(input.url.trim())
+  } catch {
+    throw badRequest('url must be an http or https URL with a host.')
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') {
+    throw badRequest('url must be an http or https URL with a host.')
+  }
+  if (url.username !== '' || url.password !== '' || url.search.includes(';')) {
+    throw badRequest(
+      'url must not contain a user name, password or ";". Put the API key in its own field.',
+    )
+  }
+  let apiKey = input.apiKey === '' ? undefined : input.apiKey
+  // Go keeps the URL as typed unless it removes a key from it.
+  let cleaned = input.url.trim()
+  const query = url.search.replace(/^\?/, '')
+  if (query !== '') {
+    let urlKey: string | undefined
+    const kept = query.split('&').filter((part) => {
+      const [rawName = '', rawValue = ''] = part.split(/=(.*)/s)
+      if (safeDecode(rawName).toLowerCase() !== 'apikey') {
+        return true
+      }
+      urlKey ??= safeDecode(rawValue)
+      return false
+    })
+    if (urlKey !== undefined) {
+      url.search = kept.join('&')
+      cleaned = url.toString()
+      if (apiKey === undefined && urlKey !== '') {
+        apiKey = urlKey
+      }
+    }
+  }
+  return { name, url: cleaned, apiKey }
+}
+
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text.replace(/\+/g, ' '))
+  } catch {
+    return text
+  }
+}
+
 export function createIndexer(ctx: MockContext, input: IndexerInput): Indexer {
+  const clean = cleanIndexerInput(input)
   const indexer: Indexer = {
     id: newId(ctx.state, 'idx'),
-    name: input.name,
-    url: input.url,
-    hasApiKey: input.apiKey !== undefined && input.apiKey !== '',
+    name: clean.name,
+    url: clean.url,
+    hasApiKey: clean.apiKey !== undefined,
     enabled: input.enabled,
     status: input.enabled ? 'untested' : 'disabled',
     lastSearchAt: null,
@@ -101,14 +198,15 @@ export function createIndexer(ctx: MockContext, input: IndexerInput): Indexer {
 }
 
 export function updateIndexer(ctx: MockContext, id: string, input: IndexerInput): Indexer {
+  const clean = cleanIndexerInput(input)
   const indexer = ctx.state.indexers.find((i) => i.id === id)
   if (!indexer) {
     throw notFound('indexer')
   }
-  indexer.name = input.name
-  indexer.url = input.url
+  indexer.name = clean.name
+  indexer.url = clean.url
   indexer.enabled = input.enabled
-  indexer.hasApiKey = input.apiKey === undefined || input.apiKey === '' ? indexer.hasApiKey : true
+  indexer.hasApiKey = clean.apiKey === undefined ? indexer.hasApiKey : true
   indexer.status = !input.enabled
     ? 'disabled'
     : indexer.status === 'disabled'
@@ -118,6 +216,9 @@ export function updateIndexer(ctx: MockContext, id: string, input: IndexerInput)
 }
 
 export function deleteIndexer(ctx: MockContext, id: string): void {
+  if (!ctx.state.indexers.some((i) => i.id === id)) {
+    throw notFound('indexer')
+  }
   ctx.state.indexers = ctx.state.indexers.filter((i) => i.id !== id)
 }
 
@@ -126,7 +227,8 @@ export function testIndexer(
   target: { id: string } | { input: IndexerInput },
 ): IndexerTestResult {
   if ('input' in target) {
-    return checkIndexer(target.input)
+    const clean = cleanIndexerInput(target.input)
+    return checkIndexer({ ...target.input, name: clean.name, url: clean.url })
   }
   const indexer = ctx.state.indexers.find((i) => i.id === target.id)
   if (!indexer) {
@@ -145,27 +247,86 @@ export function testIndexer(
 
 // --- Categories and paths ----------------------------------------------------
 
+const msgCategoryTaken = 'A category with this name already exists.'
+
+/**
+ * Go's filepath.IsLocal on Unix: not empty, not absolute, and no ".." that
+ * leaves the folder after cleaning.
+ */
+function isLocalPath(path: string): boolean {
+  if (path === '' || path.startsWith('/')) {
+    return false
+  }
+  const stack: string[] = []
+  for (const part of path.split('/')) {
+    if (part === '..') {
+      if (stack.length === 0) {
+        return false
+      }
+      stack.pop()
+    } else if (part !== '' && part !== '.') {
+      stack.push(part)
+    }
+  }
+  return true
+}
+
+/** internal/api/categories.go decodeCategoryInput. */
+function cleanCategoryInput(input: CategoryInput): CategoryInput {
+  const name = input.name.trim()
+  if (name === '') {
+    throw badRequest('name must not be empty.')
+  }
+  if (input.folder !== '' && !isLocalPath(input.folder)) {
+    throw badRequest('folder must be a relative path inside the completed folder.')
+  }
+  return { ...input, name }
+}
+
+/** Names are unique regardless of case (internal/store checkCategoryName). */
+function nameTaken(ctx: MockContext, name: string, exceptId: string | null): boolean {
+  const lower = name.toLowerCase()
+  return ctx.state.categories.some((c) => c.id !== exceptId && c.name.toLowerCase() === lower)
+}
+
 export function createCategory(ctx: MockContext, input: CategoryInput): Category {
-  const category: Category = { ...input, id: newId(ctx.state, 'cat'), isDefault: false }
+  const clean = cleanCategoryInput(input)
+  if (nameTaken(ctx, clean.name, null)) {
+    throw new ApiError(409, msgCategoryTaken)
+  }
+  const category: Category = { ...clean, id: newId(ctx.state, 'cat'), isDefault: false }
   ctx.state.categories.push(category)
   return { ...category }
 }
 
+/** Moves queued jobs and history items from one category name to another. */
 function moveJobs(ctx: MockContext, from: string, to: string): void {
+  if (from === to) {
+    return
+  }
   for (const job of ctx.state.jobs.filter((j) => j.category === from)) {
     job.category = to
     ctx.emit({ type: 'job.updated', data: { ...job } })
   }
+  for (const item of ctx.state.history.filter((h) => h.category === from)) {
+    item.category = to
+  }
 }
 
 export function updateCategory(ctx: MockContext, id: string, input: CategoryInput): Category {
+  const clean = cleanCategoryInput(input)
   const category = ctx.state.categories.find((c) => c.id === id)
   if (!category) {
     throw notFound('category')
   }
+  // The Default category keeps its name (internal/store UpdateCategory).
+  const name = category.isDefault ? category.name : clean.name
+  if (!category.isDefault && nameTaken(ctx, name, id)) {
+    throw new ApiError(409, msgCategoryTaken)
+  }
   const oldName = category.name
-  Object.assign(category, input, { name: category.isDefault ? oldName : input.name })
-  moveJobs(ctx, oldName, category.name)
+  Object.assign(category, clean, { name })
+  moveJobs(ctx, oldName, name)
   return { ...category }
 }
 
@@ -175,10 +336,29 @@ export function deleteCategory(ctx: MockContext, id: string): void {
     throw notFound('category')
   }
   if (category.isDefault) {
-    throw new ApiError(409, "The Default category can't be deleted.")
+    throw new ApiError(409, 'The Default category cannot be deleted.')
   }
   ctx.state.categories = ctx.state.categories.filter((c) => c.id !== id)
-  moveJobs(ctx, category.name, 'Default')
+  const fallback = ctx.state.categories.find((c) => c.isDefault)?.name ?? 'Default'
+  moveJobs(ctx, category.name, fallback)
+}
+
+/**
+ * The category a job is added to or moved to (internal/api/queue.go
+ * category): "" or undefined is the Default category, an unknown name is
+ * 400. Matching ignores case, like the store's CategoryByName (COLLATE
+ * NOCASE); the stored name is returned.
+ */
+export function resolveCategory(ctx: MockContext, name: string | undefined): string {
+  if (name === undefined || name === '') {
+    return ctx.state.categories.find((c) => c.isDefault)?.name ?? 'Default'
+  }
+  const lower = name.toLowerCase()
+  const category = ctx.state.categories.find((c) => c.name.toLowerCase() === lower)
+  if (!category) {
+    throw badRequest(`Unknown category "${name}".`)
+  }
+  return category.name
 }
 
 export function updatePaths(ctx: MockContext, input: PathsInput): Paths {
