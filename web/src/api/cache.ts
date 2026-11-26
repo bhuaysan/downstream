@@ -7,16 +7,25 @@ function byPosition(a: Job, b: Job): number {
   return a.position - b.position
 }
 
+/** A finished job leaves the queue; it shows up in the history instead. */
+export function isFinished(state: Job['state']): boolean {
+  return state === 'completed' || state === 'failed'
+}
+
 export function upsertJob(qc: QueryClient, job: Job): void {
-  qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
-    if (!queue) {
-      return queue
-    }
-    const jobs = queue.jobs.some((j) => j.id === job.id)
-      ? queue.jobs.map((j) => (j.id === job.id ? job : j))
-      : [...queue.jobs, job]
-    return { ...queue, jobs: jobs.sort(byPosition) }
-  })
+  if (isFinished(job.state)) {
+    removeJob(qc, job.id)
+  } else {
+    qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
+      if (!queue) {
+        return queue
+      }
+      const jobs = queue.jobs.some((j) => j.id === job.id)
+        ? queue.jobs.map((j) => (j.id === job.id ? job : j))
+        : [...queue.jobs, job]
+      return { ...queue, jobs: jobs.sort(byPosition) }
+    })
+  }
   const key = queryKeys.job(job.id)
   const detail = qc.getQueryData<JobDetail>(key)
   if (detail) {
