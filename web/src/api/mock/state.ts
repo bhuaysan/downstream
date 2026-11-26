@@ -6,6 +6,7 @@ import type {
   IndexerSearchState,
   Job,
   JobSource,
+  JobState,
   Paths,
   RecentSearch,
   SavedSearch,
@@ -57,6 +58,8 @@ export interface MockState {
   history: HistoryItem[]
   /** How each history item's job was added, so a retry keeps it. */
   historySources: Map<string, JobSource>
+  /** When each queued job entered each stage, so the detail shows real stage times. */
+  stageStarts: Map<string, Partial<Record<JobState, string>>>
   /** Raw tool output for failed history items, by history id. */
   failureOutput: Map<string, string>
   servers: Server[]

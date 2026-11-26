@@ -12,7 +12,7 @@ import type {
   RetryStage,
 } from '../types'
 import { makeJob } from './queueFixtures'
-import { renumber } from './simulation'
+import { enterStage, renumber } from './simulation'
 import { msgSearchExpired, snapshotOf } from './searchRuns'
 import { resolveCategory } from './settingsOps'
 import { newId, type MockContext } from './state'
@@ -103,6 +103,7 @@ export function updateJob(
 export function deleteJob(ctx: MockContext, id: string): void {
   findJob(ctx, id)
   ctx.state.jobs = ctx.state.jobs.filter((j) => j.id !== id)
+  ctx.state.stageStarts.delete(id)
   renumber(ctx.state.jobs)
   ctx.emit({ type: 'job.removed', data: { id } })
   emitStatus(ctx)
@@ -144,7 +145,10 @@ export function nzbName(name: string): string {
 
 /** internal/api/nzb.go urlName: the last path element, or the host. */
 function urlName(url: URL): string {
-  const last = url.pathname.split('/').filter((p) => p !== '').pop()
+  const last = url.pathname
+    .split('/')
+    .filter((p) => p !== '')
+    .pop()
   if (last === undefined) {
     return url.hostname
   }
@@ -306,16 +310,18 @@ export function retryJob(ctx: MockContext, historyId: string, stage: RetryStage 
   const source = state.historySources.get(historyId)
   state.historySources.delete(historyId)
   const fromDownload = stage === 'download'
-  return {
-    ...enqueue(ctx, item.name, item.category, item.sizeBytes, {
-      id: historyId,
-      // The job keeps how it was added (Go requeues the same job row).
-      source: source ?? 'search',
-      state: retryState[stage],
-      doneBytes: fromDownload ? 0 : item.sizeBytes,
-      stageProgress: fromDownload ? null : 0,
-    }),
+  const job = enqueue(ctx, item.name, item.category, item.sizeBytes, {
+    id: historyId,
+    // The job keeps how it was added (Go requeues the same job row).
+    source: source ?? 'search',
+    state: retryState[stage],
+    doneBytes: fromDownload ? 0 : item.sizeBytes,
+    stageProgress: fromDownload ? null : 0,
+  })
+  if (!fromDownload) {
+    enterStage(state, job, job.state)
   }
+  return { ...job }
 }
 
 export function deleteHistoryItem(ctx: MockContext, id: string): void {

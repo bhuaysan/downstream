@@ -85,19 +85,38 @@ function stageList(job: Job, endStage: JobState | null): JobState[] {
     .filter((s) => s !== 'repairing' || job.missingArticles > 0 || end === 'repairing')
 }
 
-function buildStages(job: Job, item: HistoryItem | null): StageTiming[] {
+/**
+ * Stage times. A stage the simulation moved the job into starts when it
+ * did (`starts`); the others get made-up durations from when the job was
+ * added. A closed stage lasts until the next one started.
+ */
+function buildStages(
+  job: Job,
+  item: HistoryItem | null,
+  starts: Partial<Record<JobState, string>>,
+): StageTiming[] {
   const stages = stageList(job, item?.failedStage ?? null)
   const finished = item !== null
-  const start = Date.parse(job.addedAt)
-  let at = start
+  const fakeDuration = (stage: JobState) =>
+    Math.round((stage === 'downloading' ? 0.7 : 0.1) * (item?.durationSeconds ?? 600) + 4)
+  const begins: number[] = []
+  let at = Date.parse(job.addedAt)
+  for (const stage of stages) {
+    const recorded = starts[stage]
+    at = recorded === undefined ? at : Date.parse(recorded)
+    begins.push(at)
+    at += fakeDuration(stage) * 1000
+  }
   return stages.map((stage, i) => {
+    const begin = begins[i] ?? at
+    const next = begins[i + 1]
     const open = !finished && i === stages.length - 1
     const duration = open
       ? null
-      : Math.round((stage === 'downloading' ? 0.7 : 0.1) * (item?.durationSeconds ?? 600) + 4)
-    const timing = { stage, startedAt: new Date(at).toISOString(), durationSeconds: duration }
-    at += (duration ?? 0) * 1000
-    return timing
+      : next === undefined
+        ? fakeDuration(stage)
+        : Math.max(0, Math.round((next - begin) / 1000))
+    return { stage, startedAt: new Date(begin).toISOString(), durationSeconds: duration }
   })
 }
 
@@ -137,7 +156,8 @@ function buildLog(job: Job, stages: StageTiming[], item: HistoryItem | null): St
 export function buildJobDetail(state: MockState, id: string): JobDetail | null {
   const queued = state.jobs.find((j) => j.id === id)
   const item = queued ? null : (state.history.find((h) => h.id === id) ?? null)
-  const job = queued ?? (item ? jobFromHistory(item, state.historySources.get(item.id) ?? 'search') : null)
+  const job =
+    queued ?? (item ? jobFromHistory(item, state.historySources.get(item.id) ?? 'search') : null)
   if (!job) {
     return null
   }
@@ -158,7 +178,7 @@ export function buildJobDetail(state: MockState, id: string): JobDetail | null {
       bytes: backup * 500 * KB,
     },
   ]
-  const stages = buildStages(job, item)
+  const stages = buildStages(job, item, queued ? (state.stageStarts.get(id) ?? {}) : {})
   return {
     job,
     files: buildFiles(job),

@@ -48,6 +48,7 @@ export function createState(scenario: Scenario): MockState {
     history: history.items,
     failureOutput: history.failureOutput,
     historySources: history.sources,
+    stageStarts: new Map(),
     servers: createServers(),
     indexers: createIndexers(),
     categories: createCategories(),
