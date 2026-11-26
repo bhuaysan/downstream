@@ -318,9 +318,8 @@ export function DesignPage() {
             onClick={() => {
               toast.show({
                 tone: 'error',
-                title: 'Grab failed',
-                detail: 'Kestrel returned an error page instead of an NZB.',
-                action: { label: 'Try another source', onClick: () => undefined },
+                title: 'Could not grab The.Expanse.S02E01.Safe.1080p.BluRay.x264-ROVERS',
+                detail: 'Kestrel did not return a valid NZB.',
               })
             }}
           >
