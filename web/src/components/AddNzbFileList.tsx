@@ -7,7 +7,7 @@ export type ResultItem = AddNzbResult['items'][number]
 
 interface Props {
   files: File[]
-  results: ReadonlyMap<string, ResultItem>
+  results: ReadonlyMap<File, ResultItem>
   onRemove: (file: File) => void
 }
 
@@ -26,7 +26,7 @@ export function FileList({ files, results, onRemove }: Props) {
         <FileRow
           key={`${f.name}-${String(f.size)}`}
           file={f}
-          result={results.get(f.name)}
+          result={results.get(f)}
           onRemove={() => {
             onRemove(f)
           }}

@@ -68,7 +68,9 @@ export function DropOverlay({ onDropFiles }: { onDropFiles: (files: File[]) => v
       <div className="flex h-full flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-accent">
         <Icon name="upload" size={24} className="text-accent" />
         <p className="text-lg font-medium">Drop to add to queue</p>
-        <p className="text-sm text-muted">NZB files only. You can pick a category next.</p>
+        <p className="text-sm text-muted">
+          NZB files (.nzb or .nzb.gz). You can pick a category next.
+        </p>
       </div>
     </div>
   )
