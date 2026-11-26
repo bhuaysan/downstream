@@ -143,7 +143,7 @@ func (h *handlers) updateIndexer(w http.ResponseWriter, r *http.Request) {
 	}
 	ix, err := h.deps.Store.UpdateIndexer(r.Context(), chi.URLParam(r, "id"), in)
 	if err != nil {
-		h.fail(w, r, fmt.Errorf("update indexer: %w", err))
+		h.failGone(w, r, fmt.Errorf("update indexer: %w", err), msgIndexerGone)
 		return
 	}
 	writeJSON(w, http.StatusOK, indexerToDTO(ix))
@@ -152,7 +152,7 @@ func (h *handlers) updateIndexer(w http.ResponseWriter, r *http.Request) {
 // deleteIndexer serves DELETE /api/indexers/{id}: 204, unknown id 404.
 func (h *handlers) deleteIndexer(w http.ResponseWriter, r *http.Request) {
 	if err := h.deps.Store.DeleteIndexer(r.Context(), chi.URLParam(r, "id")); err != nil {
-		h.fail(w, r, fmt.Errorf("delete indexer: %w", err))
+		h.failGone(w, r, fmt.Errorf("delete indexer: %w", err), msgIndexerGone)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -181,7 +181,7 @@ func (h *handlers) testIndexer(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	ix, err := h.deps.Store.Indexer(r.Context(), id)
 	if err != nil {
-		h.fail(w, r, fmt.Errorf("read indexer %s: %w", id, err))
+		h.failGone(w, r, fmt.Errorf("read indexer %s: %w", id, err), msgIndexerGone)
 		return
 	}
 	caps, err := h.deps.Search.RefreshCaps(r.Context(), id)
@@ -190,7 +190,7 @@ func (h *handlers) testIndexer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, msgEngineNotRunning)
 		return
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not found")
+		writeError(w, http.StatusNotFound, msgIndexerGone)
 		return
 	case err != nil && !isIndexerOutcome(err):
 		h.fail(w, r, fmt.Errorf("test indexer %s: %w", id, err))

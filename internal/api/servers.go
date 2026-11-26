@@ -106,7 +106,7 @@ func (h *handlers) updateServer(w http.ResponseWriter, r *http.Request) {
 	}
 	s, err := h.deps.Store.UpdateServer(r.Context(), chi.URLParam(r, "id"), in.toStore())
 	if err != nil {
-		h.fail(w, r, fmt.Errorf("update server: %w", err))
+		h.failGone(w, r, fmt.Errorf("update server: %w", err), msgServerGone)
 		return
 	}
 	if err := h.reloadServers(r); err != nil {
@@ -119,7 +119,7 @@ func (h *handlers) updateServer(w http.ResponseWriter, r *http.Request) {
 // deleteServer serves DELETE /api/servers/{id}: store, ReloadServers, 204.
 func (h *handlers) deleteServer(w http.ResponseWriter, r *http.Request) {
 	if err := h.deps.Store.DeleteServer(r.Context(), chi.URLParam(r, "id")); err != nil {
-		h.fail(w, r, fmt.Errorf("delete server: %w", err))
+		h.failGone(w, r, fmt.Errorf("delete server: %w", err), msgServerGone)
 		return
 	}
 	if err := h.reloadServers(r); err != nil {
@@ -146,7 +146,7 @@ func (h *handlers) testServer(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	srv, err := h.deps.Store.Server(r.Context(), id)
 	if err != nil {
-		h.fail(w, r, fmt.Errorf("read server %s: %w", id, err))
+		h.failGone(w, r, fmt.Errorf("read server %s: %w", id, err), msgServerGone)
 		return
 	}
 	res := h.testConnection(r, srv)

@@ -9,7 +9,13 @@ import (
 	"downstream/internal/store"
 )
 
-const msgEngineNotRunning = "Downstream is starting or stopping. Try again in a moment."
+const (
+	msgEngineNotRunning = "Downstream is starting or stopping. Try again in a moment."
+	msgInternal         = "Something went wrong in Downstream. The log has the details."
+	msgChanged          = "This changed in the meantime. Reload and try again."
+	msgServerGone       = "This server no longer exists."
+	msgIndexerGone      = "This indexer no longer exists."
+)
 
 // fail answers with the status that belongs to err (see the error mapping
 // in handlers.go) and logs unexpected errors.
@@ -20,7 +26,7 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrBadCursor):
 		writeError(w, http.StatusBadRequest, "The page cursor is not valid. Reload the list.")
 	case errors.Is(err, store.ErrConflict):
-		writeError(w, http.StatusConflict, "The request conflicts with the current state.")
+		writeError(w, http.StatusConflict, msgChanged)
 	case errors.Is(err, engine.ErrInvalidState):
 		writeError(w, http.StatusConflict, "The job is no longer in the queue.")
 	case errors.Is(err, engine.ErrNotRunning):
@@ -28,8 +34,18 @@ func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		h.log.ErrorContext(r.Context(), "request failed",
 			"method", r.Method, "path", r.URL.Path, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
+		writeError(w, http.StatusInternalServerError, msgInternal)
 	}
+}
+
+// failGone is fail with msg as the 404 text of the resource the route is
+// about.
+func (h *handlers) failGone(w http.ResponseWriter, r *http.Request, err error, msg string) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, msg)
+		return
+	}
+	h.fail(w, r, err)
 }
 
 // failConflict answers store.ErrConflict with msg and everything else as
