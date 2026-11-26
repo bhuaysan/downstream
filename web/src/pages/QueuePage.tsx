@@ -2,7 +2,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useRef, useState, type JSX } from 'react'
 
 import { useCategories, useQueue, useStatus } from '../api/queries'
-import type { Job } from '../api/types'
+import type { Category, Job } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import { useAddNzbDialog } from '../components/addNzbContext'
 import { DeleteJobsDialog } from '../components/DeleteJobsDialog'
@@ -19,8 +19,11 @@ import {
   QueueSkeleton,
   WarningBanners,
 } from './queue/QueueStates'
-import type { RowHandlers } from './queue/rowHandlers'
+import { useRowHandlers } from './queue/useRowHandlers'
 import { useStateFlash } from './queue/useStateFlash'
+
+/** Stable while categories load, so memoised rows do not re-render. */
+const noCategories: Category[] = []
 
 /** The job id in /queue/<id>, or null on /queue. */
 function jobIdFrom(pathname: string): string | null {
@@ -57,12 +60,11 @@ export function QueuePage(): JSX.Element {
     pause.setPaused(false)
   }
 
-  const handlers: RowHandlers = {
-    onFocus: (id) => {
-      setFocusedId(id)
-      listRef.current?.focus()
-    },
-    onCheck: (id) => {
+  const handlers = useRowHandlers({
+    jobs,
+    actions,
+    setFocusedId,
+    toggleChecked: (id) => {
       setCheckedIds((s) => {
         const next = new Set(s)
         if (!next.delete(id)) {
@@ -71,14 +73,15 @@ export function QueuePage(): JSX.Element {
         return next
       })
     },
-    onOpen: (job) => {
+    open: (job) => {
       void navigate({ to: '/queue/$jobId', params: { jobId: job.id } })
     },
-    onTogglePause: (job) => void actions.togglePause(job),
-    onMove: (job, to) => void actions.move(job, to, jobs?.length ?? 0),
-    onCategory: (job, category) => void actions.setCategory(job, category),
-    onDelete: setDeleting,
-  }
+    setDeleting,
+    // The table scrolls the focused row into view itself.
+    focusList: () => {
+      listRef.current?.focus({ preventScroll: true })
+    },
+  })
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
@@ -142,7 +145,7 @@ export function QueuePage(): JSX.Element {
             checked={checked}
             flashing={flashing}
             disabled={offline}
-            categories={categories.data ?? []}
+            categories={categories.data ?? noCategories}
             handlers={handlers}
             menuFor={menuFor}
             onMenu={setMenuFor}

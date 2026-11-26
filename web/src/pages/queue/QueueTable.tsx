@@ -1,7 +1,8 @@
-import { useEffect, type KeyboardEvent, type Ref } from 'react'
+import type { KeyboardEvent, Ref } from 'react'
 
 import type { Category, Job } from '../../api/types'
 import { Table, Th, THead } from '../../components/ui/Table'
+import { WindowedRows } from '../../components/WindowedRows'
 import { JobRow } from './JobRow'
 import type { RowHandlers } from './rowHandlers'
 
@@ -28,12 +29,6 @@ export function QueueTable(props: Props) {
     jobs.findIndex((j) => j.id === focusedId),
   )
   const current = jobs[index]
-
-  useEffect(() => {
-    if (focusedId) {
-      document.getElementById(`job-${focusedId}`)?.scrollIntoView({ block: 'nearest' })
-    }
-  }, [focusedId])
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // Keys typed on a button, checkbox or menu belong to that control.
@@ -111,8 +106,12 @@ export function QueueTable(props: Props) {
             </Th>
           </tr>
         </THead>
-        <tbody>
-          {jobs.map((job) => (
+        <WindowedRows
+          items={jobs}
+          rowKey={(job) => job.id}
+          colSpan={8}
+          activeKey={focusedId}
+          renderRow={(job) => (
             <JobRow
               key={job.id}
               job={job}
@@ -125,12 +124,10 @@ export function QueueTable(props: Props) {
               categories={categories}
               handlers={handlers}
               menuOpen={props.menuFor === job.id}
-              onMenuOpenChange={(open) => {
-                props.onMenu(open ? job.id : null)
-              }}
+              onMenu={props.onMenu}
             />
-          ))}
-        </tbody>
+          )}
+        />
       </Table>
     </div>
   )
