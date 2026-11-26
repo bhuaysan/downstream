@@ -222,11 +222,15 @@ func (e *Engine) Job(ctx context.Context, id string) (JobDetailView, error) {
 		FailureOutput: rec.FailureOutput,
 	}
 	if rec.State == store.StateCompleted || rec.State == store.StateFailed {
+		// A retry may have taken the job out of the history since rec was
+		// read; it is queued again then and offers no retry.
 		h, err := e.deps.Store.HistoryEntry(ctx, id)
-		if err != nil {
+		switch {
+		case err == nil:
+			d.RetryStages = RetryStages(h)
+		case !errors.Is(err, store.ErrNotFound):
 			return JobDetailView{}, jobErr(id, err)
 		}
-		d.RetryStages = RetryStages(h)
 	}
 	e.mu.Lock()
 	if j, ok := e.jobs[id]; ok {
