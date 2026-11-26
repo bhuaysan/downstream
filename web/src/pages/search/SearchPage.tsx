@@ -1,6 +1,7 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type JSX } from 'react'
 
+import { ApiError } from '../../api/client'
 import { useGrab, useRetryIndexer, useStartSearch } from '../../api/mutations'
 import { useCategories, useIndexers, useSearch } from '../../api/queries'
 import type { IndexerSearchStatus, SearchResult, SearchSort } from '../../api/types'
@@ -21,10 +22,16 @@ import {
   NoIndexer,
   NoResults,
   ResultsSkeleton,
+  SearchExpired,
   SearchIdle,
 } from './SearchStates'
 import { SyntaxHelp } from './SyntaxHelp'
 import { useStableResults } from './useStableResults'
+
+/** A 404 on a search: the daemon no longer knows it ("Run it again."). */
+function isExpired(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 404
+}
 
 const sortLabels: Record<SearchSort, string> = {
   relevance: 'Best match',
@@ -73,7 +80,15 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   }, [q, sort, startSearch])
 
   const searchId = q ? (start.data?.id ?? null) : null
-  const snapshot = useSearch(searchId).data
+  const search = useSearch(searchId)
+  // On an error TanStack Query keeps the last snapshot, so it stays shown.
+  const snapshot = search.data
+  const [retryExpired, setRetryExpired] = useState<{ id: string; message: string } | null>(null)
+  const expiredMessage = isExpired(search.error)
+    ? search.error.message
+    : retryExpired !== null && retryExpired.id === searchId
+      ? retryExpired.message
+      : null
   const { shown, pending, showAll } = useStableResults(snapshot)
   // Until the first snapshot arrives, every enabled indexer is searching.
   const waiting: IndexerSearchStatus[] = (indexers.data ?? [])
@@ -111,6 +126,20 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
     }
   }
 
+  // A toast outlives the page state it was made for; its "Run it again"
+  // compares against the current URL, not the one it closed over.
+  const current = useRef({ q, sort })
+  useEffect(() => {
+    current.current = { q, sort }
+  }, [q, sort])
+  const runAgain = (query: string, querySort: SearchSort) => {
+    if (current.current.q === query && current.current.sort === querySort) {
+      startSearch({ query, sort: querySort })
+    } else {
+      go(query, querySort)
+    }
+  }
+
   const doGrab = (result: SearchResult, opts: GrabOptions = {}) => {
     setGrabbing((s) => new Set(s).add(result.id))
     grab.mutate(
@@ -125,10 +154,22 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
           })
         },
         onError: (err) => {
+          // 400, 502 and 503 carry a plain message to show as is; 404 means
+          // the search expired and offers to run it again.
+          const searchQ = q
+          const searchSort = sort
           toast.show({
             tone: 'error',
             title: `Could not grab ${result.title}`,
             detail: err.message,
+            ...(isExpired(err) && {
+              action: {
+                label: 'Run it again',
+                onClick: () => {
+                  runAgain(searchQ, searchSort)
+                },
+              },
+            }),
           })
         },
         onSettled: () => {
@@ -147,10 +188,15 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
     if (!snapshot || offline) {
       return
     }
+    const id = snapshot.id
     retryIndexer.mutate(
-      { searchId: snapshot.id, indexerId },
+      { searchId: id, indexerId },
       {
         onError: (err) => {
+          if (isExpired(err)) {
+            setRetryExpired({ id, message: err.message })
+            return
+          }
           toast.show({ tone: 'error', title: 'Could not retry the indexer', detail: err.message })
         },
       },
@@ -161,7 +207,10 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   const failed =
     snapshot?.indexers.filter((i) => i.state === 'failed' || i.state === 'timeout') ?? []
   const allFailed =
-    snapshot !== undefined && !snapshot.running && failed.length === snapshot.indexers.length
+    snapshot !== undefined &&
+    !snapshot.running &&
+    failed.length > 0 &&
+    failed.length === snapshot.indexers.length
   const facets = snapshot?.facets ?? []
 
   return (
@@ -217,17 +266,33 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
               disabled={offline}
             />
           )}
-          {!snapshot || (snapshot.running && shown.length === 0) ? (
+          {expiredMessage !== null && (
+            <SearchExpired
+              message={expiredMessage}
+              kept={snapshot !== undefined}
+              onRun={() => {
+                startSearch({ query: q, sort })
+              }}
+            />
+          )}
+          {!snapshot ? (
+            expiredMessage === null && <ResultsSkeleton />
+          ) : snapshot.running && shown.length === 0 ? (
             <ResultsSkeleton />
           ) : allFailed ? (
             <AllFailed indexers={failed} onRetryAll={submit} />
           ) : !snapshot.running && snapshot.results.length === 0 ? (
-            <NoResults
-              query={q}
-              onRemove={(f) => {
-                go(toggleOperator(q, f))
-              }}
-            />
+            <div className="flex flex-col gap-3">
+              {failed.length > 0 && (
+                <FailedIndexers indexers={failed} answered={0} onRetry={retry} disabled={offline} />
+              )}
+              <NoResults
+                query={q}
+                onRemove={(f) => {
+                  go(toggleOperator(q, f))
+                }}
+              />
+            </div>
           ) : (
             <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
               <aside className="hidden lg:block">
