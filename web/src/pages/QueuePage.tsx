@@ -1,6 +1,7 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useRef, useState, type JSX } from 'react'
 
+import { ApiError } from '../api/client'
 import { useCategories, useQueue, useStatus } from '../api/queries'
 import type { Category, Job } from '../api/types'
 import { useConnection } from '../api/useConnection'
@@ -9,6 +10,7 @@ import { DeleteJobsDialog } from '../components/DeleteJobsDialog'
 import { JobDetailDrawer } from '../components/JobDetailDrawer'
 import { useJobActions } from '../components/useJobActions'
 import { useQueuePause } from '../components/useQueuePause'
+import { SPEED_WINDOW } from '../lib/sparkPath'
 import { BulkBar, QueueHeader } from './queue/QueueHeader'
 import { SpeedPanel } from './queue/SpeedPanel'
 import { QueueTable } from './queue/QueueTable'
@@ -82,6 +84,12 @@ export function QueuePage(): JSX.Element {
       listRef.current?.focus({ preventScroll: true })
     },
   })
+  const resumeJob = (id: string) => {
+    const job = jobs?.find((j) => j.id === id)
+    if (job) {
+      void actions.setPaused([job], false)
+    }
+  }
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
@@ -97,12 +105,21 @@ export function QueuePage(): JSX.Element {
           addNzb.open()
         }}
       />
-      <WarningBanners warnings={warnings} paused={paused} onResume={resume} disabled={offline} />
+      <WarningBanners
+        warnings={warnings}
+        paused={paused}
+        onResume={resume}
+        jobIds={jobs?.map((j) => j.id)}
+        onResumeJob={resumeJob}
+        onShowJob={handlers.onFocus}
+        disabled={offline}
+      />
       {paused && !diskFull && <PausedBanner onResume={resume} disabled={offline} />}
 
       {jobs === undefined ? (
         queue.isError ? (
           <QueueError
+            unreachable={queue.error instanceof ApiError && queue.error.status === 0}
             message={queue.error.message}
             onRetry={() => {
               void queue.refetch()
@@ -117,7 +134,7 @@ export function QueuePage(): JSX.Element {
         <div className={offline ? 'flex flex-col gap-3 opacity-60' : 'flex flex-col gap-3'}>
           {status.data && (
             <SpeedPanel
-              samples={status.data.speedHistory}
+              samples={status.data.speedHistory.slice(-SPEED_WINDOW)}
               speed={status.data.speed}
               limit={status.data.speedLimit}
               paused={paused}

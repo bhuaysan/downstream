@@ -63,14 +63,27 @@ export function QueueEmpty({ disabled }: { disabled: boolean }) {
   )
 }
 
-export function QueueError({ message, onRetry }: { message: string; onRetry: () => void }) {
+export function QueueError(props: {
+  message: string
+  /** The request never reached Downstream (ApiError status 0). */
+  unreachable: boolean
+  onRetry: () => void
+}) {
+  const { message, unreachable, onRetry } = props
   return (
     <div
       role="alert"
       className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
     >
       <Icon name="alert" size={14} className="text-danger" />
-      The queue could not be loaded: {message}
+      {unreachable ? (
+        <span>
+          {message}{' '}
+          <span className="text-muted">The queue loads once the connection is back.</span>
+        </span>
+      ) : (
+        <span>The queue could not be loaded: {message}</span>
+      )}
       <Button size="sm" icon="retry" onClick={onRetry}>
         Try again
       </Button>
@@ -131,6 +144,10 @@ export function WarningBanners(props: {
   warnings: StatusWarning[]
   paused: boolean
   onResume: () => void
+  /** Jobs in the queue, so a job-paused warning only offers actions for a job that is there. */
+  jobIds: string[] | undefined
+  onResumeJob: (id: string) => void
+  onShowJob: (id: string) => void
   disabled: boolean
 }) {
   const navigate = useNavigate()
@@ -138,6 +155,10 @@ export function WarningBanners(props: {
     <>
       {props.warnings.map((w) => {
         const info = followUp[w.kind]
+        const pausedJob =
+          w.kind === 'job-paused' && w.subjectId !== null && props.jobIds?.includes(w.subjectId)
+            ? w.subjectId
+            : null
         const tone = info.severe ? 'border-danger/40 bg-danger/10' : 'border-warn/40 bg-warn/10'
         return (
           <div
@@ -163,6 +184,29 @@ export function WarningBanners(props: {
               >
                 Resume
               </Button>
+            )}
+            {pausedJob !== null && (
+              <>
+                <Button
+                  size="sm"
+                  icon="play"
+                  disabled={props.disabled}
+                  onClick={() => {
+                    props.onResumeJob(pausedJob)
+                  }}
+                >
+                  Resume job
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    props.onShowJob(pausedJob)
+                  }}
+                >
+                  Show job
+                </Button>
+              </>
             )}
             {info.settings && (
               <Button

@@ -51,8 +51,10 @@ export const JobRow = memo(function JobRow(props: Props) {
   // A job that was downloading when the whole queue paused is not running.
   const held = props.queuePaused && job.state === 'downloading'
   const muted = held || job.state === 'paused' || job.state === 'queued'
+  // Paused by the engine itself because its files changed on disk.
+  const stopped = job.state === 'paused' && job.pausedReason !== null
   const dot = held ? 'waiting' : dotFor(job.state)
-  const label = held ? 'Waiting' : stateLabels[job.state]
+  const label = held ? 'Waiting' : stopped ? 'Paused by Downstream' : stateLabels[job.state]
   return (
     <Tr
       id={`job-${job.id}`}
@@ -91,6 +93,12 @@ export const JobRow = memo(function JobRow(props: Props) {
         >
           {breakName(job.name)}
         </button>
+        {stopped && (
+          <p className="mt-0.5 flex items-center gap-1 text-xs text-warn">
+            <Icon name="alert" size={12} />
+            {job.pausedReason}
+          </p>
+        )}
         {missing && (
           <p className="mt-0.5 flex items-center gap-1 text-xs text-warn">
             <Icon name="alert" size={12} />
@@ -98,7 +106,12 @@ export const JobRow = memo(function JobRow(props: Props) {
           </p>
         )}
         <div className="mt-1.5 flex items-center gap-2 text-xs xl:hidden">
-          <span className="inline-flex shrink-0 items-center gap-1.5 lg:hidden">
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1.5 lg:hidden',
+              stopped && 'text-warn',
+            )}
+          >
             <StatusDot state={dot} />
             {label}
           </span>
@@ -117,7 +130,7 @@ export const JobRow = memo(function JobRow(props: Props) {
       <Td className="hidden lg:table-cell">
         <span className="inline-flex items-center gap-2">
           <StatusDot state={dot} />
-          <span className={muted ? 'text-muted' : undefined}>{label}</span>
+          <span className={stopped ? 'text-warn' : muted ? 'text-muted' : undefined}>{label}</span>
         </span>
       </Td>
       <Td className="hidden w-36 xl:table-cell">
