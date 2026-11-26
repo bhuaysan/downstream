@@ -208,17 +208,17 @@ Phase A (merged): `docs/search-syntax.md`, `docs/search.md`, Newznab (verify) it
 Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the components come from D1 and `DESIGN.md`.
 - [x] Real API client in `web/src/api/` behind the same interface as the mock, typed to match the Go DTOs and `docs/api.md`
 - [x] Browser auth: decide how the UI gets the API key (it is generated into `<data-dir>/api_key`; every `/api` route except `/api/health` needs it). EventSource cannot set headers, so SSE needs a cookie or another scheme that never puts the key in a logged URL.
-- [ ] SSE `/api/events` updates the query cache; reconnects after the daemon restarts
-- [ ] Every D1 screen switched from mock to real data: Queue, History, Search, Settings, status bar, onboarding
-- [ ] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
+- [x] SSE `/api/events` updates the query cache; reconnects after the daemon restarts
+- [x] Every D1 screen switched from mock to real data: Queue, History, Search, Settings, status bar, onboarding
+- [x] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
   - [x] Known from the M2 merge (M2 was built against the first draft): download settings route, NZB item texts, URL job naming, server test connection count, paused-state and `job.updated` payload checks — aligned on `fix/m2-api-contract`.
   - [x] Testing a saved server while the engine downloads from it opens the full configured count on top of the engine's connections; at the provider's limit the test reports too-many-connections (stored as unreachable) and the engine's pool backs off. Count the engine's open connections, test only the remainder, or keep the stored status on too-many-connections.
 - [x] Show a job that the engine paused because its files changed on disk (folder removed, file replaced, failed fsync or close). Today the warning is only in its job log; the queue and status bar need a field or warning kind in `docs/api.md` (from the M3 engine rework).
 - [x] A job that failed because of damaged articles and no par2 cannot be fixed by "Retry download": `RequeueJob` clears only the missing bits, so the damaged segments still count as done and the retry fails the same way. Either track damaged bits per segment or do not offer "Retry download" for this failure (from M3).
-- [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
+- [x] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
 - [x] Search UI against the M4 grammar: `queryText.ts` accepts other digit counts for `sXXeYY` than `docs/search-syntax.md`; the mock's problem messages differ from the fixed texts; drop the "Try another source" action (grab falls back on its own); grab status codes 404/503/500 are only in `docs/search.md` so far, add them to `docs/api.md` (from M4 Phase A)
-- [ ] A result with no post date is sent as `"0001-01-01T00:00:00Z"` (`internal/api/convert.go`); make `publishedAt` nullable in `docs/api.md`, the DTO and `types.ts` (M4 final review)
-- [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
+- [x] A result with no post date is sent as `"0001-01-01T00:00:00Z"` (`internal/api/convert.go`); make `publishedAt` nullable in `docs/api.md`, the DTO and `types.ts` (M4 final review)
+- [x] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 
 Phase A (merged): `docs/ui-integration.md` (auth decision, contract gaps C1–C5, G1–G6, U1–U12, task breakdown T1–T11), `docs/api.md` updated, stubs for `/api/session` and `/api/settings/paths`, the real-client skeleton. Decisions (2026-11-26): browser auth is option A, the API key traded once for a stateless HMAC session cookie (HttpOnly, SameSite=Strict, `Path=/api`) plus `http.CrossOriginProtection`; the cookie lives 30 days, fixed, not extended by use; no `X-Forwarded-Proto` trust (M6 documents the proxy setup); changing `incomplete` with jobs in the queue is 409; for 500+ jobs, T5 first measures the plain list and writes its own windowing only if needed (no dependency); damaged-article failures hide "Retry download" (`retryStages`), no per-segment damage tracking; the D1 deferred items drag-to-reorder, bulk category change and the tablet icon rail are not part of M5 and stay on the D1 list for later.
 
@@ -231,6 +231,8 @@ T5 merged: queue, status line, sparkline, engine-paused jobs, add-NZB results by
 T3 merged: nullable `publishedAt`, `pausedReason` and `job-paused`, `retryStages` with 409 (damaged-article failures get no download retry), status counts, per-resource 404/409/500 texts, stage durations, history `limit` 400.
 
 T10 and T12 merged: a saved-server test without a free connection keeps the stored status; router 404/500 texts; no query retries on 4xx; pause in verifying/repairing/extracting; mock triggers `indexer-failing`, `grab-502`, `grab-503`, `search-expired`, `history-no-retry`, `large-queue`, `job-paused`, `logged-out` (listed in `web/src/api/mock/scenarios.ts`). Next: T13 doc sync, then T11 integration check.
+
+T13 and T11 merged: docs synced with the code (no `(M5)` markers left); every screen checked against a running daemon with local fake NNTP servers (plain, TLS with login, connection-limited) and fake Newznab indexers (normal, slow, failing, HTML), at desktop and phone width, light and dark; six bugs found and fixed (TLS on a plain port reported as unreachable, repeated search not recomputing library flags, drawer and repeated/terminal stages, drawer stuck after its job finished, proxy 5xx shown raw, file table overlap at phone width). Event order for a finishing job verified: `job.updated` → `job.removed` → `history.added`. Still open for "Done when": the check with a real server and indexer, which needs the user's own accounts (steps in the T11 report).
 
 **Done when:** `pnpm -C web build`, type-check and lint pass. Every screen works against a running daemon with a real server and indexer, has been checked in the browser at desktop and phone width, and still matches `DESIGN.md`.
 
@@ -278,6 +280,7 @@ T10 and T12 merged: a saved-server test without a free connection keeps the stor
 - Engine (M5 T3): `pausedReason` lives in memory only (a column needs a migration), so after a restart an engine-paused job looks user-paused; `RetryStages` does not check that post-processing is wired in; jobs that `failUnloadable` fails again publish `history.added` without `Damaged`; the engine-pause tests rely on a slow fake server catching the download in flight (5/5 and 3/3 green, watch for flakes)
 - Server test (M5 T10): only the 400 greeting keeps a saved server's status; a provider that answers 502 at its connection limit still marks the server `unreachable`. The router's 405 is still a bare "method not allowed"
 - Web (M5 T12): a 409 when a job moves from extracting to cleaning between click and PATCH says "The job is no longer in the queue."; the mock always reports paths as writable; a resume in the middle of a download overwrites the downloading stage's start time in the mock
+- M5 T11 findings: indexer HTTP errors such as 404 or 500 read "Could not reach X."; the queue has no select-all (hurts with 500 jobs); a server created in onboarding after a passing test stays "Not tested"; "N par2 volumes are held back" still shows on completed jobs; the status line keeps the last speed while offline; two servers can share a priority; the mock never repeats stages and has no final stage entry; on phones the "held back" badge is hidden while the note above the table still mentions it
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
