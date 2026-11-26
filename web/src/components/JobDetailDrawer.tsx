@@ -16,6 +16,7 @@ import {
 import { DeleteJobsDialog } from './DeleteJobsDialog'
 import { FilesSection, ServersSection } from './jobDetail/FilesSection'
 import { FailureSection, OutputSection } from './jobDetail/OutcomeSections'
+import { PostProcessStatus } from './jobDetail/PostProcessStatus'
 import { RetryActions } from './jobDetail/RetryActions'
 import { noRetryHint } from './jobDetail/retryLabels'
 import { isIdle, runningStage } from './jobDetail/stageTiming'
@@ -90,7 +91,6 @@ function DrawerBody({
   const actions = useJobActions()
   const offline = useConnection() === 'offline'
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const progress = jobProgress(job)
   const missing = missingLabel(job)
   const inQueue = job.state !== 'completed' && job.state !== 'failed'
   const running = runningStage(job, detail.stages)
@@ -112,19 +112,11 @@ function DrawerBody({
 
       {inQueue && (
         <div className="flex flex-col gap-2">
-          <ProgressBar value={progress.value} tone={progress.tone} label="Progress" />
-          <p className="flex flex-wrap gap-x-3 font-mono text-xs text-muted">
-            <span>{percent(progress.value)}</span>
-            <span>
-              {isPostProcessing(job.state)
-                ? formatBytes(job.sizeBytes)
-                : `${formatBytes(job.doneBytes)} / ${formatBytes(job.sizeBytes)}`}
-            </span>
-            {job.state === 'downloading' && job.speed > 0 && <span>{formatSpeed(job.speed)}</span>}
-            {job.state === 'downloading' && job.etaSeconds !== null && (
-              <span>{formatDuration(job.etaSeconds)} left</span>
-            )}
-          </p>
+          {isPostProcessing(job.state) ? (
+            <PostProcessStatus job={job} stage={running} now={now} />
+          ) : (
+            <DownloadStatus job={job} />
+          )}
           {missing && (
             <p className="flex items-center gap-1 text-xs text-warn">
               <Icon name="alert" size={12} />
@@ -211,6 +203,24 @@ function DrawerBody({
         }}
       />
     </div>
+  )
+}
+
+/** Download progress with size, speed and time left. */
+function DownloadStatus({ job }: { job: Job }) {
+  const progress = jobProgress(job)
+  return (
+    <>
+      <ProgressBar value={progress.value} tone={progress.tone} label="Progress" />
+      <p className="flex flex-wrap gap-x-3 font-mono text-xs text-muted">
+        <span>{percent(progress.value)}</span>
+        <span>{`${formatBytes(job.doneBytes)} / ${formatBytes(job.sizeBytes)}`}</span>
+        {job.state === 'downloading' && job.speed > 0 && <span>{formatSpeed(job.speed)}</span>}
+        {job.state === 'downloading' && job.etaSeconds !== null && (
+          <span>{formatDuration(job.etaSeconds)} left</span>
+        )}
+      </p>
+    </>
   )
 }
 
