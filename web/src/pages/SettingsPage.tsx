@@ -9,6 +9,7 @@ import { PathsSection } from './settings/PathsSection'
 import { sectionFromPath, type SectionId } from './settings/sections'
 import { ServersSection } from './settings/ServersSection'
 import { SettingsNav } from './settings/SettingsNav'
+import { ToolsSection } from './settings/ToolsSection'
 
 const bodies: Record<SectionId, () => JSX.Element> = {
   servers: ServersSection,
@@ -16,6 +17,7 @@ const bodies: Record<SectionId, () => JSX.Element> = {
   categories: CategoriesSection,
   paths: PathsSection,
   downloads: DownloadsSection,
+  tools: ToolsSection,
 }
 
 export function SettingsPage(): JSX.Element {
