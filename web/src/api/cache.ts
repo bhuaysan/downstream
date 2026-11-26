@@ -81,6 +81,8 @@ export function applyEvent(qc: QueryClient, event: ServerEvent): void {
       break
     case 'history.added':
       void qc.invalidateQueries({ queryKey: queryKeys.historyAll })
+      // The daemon never sends a final job.updated; refetch an open detail.
+      void qc.invalidateQueries({ queryKey: queryKeys.job(event.data.id) })
       break
     case 'search.snapshot':
       putSnapshot(qc, event.data)
