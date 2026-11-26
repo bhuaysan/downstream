@@ -1,5 +1,4 @@
-import type { HistoryItem } from '../../api/types'
-import type { RetryStage } from '../../components/jobDetail/retryStage'
+import type { HistoryItem, RetryStage } from '../../api/types'
 
 /** What a history row can ask for. The page wires these to the mutations. */
 export interface RowHandlers {

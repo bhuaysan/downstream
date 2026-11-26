@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { useJob } from '../api/queries'
-import type { Job, JobDetail } from '../api/types'
+import type { Job, JobDetail, RetryStage } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import { formatBytes, formatDuration, formatSpeed } from '../lib/format'
 import {
@@ -16,7 +16,8 @@ import {
 import { DeleteJobsDialog } from './DeleteJobsDialog'
 import { FilesSection, ServersSection } from './jobDetail/FilesSection'
 import { FailureSection, OutputSection } from './jobDetail/OutcomeSections'
-import { retryLabels, retryStageFor, type RetryStage } from './jobDetail/retryStage'
+import { RetryActions } from './jobDetail/RetryActions'
+import { noRetryHint } from './jobDetail/retryLabels'
 import { LogSection, StagesSection } from './jobDetail/StagesSection'
 import { Badge, StatusDot } from './ui/Badge'
 import { Button } from './ui/Button'
@@ -90,8 +91,6 @@ function DrawerBody({
   const progress = jobProgress(job)
   const missing = missingLabel(job)
   const inQueue = job.state !== 'completed' && job.state !== 'failed'
-  const failedStage = detail.stages[detail.stages.length - 1]?.stage
-  const retryStage = retryStageFor(failedStage)
 
   return (
     <div className="flex flex-col gap-5">
@@ -155,45 +154,32 @@ function DrawerBody({
       )}
 
       {!inQueue && onRemove && (
-        <div className="flex flex-wrap gap-2">
-          {job.state === 'failed' && onRetry && (
-            <>
-              <Button
-                size="sm"
-                variant="primary"
-                icon="retry"
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            {job.state === 'failed' && onRetry && (
+              <RetryActions
+                stages={detail.retryStages}
                 disabled={offline}
-                onClick={() => {
-                  onRetry(job, retryStage)
+                onRetry={(stage) => {
+                  onRetry(job, stage)
                 }}
-              >
-                {retryLabels[retryStage]}
-              </Button>
-              {retryStage !== 'download' && (
-                <Button
-                  size="sm"
-                  icon="retry"
-                  disabled={offline}
-                  onClick={() => {
-                    onRetry(job, 'download')
-                  }}
-                >
-                  Retry from download
-                </Button>
-              )}
-            </>
+              />
+            )}
+            <Button
+              size="sm"
+              variant="danger"
+              icon="trash"
+              disabled={offline}
+              onClick={() => {
+                setConfirmDelete(true)
+              }}
+            >
+              Delete entry
+            </Button>
+          </div>
+          {job.state === 'failed' && onRetry && detail.retryStages.length === 0 && (
+            <p className="text-xs text-muted">{noRetryHint}</p>
           )}
-          <Button
-            size="sm"
-            variant="danger"
-            icon="trash"
-            disabled={offline}
-            onClick={() => {
-              setConfirmDelete(true)
-            }}
-          >
-            Delete entry
-          </Button>
         </div>
       )}
 

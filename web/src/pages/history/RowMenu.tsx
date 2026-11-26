@@ -1,5 +1,5 @@
 import type { HistoryItem } from '../../api/types'
-import { retryLabels, retryStageFor } from '../../components/jobDetail/retryStage'
+import { primaryRetry, retryLabels } from '../../components/jobDetail/retryLabels'
 import { Icon } from '../../components/ui/Icon'
 import { Menu, type MenuItem } from '../../components/ui/Menu'
 import type { RowHandlers } from './rowHandlers'
@@ -22,25 +22,17 @@ function menuItems(item: HistoryItem, h: RowHandlers, disabled: boolean): MenuIt
       },
     },
   ]
-  if (item.status === 'failed' && !disabled) {
-    const stage = retryStageFor(item.failedStage)
-    items.push({
-      label: retryLabels[stage],
-      hint: 'r',
-      onSelect: () => {
-        h.onRetry(item, stage)
-      },
-    })
-    if (stage !== 'download') {
+  if (!disabled) {
+    const primary = primaryRetry(item.retryStages)
+    for (const stage of item.retryStages) {
       items.push({
-        label: 'Retry from download',
+        label: retryLabels[stage],
+        hint: stage === primary ? 'r' : undefined,
         onSelect: () => {
-          h.onRetry(item, 'download')
+          h.onRetry(item, stage)
         },
       })
     }
-  }
-  if (!disabled) {
     items.push({
       label: 'Delete entry…',
       hint: 'Del',
