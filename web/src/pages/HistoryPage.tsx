@@ -9,6 +9,7 @@ import { JobDetailDrawer } from '../components/JobDetailDrawer'
 import { Button } from '../components/ui/Button'
 import { HistoryFilters } from './history/HistoryFilters'
 import {
+  categoryOption,
   hasFilters,
   historySearch,
   parseHistoryFilters,
@@ -18,6 +19,7 @@ import {
 import {
   HistoryEmpty,
   HistoryError,
+  HistoryMoreError,
   HistoryNoMatches,
   HistorySkeleton,
 } from './history/HistoryStates'
@@ -59,11 +61,13 @@ export function HistoryPage(): JSX.Element {
   if (freshCount !== undefined && freshCount !== failedCount) {
     setFailedCount(freshCount)
   }
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = history
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = history
+  // A failed page waits for "Try again"; scrolling alone would retry it in a loop.
+  const autoLoad = hasNextPage && !isFetchNextPageError
 
   useEffect(() => {
     const el = sentinelRef.current
-    if (!el || !hasNextPage) {
+    if (!el || !autoLoad) {
       return
     }
     const observer = new IntersectionObserver((entries) => {
@@ -75,10 +79,13 @@ export function HistoryPage(): JSX.Element {
     return () => {
       observer.disconnect()
     }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, items?.length])
+  }, [autoLoad, isFetchingNextPage, fetchNextPage, items?.length])
 
   const setFilters = (next: Filters) => {
     void navigate({ to: '/history', search: historySearch(next) })
+  }
+  const clearFilters = () => {
+    setFilters({})
   }
   const closeDrawer = () => {
     void navigate({ to: '/history', search: historySearch(filters) })
@@ -120,16 +127,18 @@ export function HistoryPage(): JSX.Element {
                 onRetry={() => {
                   void history.refetch()
                 }}
+                onClear={hasFilters(filters) ? clearFilters : undefined}
               />
             ) : (
               <HistorySkeleton />
             )
           ) : items.length === 0 ? (
             <HistoryNoMatches
-              filters={filters}
-              onClear={() => {
-                setFilters({})
+              filters={{
+                ...filters,
+                category: categoryOption(filters.category, categories.data ?? []),
               }}
+              onClear={clearFilters}
             />
           ) : (
             <div className="flex flex-col items-center gap-3">
@@ -145,23 +154,28 @@ export function HistoryPage(): JSX.Element {
                   containerRef={listRef}
                 />
               </div>
-              {hasNextPage && (
-                <div ref={sentinelRef}>
-                  <Button
-                    icon="arrowDown"
-                    loading={isFetchingNextPage}
-                    onClick={() => {
-                      void fetchNextPage()
-                    }}
-                  >
-                    Show more
-                  </Button>
-                </div>
-              )}
-              {history.isFetchNextPageError && (
-                <p role="alert" className="text-sm text-danger">
-                  More entries could not be loaded: {history.error.message}
-                </p>
+              {isFetchNextPageError ? (
+                <HistoryMoreError
+                  message={history.error.message}
+                  loading={isFetchingNextPage}
+                  onRetry={() => {
+                    void fetchNextPage()
+                  }}
+                />
+              ) : (
+                hasNextPage && (
+                  <div ref={sentinelRef}>
+                    <Button
+                      icon="arrowDown"
+                      loading={isFetchingNextPage}
+                      onClick={() => {
+                        void fetchNextPage()
+                      }}
+                    >
+                      Show more
+                    </Button>
+                  </div>
+                )
               )}
             </div>
           )}

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Category } from '../../api/types'
 import { Input, Select } from '../../components/ui/Field'
 import { cn } from '../../lib/cn'
-import type { HistoryFilters as Filters } from './historyParams'
+import { categoryOption, type HistoryFilters as Filters } from './historyParams'
 
 interface Props {
   filters: Filters
@@ -46,6 +46,9 @@ export function HistoryFilters({ filters, failedCount, categories, onChange }: P
       window.clearTimeout(timer)
     }
   }, [text])
+
+  const category = categoryOption(filters.category, categories)
+  const known = categories.some((c) => c.name === category)
 
   const chips: { label: string; value: Filters['status'] }[] = [
     { label: 'All', value: undefined },
@@ -92,7 +95,7 @@ export function HistoryFilters({ filters, failedCount, categories, onChange }: P
       </div>
       <div className="w-40">
         <Select
-          value={filters.category ?? ''}
+          value={category ?? ''}
           aria-label="Category"
           onChange={(e) => {
             onChange({ ...filters, category: e.target.value || undefined })
@@ -100,6 +103,7 @@ export function HistoryFilters({ filters, failedCount, categories, onChange }: P
           className="h-8 text-sm"
         >
           <option value="">All categories</option>
+          {category !== undefined && !known && <option value={category}>{category}</option>}
           {categories.map((c) => (
             <option key={c.name} value={c.name}>
               {c.name}

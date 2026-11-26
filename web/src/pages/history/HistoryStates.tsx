@@ -63,15 +63,46 @@ export function HistoryNoMatches(props: { filters: HistoryFilters; onClear: () =
   )
 }
 
-export function HistoryError({ message, onRetry }: { message: string; onRetry: () => void }) {
+interface ErrorProps {
+  /** The daemon's message, shown as is. */
+  message: string
+  onRetry: () => void
+  /** Set while filters are active: a bad filter will not load on a retry. */
+  onClear?: () => void
+}
+
+export function HistoryError({ message, onRetry, onClear }: ErrorProps) {
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
+      className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2.5 text-sm"
     >
-      <Icon name="alert" size={14} className="text-danger" />
-      The history could not be loaded: {message}
-      <Button size="sm" icon="retry" onClick={onRetry}>
+      <Icon name="alert" size={14} className="shrink-0 text-danger" />
+      <p className="min-w-0 flex-1">{message}</p>
+      <span className="flex gap-2">
+        {onClear && (
+          <Button size="sm" icon="close" onClick={onClear}>
+            Clear filters
+          </Button>
+        )}
+        <Button size="sm" icon="retry" onClick={onRetry}>
+          Try again
+        </Button>
+      </span>
+    </div>
+  )
+}
+
+/** A later page failed: the loaded entries stay, with a way to try again. */
+export function HistoryMoreError(props: { message: string; loading: boolean; onRetry: () => void }) {
+  const { message, loading, onRetry } = props
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-center gap-3 text-sm">
+      <span className="flex items-center gap-1.5 text-danger">
+        <Icon name="alert" size={14} className="shrink-0" />
+        Older entries could not be loaded: {message}
+      </span>
+      <Button size="sm" icon="retry" loading={loading} onClick={onRetry}>
         Try again
       </Button>
     </div>
