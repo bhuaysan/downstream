@@ -16,8 +16,9 @@ import {
   validateServer,
 } from './serverForm'
 import { FormError } from './SettingsStates'
-import { ServerTestOutcome } from './TestOutcomes'
+import { ServerTestOutcome, TestRunError } from './TestOutcomes'
 import { useShownErrors } from './useShownErrors'
+import { useTested } from './useTested'
 
 interface Props {
   /** The server being edited, or null for a new one. */
@@ -36,7 +37,6 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
     server ? draftFromServer(server) : newServerDraft(nextPriority),
   )
   const [draft, setDraft] = useState(initial)
-  const [tested, setTested] = useState<{ key: string; result: ServerTestResult } | null>(null)
   const [asking, setAsking] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const create = useCreateServer()
@@ -46,7 +46,8 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
   const shown = useShownErrors(errors)
 
   const key = connectionKey(draft)
-  const result = tested?.key === key ? tested.result : null
+  const tested = useTested<ServerTestResult>(key)
+  const result = tested.result
   const unchanged = key === connectionKey(initial)
   const passes = result?.ok === true || (server?.status === 'ok' && unchanged)
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
@@ -65,17 +66,12 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
       shown.submit()
       return
     }
-    test.mutate(
-      server && unchanged ? { id: server.id } : { input: serverInput(draft) },
-      {
-        onSuccess: (r) => {
-          setTested({ key, result: r })
-        },
-        onError: (e) => {
-          toast.show({ tone: 'error', title: 'The test could not run', detail: e.message })
-        },
+    test.mutate(server && unchanged ? { id: server.id } : { input: serverInput(draft) }, {
+      onSuccess: (r) => {
+        tested.passed(r)
       },
-    )
+      onError: tested.failed,
+    })
   }
 
   const save = () => {
@@ -165,6 +161,7 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
                 used for the saved details.
               </p>
             )}
+            {tested.error !== null && <TestRunError message={tested.error} />}
             {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
           </div>
         </form>

@@ -9,8 +9,9 @@ import { DrawerShell } from './DrawerShell'
 import { IndexerFields } from './IndexerFields'
 import { draftFromIndexer, indexerInput, validateIndexer } from './indexerForm'
 import { FormError } from './SettingsStates'
-import { IndexerTestOutcome } from './TestOutcomes'
+import { IndexerTestOutcome, TestRunError } from './TestOutcomes'
 import { useShownErrors } from './useShownErrors'
+import { useTested } from './useTested'
 
 interface Props {
   /** The indexer being edited, or null for a new one. */
@@ -23,7 +24,6 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
   const toast = useToast()
   const [initial] = useState(() => draftFromIndexer(indexer))
   const [draft, setDraft] = useState(initial)
-  const [tested, setTested] = useState<{ key: string; result: IndexerTestResult } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const create = useCreateIndexer()
   const update = useUpdateIndexer()
@@ -31,8 +31,9 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
   const errors = validateIndexer(draft, indexer?.hasApiKey ?? false)
   const shown = useShownErrors(errors)
 
-  const key = JSON.stringify([draft.url.trim(), draft.apiKey.trim()])
-  const result = tested?.key === key ? tested.result : null
+  const key = JSON.stringify([draft.name.trim(), draft.url.trim(), draft.apiKey.trim()])
+  const tested = useTested<IndexerTestResult>(key)
+  const result = tested.result
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   // Testing the saved indexer by id is the only way to use the stored key.
   const keyless = draft.apiKey.trim() === ''
@@ -46,11 +47,9 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
     }
     test.mutate(indexer && useSaved ? { id: indexer.id } : { input: indexerInput(draft) }, {
       onSuccess: (r) => {
-        setTested({ key, result: r })
+        tested.passed(r)
       },
-      onError: (e) => {
-        toast.show({ tone: 'error', title: 'The test could not run', detail: e.message })
-      },
+      onError: tested.failed,
     })
   }
 
@@ -130,6 +129,7 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
               saved URL.
             </p>
           )}
+          {tested.error !== null && <TestRunError message={tested.error} />}
           {result && <IndexerTestOutcome result={result} />}
         </div>
       </form>

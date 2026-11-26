@@ -112,7 +112,7 @@ export function ServerFields({
         label="Password"
         hint={
           hasPassword
-            ? 'The stored password is never shown. Type a new one to replace it.'
+            ? 'The stored password is never shown. Leave this empty to keep it, or type a new one to replace it.'
             : 'Stored on the server and never shown again.'
         }
       >

@@ -101,7 +101,7 @@ export function IndexerFields({
         error={error('apiKey')}
         hint={
           hasApiKey
-            ? 'The stored key is never shown. Type a new one to replace it.'
+            ? 'The stored key is never shown. Leave this empty to keep it, or type a new one to replace it.'
             : 'Stored on the server and never shown again.'
         }
       >

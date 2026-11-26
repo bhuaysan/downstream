@@ -5,13 +5,13 @@ import { useServers } from '../../api/queries'
 import { useCreateServer, useTestServer } from '../../api/settingsMutations'
 import type { ServerTestResult } from '../../api/types'
 import { Button } from '../../components/ui/Button'
-import { useToast } from '../../components/ui/toastContext'
 import { ConfirmDialog } from '../settings/ConfirmDialog'
 import { ServerFields } from '../settings/ServerFields'
 import { connectionKey, newServerDraft, serverInput, validateServer } from '../settings/serverForm'
 import { FormError } from '../settings/SettingsStates'
-import { ServerTestOutcome } from '../settings/TestOutcomes'
+import { ServerTestOutcome, TestRunError } from '../settings/TestOutcomes'
 import { useShownErrors } from '../settings/useShownErrors'
+import { useTested } from '../settings/useTested'
 import { OfflineNote, SavedNote, StepHeading } from './parts'
 
 interface Props {
@@ -21,14 +21,12 @@ interface Props {
 }
 
 export function ServerStep({ offline, onBack, onNext }: Props) {
-  const toast = useToast()
   const { data: servers } = useServers()
   // Read once: after saving, the list changes before the step does.
   const [saved] = useState(() => servers?.[0])
   const [draft, setDraft] = useState(() =>
     newServerDraft(servers ? Math.max(-1, ...servers.map((s) => s.priority)) + 1 : 0),
   )
-  const [tested, setTested] = useState<{ key: string; result: ServerTestResult } | null>(null)
   const [asking, setAsking] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const create = useCreateServer()
@@ -37,7 +35,8 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
   const shown = useShownErrors(errors)
 
   const key = connectionKey(draft)
-  const result = tested?.key === key ? tested.result : null
+  const tested = useTested<ServerTestResult>(key)
+  const result = tested.result
 
   if (saved) {
     return (
@@ -67,11 +66,9 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
       { input: serverInput(draft) },
       {
         onSuccess: (r) => {
-          setTested({ key, result: r })
+          tested.passed(r)
         },
-        onError: (e) => {
-          toast.show({ tone: 'error', title: 'The test could not run', detail: e.message })
-        },
+        onError: tested.failed,
       },
     )
   }
@@ -134,6 +131,7 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
               Test connection
             </Button>
           </div>
+          {tested.error !== null && <TestRunError message={tested.error} />}
           {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
         </div>
         {offline && <OfflineNote />}

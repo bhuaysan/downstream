@@ -36,3 +36,12 @@ export function IndexerTestOutcome({ result }: { result: IndexerTestResult }) {
     </TestResult>
   )
 }
+
+/** A test that could not run, for example because the daemon rejected the input. */
+export function TestRunError({ message }: { message: string }) {
+  return (
+    <TestResult tone="failed">
+      <p>The test could not run: {message}</p>
+    </TestResult>
+  )
+}
