@@ -25,6 +25,10 @@ type HistoryEntry struct {
 	// FailureOutput is the raw tool output of the failed stage. It is
 	// saved in jobs.failure_output, not in the history table.
 	FailureOutput string
+	// Damaged reports whether a delivered segment of the job was damaged
+	// (job_files.damaged_segments). Read by HistoryEntry and ListHistory;
+	// FinishJob ignores it.
+	Damaged bool
 }
 
 // StageTiming is one stage a job went through.
@@ -33,6 +37,10 @@ type StageTiming struct {
 	StartedAt time.Time
 	// Duration is 0 while the stage is running.
 	Duration time.Duration
+	// Open reports that the stage has no saved duration yet: it is
+	// running, or it is the terminal stage (completed or failed) that
+	// nothing closes.
+	Open bool
 }
 
 // LogEntry is one line of a job's stage log.

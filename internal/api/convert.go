@@ -318,7 +318,7 @@ func resultToDTO(r search.Result) searchResultDTO {
 		sources[i] = releaseSourceDTO{
 			IndexerID:   src.IndexerID,
 			IndexerName: src.IndexerName,
-			PublishedAt: formatTime(src.Item.PostedAt),
+			PublishedAt: timePtr(src.Item.PostedAt),
 			DetailsURL:  stringPtr(src.Item.DetailsURL),
 			Category:    src.CategoryName,
 		}
@@ -331,7 +331,7 @@ func resultToDTO(r search.Result) searchResultDTO {
 		ID:                r.ID,
 		Title:             r.Title,
 		SizeBytes:         r.Size,
-		PublishedAt:       formatTime(r.PublishedAt),
+		PublishedAt:       timePtr(r.PublishedAt),
 		Sources:           sources,
 		Info:              releaseInfoToDTO(r.Info),
 		SuggestedCategory: r.SuggestedCategory,

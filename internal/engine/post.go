@@ -435,6 +435,17 @@ func (r postReporter) Progress(_ string, fraction float64) {
 	r.j.stageProgress.Store(math.Float64bits(min(max(fraction, 0), 1)))
 }
 
+// RetryStages returns the retries that can help the job of a history
+// entry, in the order download, repair, extract (docs/api.md, History):
+// none for a completed job; download unless the job has damaged
+// segments and failed before extracting (a download retry fetches only
+// missing segments, so the damaged ones would fail it again); repair
+// when it failed in verifying or later; extract when it failed in
+// extracting or cleaning. RetryJob refuses every stage not listed.
+func RetryStages(h store.HistoryEntry) []RetryStage {
+	panic("not implemented")
+}
+
 // RetryJob puts a failed job back at the end of the queue under its own
 // id and removes its history entry (docs/postproc.md, "Retry"). It
 // returns the job as it is queued and publishes job.updated and the

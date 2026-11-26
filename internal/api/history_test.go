@@ -21,7 +21,7 @@ import (
 
 var historyItemKeys = []string{
 	"id", "name", "category", "status", "sizeBytes", "finishedAt", "durationSeconds",
-	"outputPath", "failureReason", "failedStage",
+	"outputPath", "failureReason", "failedStage", "retryStages",
 }
 
 // histSpec describes a finished job that seedHistory creates.

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-var jobDetailKeys = []string{"job", "files", "servers", "stages", "log", "outputPath", "failureReason", "failureOutput"}
+var jobDetailKeys = []string{"job", "files", "servers", "stages", "log", "outputPath", "failureReason", "failureOutput", "retryStages"}
 
 // jobFixtureFiles are a data file, a par2 index and one par2 recovery volume,
 // as an NZB with par2 has them.

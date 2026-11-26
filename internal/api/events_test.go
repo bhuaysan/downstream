@@ -352,7 +352,7 @@ func TestEventsJobFinished(t *testing.T) {
 			h := frame.object(t)
 			assertKeys(t, "history.added data", h,
 				"id", "name", "category", "status", "sizeBytes", "finishedAt", "durationSeconds",
-				"outputPath", "failureReason", "failedStage")
+				"outputPath", "failureReason", "failedStage", "retryStages")
 			if got := str(t, "history", h, "name"); got != "Finish.Release" {
 				t.Errorf("name = %q, want Finish.Release", got)
 			}
