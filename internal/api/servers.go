@@ -269,7 +269,8 @@ func plural(n int, noun string) string {
 // isTLSError reports whether err is a TLS handshake or certificate error.
 func isTLSError(err error) bool {
 	var (
-		recordHeader *tls.RecordHeaderError
+		recordHeader tls.RecordHeaderError
+		recordHdrPtr *tls.RecordHeaderError
 		certVerify   *tls.CertificateVerificationError
 		alert        tls.AlertError
 		unknownAuth  x509.UnknownAuthorityError
@@ -277,6 +278,7 @@ func isTLSError(err error) bool {
 		certInvalid  x509.CertificateInvalidError
 	)
 	return errors.As(err, &recordHeader) ||
+		errors.As(err, &recordHdrPtr) ||
 		errors.As(err, &certVerify) ||
 		errors.As(err, &alert) ||
 		errors.As(err, &unknownAuth) ||
