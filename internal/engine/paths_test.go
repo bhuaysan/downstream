@@ -955,3 +955,64 @@ func ptNoFree(info engine.PathsInfo) engine.PathsInfo {
 	}
 	return info
 }
+
+// TestPathsRelativeDataDir: the config default data_dir is "./data", so
+// the defaults must be reported absolute, and sending them back must not
+// count as a move of the incomplete folder.
+func TestPathsRelativeDataDir(t *testing.T) {
+	env := e2eNewEnv(t)
+	t.Chdir(env.root)
+	env.dataDir = "data"
+	env.paths = store.Paths{}
+	env.savePaths(t)
+	r := env.start(t)
+	r.waitRunning(t)
+
+	info := ptEnginePaths(t, r.eng)
+	wantInc := filepath.Join(env.root, "data", "incomplete")
+	wantComp := filepath.Join(env.root, "data", "complete")
+	if info.Incomplete.Path != wantInc || info.Completed.Path != wantComp {
+		t.Fatalf("Paths = %q, %q, want %q, %q", info.Incomplete.Path, info.Completed.Path, wantInc, wantComp)
+	}
+
+	e2eAdd(t, r.eng, engine.AddRequest{Data: ptNZB(t, "queued", 801), Paused: true})
+	moved := filepath.Join(env.root, "media")
+	got := ptMustSet(t, r, store.Paths{Incomplete: info.Incomplete.Path, Completed: moved})
+	if got.Completed.Path != moved || got.Incomplete.Path != wantInc {
+		t.Errorf("SetPaths = %q, %q, want %q, %q", got.Incomplete.Path, got.Completed.Path, wantInc, moved)
+	}
+}
+
+// TestSetPathsNested: a job folder moved into the completed folder must
+// not collide with the incomplete folder, and the incomplete folder must
+// not hold the completed one.
+func TestSetPathsNested(t *testing.T) {
+	for _, tt := range []struct{ name, inc, comp string }{
+		{"incomplete inside completed", "media/incomplete", "media"},
+		{"completed inside incomplete", "work", "work/done"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			env := e2eNewEnv(t)
+			r := env.start(t)
+			r.waitRunning(t)
+			_, err := ptSet(t, r, store.Paths{
+				Incomplete: filepath.Join(env.root, tt.inc),
+				Completed:  filepath.Join(env.root, tt.comp),
+			})
+			var pe *engine.PathError
+			if !errors.As(err, &pe) || pe.Message == "" {
+				t.Fatalf("SetPaths = %v, want a *PathError", err)
+			}
+			ptWantUnchanged(t, env, r.eng, env.paths)
+		})
+	}
+	t.Run("siblings with a common prefix are fine", func(t *testing.T) {
+		env := e2eNewEnv(t)
+		r := env.start(t)
+		r.waitRunning(t)
+		ptMustSet(t, r, store.Paths{
+			Incomplete: filepath.Join(env.root, "media-incomplete"),
+			Completed:  filepath.Join(env.root, "media"),
+		})
+	})
+}
