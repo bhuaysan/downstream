@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
 import { Icon } from '../../components/ui/Icon'
+import { LogoutButton } from './LogoutButton'
 import { sections, type SectionId } from './sections'
 
 interface Props {
@@ -31,6 +32,7 @@ export function SettingsNav({ current, explicit }: Props) {
             {s.label}
           </Link>
         ))}
+        <LogoutButton className="ml-auto self-center" />
       </nav>
       {!explicit && (
         <nav aria-label="Settings section list" className="md:hidden">
@@ -52,6 +54,7 @@ export function SettingsNav({ current, explicit }: Props) {
               </li>
             ))}
           </ul>
+          <LogoutButton className="mt-3" />
         </nav>
       )}
     </>
