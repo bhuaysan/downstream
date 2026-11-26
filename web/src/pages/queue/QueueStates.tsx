@@ -170,7 +170,9 @@ export function WarningBanners(props: {
               size={14}
               className={`mt-[3px] shrink-0 ${info.severe ? 'text-danger' : 'text-warn'}`}
             />
-            <span className="min-w-0 flex-1">
+            {/* Release names have no spaces: let them break anywhere, and push
+                the buttons onto their own line on narrow screens. */}
+            <span className="min-w-0 flex-1 basis-56 wrap-anywhere">
               {w.message} <span className="text-muted">{info.text}</span>
             </span>
             {w.kind === 'disk-full' && props.paused && (
