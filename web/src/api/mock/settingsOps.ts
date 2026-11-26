@@ -361,11 +361,64 @@ export function resolveCategory(ctx: MockContext, name: string | undefined): str
   return category.name
 }
 
-export function updatePaths(ctx: MockContext, input: PathsInput): Paths {
+/** Go filepath.Clean for an absolute path without ".." elements. */
+function cleanPath(path: string): string {
+  const parts = path.split('/').filter((p) => p !== '' && p !== '.')
+  return `/${parts.join('/')}`
+}
+
+/** internal/engine/paths.go within: dir is inside parent. */
+function within(dir: string, parent: string): boolean {
+  return dir !== parent && dir.startsWith(parent === '/' ? '/' : `${parent}/`)
+}
+
+/**
+ * internal/engine/paths.go validatePaths, with its texts. Answers the
+ * cleaned paths; watch null or "" is off.
+ */
+function validatePaths(input: PathsInput): PathsInput {
+  const check = (label: string, dir: string): string => {
+    if (!dir.startsWith('/')) {
+      throw badRequest(`The ${label} folder must be an absolute path, like /data/${label}.`)
+    }
+    if (dir.split('/').includes('..')) {
+      throw badRequest(`The ${label} folder must not contain "..".`)
+    }
+    return cleanPath(dir)
+  }
+  const incomplete = check('incomplete', input.incomplete)
+  const completed = check('completed', input.completed)
+  const watch = input.watch === null || input.watch === '' ? null : check('watch', input.watch)
+  if (incomplete === completed) {
+    throw badRequest('The incomplete and completed folders must be different.')
+  }
+  if (within(incomplete, completed) || within(completed, incomplete)) {
+    throw badRequest('The incomplete and completed folders must not be inside each other.')
+  }
+  return { incomplete, completed, watch }
+}
+
+/**
+ * internal/api/paths.go putPaths: 400 for invalid paths first, then 409
+ * when incomplete moves while any job is in the queue (Go checks the
+ * engine queue, which holds every job that has not finished, paused ones
+ * included).
+ */
+export function updatePaths(ctx: MockContext, raw: PathsInput): Paths {
+  const input = validatePaths(raw)
+  if (
+    input.incomplete !== cleanPath(ctx.state.paths.incomplete.path) &&
+    ctx.state.jobs.length > 0
+  ) {
+    throw new ApiError(
+      409,
+      'Finish or remove the jobs in the queue before you move the incomplete folder.',
+    )
+  }
   const info = (path: string): PathInfo => ({
     path,
     freeBytes: ctx.state.freeBytes,
-    writable: path.startsWith('/'),
+    writable: true,
   })
   ctx.state.paths = {
     incomplete: info(input.incomplete),
