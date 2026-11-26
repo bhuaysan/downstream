@@ -14,8 +14,7 @@ export type ValueKey = 'res' | 'source' | 'codec' | 'hdr' | 'audio' | 'group' | 
 
 export type Filter =
   /** Matches when the result has one of `values` (none of them when negated). */
-  | { key: ValueKey; values: string[]; negated: boolean }
-  | { key: 'size' | 'age'; range: Range }
+  { key: ValueKey; values: string[]; negated: boolean } | { key: 'size' | 'age'; range: Range }
 
 export interface ParsedQuery {
   words: string[]
@@ -56,9 +55,7 @@ const ageUnits: Record<string, number> = { h: 1 / 24, d: 1, w: 7, m: 30, y: 365 
 
 function amount(text: string, kind: 'size' | 'age'): number | null {
   const m =
-    kind === 'size'
-      ? /^(\d+(?:\.\d+)?)([a-z]+)$/i.exec(text)
-      : /^(\d+)([a-z]+)$/i.exec(text)
+    kind === 'size' ? /^(\d+(?:\.\d+)?)([a-z]+)$/i.exec(text) : /^(\d+)([a-z]+)$/i.exec(text)
   const units = kind === 'size' ? sizeUnits : ageUnits
   const factor = m?.[2] === undefined ? undefined : units[m[2].toLowerCase()]
   return m?.[1] === undefined || factor === undefined ? null : Number(m[1]) * factor
@@ -246,13 +243,26 @@ function tokenize(query: string): Token[] {
       continue
     }
     const start = i
-    while (i < query.length && !/\s/.test(query.charAt(i))) {
-      if (query.charAt(i) === '"') {
-        const close = query.indexOf('"', i + 1)
-        i = close < 0 ? query.length : close + 1
-        break
+    let body = start
+    if (
+      query.charAt(body) === '-' &&
+      body + 1 < query.length &&
+      !/\s/.test(query.charAt(body + 1))
+    ) {
+      body++
+    }
+    // A quote is special only at the start of the token or of an operator
+    // value, as in web/src/pages/search/queryText.ts; elsewhere it is a
+    // literal character.
+    const op = /^[a-z]+:"/i.exec(query.slice(body))
+    const quote = query.charAt(body) === '"' ? body : op ? body + op[0].length - 1 : -1
+    if (quote >= 0) {
+      const close = query.indexOf('"', quote + 1)
+      i = close < 0 ? query.length : close + 1
+    } else {
+      while (i < query.length && !/\s/.test(query.charAt(i))) {
+        i++
       }
-      i++
     }
     tokens.push({ text: query.slice(start, i), start, end: i })
   }
