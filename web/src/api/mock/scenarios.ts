@@ -20,6 +20,7 @@ const scenarios: readonly Scenario[] = [
   'slow',
   'logged-out',
   'job-paused',
+  'large-queue',
 ]
 
 /** Reads ?mock=<name> once; anything unknown means "normal". */
@@ -32,7 +33,11 @@ export function createState(scenario: Scenario): MockState {
   const now = Date.now()
   const history =
     scenario === 'empty'
-      ? { items: [], failureOutput: new Map<string, string>(), sources: new Map<string, JobSource>() }
+      ? {
+          items: [],
+          failureOutput: new Map<string, string>(),
+          sources: new Map<string, JobSource>(),
+        }
       : buildHistory(now)
   const freeBytes = scenario === 'disk-full' ? Math.round(1.2 * GB) : initialFreeBytes
   const state: MockState = {
@@ -76,6 +81,9 @@ export function createState(scenario: Scenario): MockState {
   if (scenario === 'job-paused') {
     pauseForMissingFolder(state)
   }
+  if (scenario === 'large-queue') {
+    growQueue(state, 600)
+  }
   const rng = createRng(5)
   const downloading = state.jobs.some((j) => j.state === 'downloading') && !state.paused
   state.speedHistory = Array.from({ length: 60 }, () =>
@@ -94,5 +102,21 @@ function pauseForMissingFolder(state: MockState): void {
   if (job) {
     job.state = 'paused'
     job.pausedReason = 'Its folder was removed from the disk.'
+  }
+}
+
+/** Fills the queue up to `size` queued jobs to measure large queues (M5 T5). */
+function growQueue(state: MockState, size: number): void {
+  const base = state.jobs.filter((j) => j.state === 'queued')
+  for (let i = state.jobs.length; i < size && base.length > 0; i++) {
+    const src = base[i % base.length]
+    if (src) {
+      state.jobs.push({
+        ...src,
+        id: `job-${String(i + 1)}`,
+        position: i,
+        name: `${src.name}.${String(i)}`,
+      })
+    }
   }
 }

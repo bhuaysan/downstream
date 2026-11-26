@@ -26,6 +26,7 @@ export type Scenario =
   | 'slow'
   | 'logged-out'
   | 'job-paused'
+  | 'large-queue'
 
 export interface IndexerRun {
   state: IndexerSearchState
