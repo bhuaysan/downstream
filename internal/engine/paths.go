@@ -51,7 +51,8 @@ type PathsInfo struct {
 // Paths returns the folders in effect: the stored paths with the defaults
 // under DataDir for unset incomplete and completed folders, each with its
 // free space and writability. It reads the store, so it works without a
-// running engine, and it creates nothing.
+// running engine. It creates no folder; the writability check creates
+// and removes a probe file.
 func (e *Engine) Paths(ctx context.Context) (PathsInfo, error) {
 	p, err := e.storedPaths(ctx)
 	if err != nil {
@@ -94,8 +95,10 @@ func writable(dir string) bool {
 // Every path must be absolute and must not contain a ".." element
 // (*PathError otherwise); it is stored cleaned. Incomplete and completed
 // must differ. A folder that exists but is not a directory, cannot be
-// created or is not writable is a *PathError too. Nothing is created or
-// stored when any check fails.
+// created or is not writable is a *PathError too, and so are incomplete
+// and completed inside each other. Nothing is created or stored when any
+// check fails; when storing fails after the folders were created, they
+// stay and the paths in effect do not change.
 //
 // Completed and watch take effect at once: jobs that start
 // post-processing afterwards move to the new completed folder, and the
@@ -169,7 +172,13 @@ func (e *Engine) applyPaths(ctx context.Context, p store.Paths) (*watchRun, erro
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	moved := e.paths.Incomplete != p.Incomplete
 	e.paths = p
+	if moved {
+		// The status shows the incomplete folder and its free space.
+		e.freeBytes = freeSpace(p.Incomplete)
+		e.publishStatus()
+	}
 	var old *watchRun
 	if e.watch != nil && e.watch.dir != p.Watch {
 		old, e.watch = e.watch, nil
@@ -206,7 +215,20 @@ func validatePaths(p store.Paths) (store.Paths, error) {
 		return store.Paths{}, &PathError{Field: "completed", Path: p.Completed,
 			Message: "The incomplete and completed folders must be different."}
 	}
+	// Post-processing moves job folders into completed, and job folders
+	// live in incomplete: one inside the other could collide.
+	if within(p.Incomplete, p.Completed) || within(p.Completed, p.Incomplete) {
+		return store.Paths{}, &PathError{Field: "completed", Path: p.Completed,
+			Message: "The incomplete and completed folders must not be inside each other."}
+	}
 	return p, nil
+}
+
+// within reports whether the cleaned path dir is inside the cleaned path
+// parent.
+func within(dir, parent string) bool {
+	rel, err := filepath.Rel(parent, dir)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // hasDotDot reports whether a path has a ".." element.
@@ -252,11 +274,11 @@ func checkFolder(field, dir string) error {
 	}
 	for parent := filepath.Dir(dir); ; parent = filepath.Dir(parent) {
 		pi, err := os.Stat(parent)
-		if err != nil {
-			if parent == filepath.Dir(parent) {
-				break
-			}
+		if errors.Is(err, fs.ErrNotExist) && parent != filepath.Dir(parent) {
 			continue
+		}
+		if err != nil {
+			break
 		}
 		if pi.IsDir() && writable(parent) {
 			return nil

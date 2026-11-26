@@ -317,18 +317,27 @@ func (e *Engine) resetUntrusted(ctx context.Context) {
 	}
 }
 
-// storedPaths returns the stored paths with the defaults under DataDir for
-// unset incomplete and completed folders. It creates nothing.
+// storedPaths returns the stored paths with the absolute defaults under
+// DataDir for unset incomplete and completed folders. It creates nothing.
 func (e *Engine) storedPaths(ctx context.Context) (store.Paths, error) {
 	p, err := e.deps.Store.Paths(ctx)
 	if err != nil {
 		return store.Paths{}, fmt.Errorf("load paths: %w", err)
 	}
-	if p.Incomplete == "" {
-		p.Incomplete = filepath.Join(e.deps.DataDir, "incomplete")
-	}
-	if p.Completed == "" {
-		p.Completed = filepath.Join(e.deps.DataDir, "complete")
+	// DataDir may be relative (the config default is ./data); the defaults
+	// are made absolute so SetPaths accepts them back unchanged.
+	for _, d := range []struct {
+		dir  *string
+		name string
+	}{{&p.Incomplete, "incomplete"}, {&p.Completed, "complete"}} {
+		if *d.dir != "" {
+			continue
+		}
+		abs, err := filepath.Abs(filepath.Join(e.deps.DataDir, d.name))
+		if err != nil {
+			return store.Paths{}, fmt.Errorf("default %s folder: %w", d.name, err)
+		}
+		*d.dir = abs
 	}
 	return p, nil
 }
