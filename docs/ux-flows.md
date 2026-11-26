@@ -23,8 +23,9 @@ Downstream
 │   ├── Indexers
 │   ├── Categories
 │   ├── Paths
-│   └── Downloads     (speed limit, par2 behaviour)
-└── Onboarding        (full-screen flow, shown when no server is configured)
+│   └── Downloads     (speed limit, cleanup after success)
+├── Onboarding        (full-screen flow, shown when no server is configured)
+└── Login             (full screen, shown when the browser has no valid session; no URL of its own)
 ```
 
 - **Search is the landing page.** M0 currently routes `/` to Queue; D1 moves Queue to `/queue`. Opening the app puts the cursor in the search field.
@@ -41,6 +42,19 @@ Downstream
 - **URLs carry state that is worth sharing or reloading:** the search query (`/?q=...`), active facets, the sort order, the open job.
 
 ## User flows
+
+### Login
+
+Trigger: the browser has no valid session. That happens on the first visit, after the session expires (30 days), or after the API key was changed. Any request or the event stream answering 401 leads here. The route stays in the address bar, so after the login you are back where you were.
+
+1. Full-screen page without the sidebar and status bar: the `~/downstream` mark, one field "API key" and a "Log in" button.
+2. The hint under the field says where the key is: the file `api_key` in Downstream's data folder, or `api_key` in `config.yaml`.
+3. "Log in" trades the key for a session cookie. The field is cleared after every attempt; the browser never stores the key.
+   - Wrong key: "That API key doesn't match." under the field.
+   - Daemon not reachable: "Can't reach Downstream."
+4. On success the app loads as usual (first run, if no server is configured yet).
+
+If the daemon is down when the page loads, the app opens with the offline banner instead, and switches to the login page once the daemon answers and the session turns out to be invalid.
 
 ### 1. First run
 
@@ -102,6 +116,7 @@ Each problem says what happened, what Downstream already did about it, and what 
 | **Server rejects login** | Status bar warning, Settings → Servers row | "Login to *server* failed. Downloads use your other servers." If it was the only server, downloads pause and the warning says so. |
 | **Server unreachable / too many connections** | Same as above | Downstream retries with backoff; the warning says when it tries next. |
 | **Disk full** (or below a safety margin) | Status bar error, Queue banner | Downloads pause automatically. "Downloads are paused: only 1.2 GB is free on /downloads, and the current job needs about 8 GB." Action: Resume (after freeing space). |
+| **Session ended** (key changed, 30 days passed) | Login page | Any 401 from a request or the event stream replaces the app with the login page; the event stream stops reconnecting. |
 | **Daemon offline** | Full-width banner, connection dot | "Can't reach Downstream. Retrying…" Data stays visible but is greyed out and actions are disabled. Reconnects and refreshes on its own. |
 
 ## Screen inventory and states
@@ -169,8 +184,16 @@ Row actions: open detail, retry (failed only), delete entry, delete entry and fi
 | Indexers | List with status and last search time. Add / edit with Test; the caps preview shows supported search types and categories. Empty: explains that search needs one. |
 | Categories | Name, target folder, which indexer categories map to it, post-processing on/off. A "Default" category always exists and can't be deleted. |
 | Paths | Download (incomplete) folder, completed folder, watch folder; each shows free space and whether it is writable. |
-| Downloads | Speed limit (off / value), par2 behaviour, what to do after success (delete par2/archives). |
+| Downloads | Speed limit (off / value), what to do after success (delete par2/archives). |
 | Form states | Unsaved changes (Save / Discard bar), saving, saved (brief inline confirmation), validation errors next to the field, server-side error at the top of the form. |
+
+### Login
+| State | What is shown |
+|---|---|
+| Idle | Field empty and focused, "Log in" enabled. |
+| Logging in | Button shows the pending state. |
+| Wrong key | Inline error under the field; the field is cleared. |
+| Daemon unreachable | Inline "Can't reach Downstream."; trying again is up to the user. |
 
 ### Onboarding
 Welcome, Server, Indexer, Done (see flow 1). Each step: idle, testing, test passed, test failed (with reason), saving.
@@ -208,5 +231,4 @@ All shortcuts have a visible equivalent (button or menu item); nothing is keyboa
 
 ## Open questions
 
-- **Browser auth (M5):** how the UI gets the API key is not decided. The prototype assumes the UI is already authorised. If M5 needs a login or key-entry screen, it is added to this file then.
 - **"Already downloaded" badge:** needs search to match results against history (M4). The prototype shows the badge from mock data.
