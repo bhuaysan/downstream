@@ -111,7 +111,6 @@ export function QueuePage(): JSX.Element {
         onResume={resume}
         jobIds={jobs?.map((j) => j.id)}
         onResumeJob={resumeJob}
-        onShowJob={handlers.onFocus}
         disabled={offline}
       />
       {paused && !diskFull && <PausedBanner onResume={resume} disabled={offline} />}

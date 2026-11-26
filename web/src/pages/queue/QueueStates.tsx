@@ -146,8 +146,6 @@ export function WarningBanners(props: {
   /** Jobs in the queue, so a job-paused warning only offers "Resume job" for a job that is there. */
   jobIds: string[] | undefined
   onResumeJob: (id: string) => void
-  /** Not used: the banner has one action, and the status line links to the job. */
-  onShowJob?: (id: string) => void
   disabled: boolean
 }) {
   const navigate = useNavigate()
