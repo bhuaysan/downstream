@@ -5,10 +5,11 @@ import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { useToast } from '../ui/toastContext'
 import { Section } from './Section'
+import { workStages } from './stageTiming'
 
 /** Why a job failed, in plain words, with the raw tool output folded away. */
 export function FailureSection({ detail }: { detail: JobDetail }) {
-  const stage = detail.stages[detail.stages.length - 1]?.stage
+  const stage = workStages(detail.stages).at(-1)?.stage
   return (
     <Section title="What went wrong">
       <div role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3">

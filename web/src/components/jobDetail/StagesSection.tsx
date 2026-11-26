@@ -4,7 +4,7 @@ import { formatDuration } from '../../lib/format'
 import { stateLabels } from '../../lib/jobState'
 import { ProgressBar } from '../ui/ProgressBar'
 import { Section } from './Section'
-import { elapsedSeconds, isIdle, liveProgress, runningStage } from './stageTiming'
+import { elapsedSeconds, isIdle, liveProgress, runningStage, workStages } from './stageTiming'
 
 const levelStyle: Record<StageLogEntry['level'], string> = {
   info: 'text-subtle',
@@ -18,7 +18,8 @@ interface Props {
   now: number
 }
 
-export function StagesSection({ job, stages, now }: Props) {
+export function StagesSection({ job, stages: allStages, now }: Props) {
+  const stages = workStages(allStages)
   if (stages.length === 0) {
     return null
   }
@@ -32,7 +33,7 @@ export function StagesSection({ job, stages, now }: Props) {
           const failed = job.state === 'failed' && i === stages.length - 1
           return (
             <li
-              key={s.stage}
+              key={`${String(i)}-${s.stage}`}
               aria-current={current ? 'step' : undefined}
               className="grid grid-cols-[6rem_minmax(0,1fr)_4.5rem] items-center gap-3 text-xs"
             >

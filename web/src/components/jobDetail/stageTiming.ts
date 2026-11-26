@@ -2,6 +2,14 @@ import type { Job, JobState, StageTiming } from '../../api/types'
 import { downloadFraction, isFinished } from '../../lib/jobState'
 
 /**
+ * The stages that did work. The daemon ends a finished job with a terminal
+ * `completed` or `failed` entry of 0 s; it is an outcome, not a stage.
+ */
+export function workStages(stages: StageTiming[]): StageTiming[] {
+  return stages.filter((s) => s.stage !== 'completed' && s.stage !== 'failed')
+}
+
+/**
  * The stage that is running now: the one without a duration on a job that
  * has not finished. A finished stage always has a duration, 0 s included.
  */
