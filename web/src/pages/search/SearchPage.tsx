@@ -83,11 +83,12 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   const search = useSearch(searchId)
   // On an error TanStack Query keeps the last snapshot, so it stays shown.
   const snapshot = search.data
-  const [retryExpired, setRetryExpired] = useState<{ id: string; message: string } | null>(null)
+  // A grab or an indexer retry can also find the search expired (404).
+  const [actionExpired, setActionExpired] = useState<{ id: string; message: string } | null>(null)
   const expiredMessage = isExpired(search.error)
     ? search.error.message
-    : retryExpired !== null && retryExpired.id === searchId
-      ? retryExpired.message
+    : actionExpired !== null && actionExpired.id === searchId
+      ? actionExpired.message
       : null
   const { shown, pending, showAll } = useStableResults(snapshot)
   // Until the first snapshot arrives, every enabled indexer is searching.
@@ -142,6 +143,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
 
   const doGrab = (result: SearchResult, opts: GrabOptions = {}) => {
     setGrabbing((s) => new Set(s).add(result.id))
+    const grabSearchId = searchId
     grab.mutate(
       { resultId: result.id, ...opts },
       {
@@ -158,6 +160,9 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
           // the search expired and offers to run it again.
           const searchQ = q
           const searchSort = sort
+          if (isExpired(err) && grabSearchId !== null) {
+            setActionExpired({ id: grabSearchId, message: err.message })
+          }
           toast.show({
             tone: 'error',
             title: `Could not grab ${result.title}`,
@@ -194,7 +199,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
       {
         onError: (err) => {
           if (isExpired(err)) {
-            setRetryExpired({ id, message: err.message })
+            setActionExpired({ id, message: err.message })
             return
           }
           toast.show({ tone: 'error', title: 'Could not retry the indexer', detail: err.message })
