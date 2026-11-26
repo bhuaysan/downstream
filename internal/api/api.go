@@ -81,9 +81,12 @@ func apiRouter(d Deps) http.Handler {
 	r.Get("/health", handleHealth)
 
 	h := &handlers{deps: d, log: d.Logger}
+	r.Post("/session", h.login)
+	r.Delete("/session", h.logout)
 	r.Group(func(r chi.Router) {
 		r.Use(auth)
 
+		r.Get("/session", h.getSession)
 		r.Get("/status", h.getStatus)
 		r.Get("/tools", h.getTools)
 		r.Get("/events", h.events)
@@ -96,6 +99,8 @@ func apiRouter(d Deps) http.Handler {
 		r.Post("/nzb", h.addNZB)
 		r.Get("/settings/downloads", h.getDownloadSettings)
 		r.Put("/settings/downloads", h.putDownloadSettings)
+		r.Get("/settings/paths", h.getPaths)
+		r.Put("/settings/paths", h.putPaths)
 
 		r.Get("/history", h.listHistory)
 		r.Post("/history/{id}/retry", h.retryHistory)
