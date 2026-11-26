@@ -224,13 +224,19 @@ func (h *handlers) addFromURL(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, addNZBResultDTO{Items: []addNZBItemDTO{it}})
 }
 
-// fetch downloads the NZB. A non-empty msg is the plain error for the
+// fetch downloads the NZB with a copy of Deps.HTTPClient whose
+// CheckRedirect deletes the Referer header (Go would send the previous
+// URL, query and indexer key included, to the redirect target) and stops
+// after 10 redirects, as internal/indexer does. A non-empty msg is the plain error for the
 // item; data and header are valid when msg is empty.
 func (h *handlers) fetch(ctx context.Context, u *url.URL, safeURL string) (data []byte, header http.Header, msg string) {
-	client := h.deps.HTTPClient
-	if client == nil {
-		client = &http.Client{Timeout: fetchTimeout}
+	var client http.Client
+	if h.deps.HTTPClient != nil {
+		client = *h.deps.HTTPClient
+	} else {
+		client.Timeout = fetchTimeout
 	}
+	client.CheckRedirect = checkRedirect
 	// No X-Api-Key and no other credentials: Downstream's own key must not
 	// reach a third party.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -272,6 +278,19 @@ func (h *handlers) fetch(ctx context.Context, u *url.URL, safeURL string) (data 
 		return nil, nil, msgWebPage
 	}
 	return data, resp.Header, ""
+}
+
+// maxRedirects is the redirect limit of fetch, the same as internal/indexer.
+const maxRedirects = 10
+
+// checkRedirect drops the Referer header, which would carry the previous
+// URL and with it the indexer key, and stops after maxRedirects redirects.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	req.Header.Del("Referer")
+	return nil
 }
 
 // looksLikeHTML reports whether the start of body is an HTML document, as

@@ -10,7 +10,7 @@ Status: **final for D1**. It matches everything the finished prototype uses. M2 
 - Field names are camelCase.
 - Sizes are bytes, speeds are bytes per second, durations are seconds (or milliseconds where the name says `Ms`), timestamps are RFC 3339 strings in UTC.
 - IDs are opaque strings.
-- Errors: non-2xx status with `{"error": "<plain-language message>"}`. The UI shows the message as is, so it must say what went wrong and, where possible, what to do. Status codes: 400 invalid input, 401 missing or wrong API key, 404 unknown id, 409 conflict (for example deleting the Default category), 500 internal. A connection test that runs and fails is still 200 (see Settings).
+- Errors: non-2xx status with `{"error": "<plain-language message>"}`. The UI shows the message as is, so it must say what went wrong and, where possible, what to do. Status codes: 400 invalid input, 401 missing or wrong API key, 404 unknown id, 409 conflict (for example deleting the Default category), 500 internal, 502 an indexer could not deliver (grab), 503 the daemon is starting or stopping. A connection test that runs and fails is still 200 (see Settings).
 - Authentication: every route except `GET /api/health` needs the API key (`X-Api-Key` header, see `internal/api`). How the browser gets it, and how SSE authenticates, is decided in M5.
 - Secrets are write-only: server passwords and indexer API keys are never returned. Responses carry `hasPassword` / `hasApiKey` instead. Omitting the field on update keeps the stored value.
 
@@ -79,11 +79,13 @@ How a search runs:
 2. Each time an indexer answers, fails or times out, the daemon sends a `search.snapshot` event with the full snapshot. `running` turns false when every indexer is done. Every snapshot carries a `revision` that grows with each change; the POST response and the events can arrive in either order, and the UI keeps the higher revision.
 3. `GET /api/search/{id}` returns the latest snapshot (for reloads and reconnects). An expired or unknown id is 404 with "This search has expired. Run it again."; the UI keeps the last snapshot it has, and pressing Enter in the query runs it again.
 
-- `indexers[]`: one `IndexerSearchStatus` per enabled indexer: `searching`, `done` (with `resultCount`), `failed` or `timeout` (with a plain `error`). A failing indexer never fails the search.
+- `indexers[]`: one `IndexerSearchStatus` per enabled indexer the search asks (`indexer:` narrows the set): `searching`, `done` (with `resultCount`), `failed` or `timeout` (with a plain `error`). A failing indexer never fails the search.
 - `results[]`: deduplicated releases. Each has every `sources[]` entry (indexer, grabs, published date, details URL; the UI only links `http`/`https` URLs), the parsed `info` (resolution, source, codec, HDR, audio, group, season, episode, year), the `suggestedCategory`, and the `alreadyDownloaded` / `inQueue` flags.
 - `facets[]`: values with counts and the operator text that selecting the value adds to the query (`res:1080p`). The UI only edits the query text; the query is always the full truth.
 - `problems[]`: parts of the query the parser could not use, as `start`/`end` offsets in **UTF-16 code units** (what JavaScript string indices use; Go must convert from byte offsets) plus a message ("size: needs a number with a unit, like 2GB"). The search still runs; the bad part counts as free text.
-- `grab` fetches the NZB from the best source and queues it in `category` (default: `suggestedCategory`).
+- `grab` fetches the NZB from the best source and queues it in `category` (default: `suggestedCategory`). When a source fails, the next source is tried; when all fail the answer is 502 with a plain message. An expired search is 404 like `GET /api/search/{id}`. An unknown `category` (or a suggested category that no longer exists) is 400, as for `POST /api/nzb`; 503 while the search service or the engine is starting or stopping; 500 when the engine cannot queue an NZB that was fetched (details in the log).
+- `POST /api/search` with an empty query is 400; with no enabled indexer it is 409 ("Add an indexer in Settings to search.").
+- A search and its snapshot are kept 15 minutes after their last use (POST of the same query and sort, GET, retry, grab); indexer answers are cached for 15 minutes. Details in [search.md](search.md).
 
 ## Settings
 
@@ -113,7 +115,7 @@ How a search runs:
 - A passing server test returns `ok: true` and `connections`, the number of connections that opened (up to the configured count); the UI says "Connected and logged in with 8 connections." When fewer open than configured, the test still passes and the message is "Connected and logged in, but only 6 of 8 connections opened."
 - A test that runs but fails is still `200` with `ok: false`, an `error` code and a plain `message` (`unreachable`, `tls`, `login-rejected`, `too-many-connections` for servers; `unreachable`, `key-rejected`, `not-newznab` for indexers). Non-2xx means the test itself could not run.
 - `Server.status`: `ok`, `login-failed`, `unreachable`, `untested`, `disabled`. `Indexer.status`: `ok`, `key-rejected`, `unreachable`, `untested`, `disabled`.
-- Indexer URLs are stored without the API key. Logs never contain the key (CLAUDE.md).
+- Indexer URLs are stored without the API key: an `apikey` query parameter is removed and becomes the key when `apiKey` is not given. An empty `apiKey` counts as not given (keeps the stored key). A URL with a user name or password is rejected (400). Logs never contain the key (CLAUDE.md).
 
 ## Events: `GET /api/events` (SSE)
 
@@ -140,7 +142,6 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 ## Open points
 
 - **Auth for the browser and SSE (M5):** `EventSource` cannot set headers. Options: a session cookie set from the API key, or a short-lived token. The key must never appear in a URL.
-- **Search result lifetime:** how long `/api/search/{id}` keeps a snapshot (proposal: same TTL as the result cache in M4).
 - **Snapshot size:** every `search.snapshot` carries all results and facets. Fine for a few hundred results; if it gets heavy, send only changed indexers and fetch results separately.
 - **Settings changes:** no event tells other open tabs that servers, indexers or categories changed. The UI refetches after its own writes. Add a `settings.changed` event if multi-tab sync matters.
 - **Retry stage:** `retryJob` takes `download`, `repair` or `extract`, while `HistoryItem.failedStage` is a job state (`repairing`, ...). The UI maps between them; a `retryStage` field on `HistoryItem` would remove that.

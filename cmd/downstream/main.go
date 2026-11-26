@@ -23,6 +23,7 @@ import (
 	"downstream/internal/config"
 	"downstream/internal/engine"
 	"downstream/internal/postproc"
+	"downstream/internal/search"
 	"downstream/internal/store"
 	"downstream/internal/webui"
 	"downstream/web"
@@ -93,6 +94,7 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	// The engine runs post-processing under Run's context: cancelling it
 	// kills a running tool (exec.CommandContext) before Run returns.
 	eng := engine.New(engine.Deps{Store: db, Logger: logger, DataDir: cfg.DataDir, PostProc: pp})
+	searcher := search.New(search.Deps{Store: db, Logger: logger})
 
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {
@@ -111,6 +113,7 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 			UI:     ui,
 			Engine: eng,
 			Store:  db,
+			Search: searcher,
 			Tools:  tools.Status(),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -127,13 +130,19 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	}
 	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String(), "data_dir", cfg.DataDir)
 
-	// The engine and the HTTP server stop in parallel: open SSE streams end
-	// when the engine closes its subscriptions, which lets srv.Shutdown
-	// finish. The engine saves its final checkpoint before Run returns.
+	// The engine, the search service and the HTTP server stop in parallel:
+	// open SSE streams end when the engine or the search service closes its
+	// subscriptions, which lets srv.Shutdown finish. The engine saves its final checkpoint before Run returns.
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
 		if err := eng.Run(gctx); err != nil {
 			return fmt.Errorf("engine: %w", err)
+		}
+		return nil
+	})
+	g.Go(func() error {
+		if err := searcher.Run(gctx); err != nil {
+			return fmt.Errorf("search: %w", err)
 		}
 		return nil
 	})

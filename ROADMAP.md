@@ -2,9 +2,9 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0, M1, D1, M2 and M3 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M4. D1 left a few deferred items, listed under D1.
+**Status:** M0, M1, D1, M2, M3 and M4 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API), and indexers and search (`indexer`, `search`; Newznab client, query and release-name parsers, fan-out, dedupe/ranking, indexer and search API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. Next: M5. D1 left a few deferred items, listed under D1.
 
-Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag, resolved; M4: Newznab error codes and subcategories).
+Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag, resolved; M4: Newznab error codes and subcategories, resolved).
 
 **Order:** M0 first. Then the backend milestones M1 → M4 run in sequence, and the design track **D1** runs in parallel to them in its own worktree (branch `feat/d1-ui-design`). M5 connects the D1 prototype to the real API and needs both D1 and M4. M6 comes last.
 
@@ -176,25 +176,27 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
 ---
 
 ## M4: Indexers and search (`feat/m4-search`)
-- [ ] `indexer`: Newznab client
-  - [ ] Read `caps` (search types, categories) and cache it
-  - [ ] `search` / `tvsearch` / `movie` / NZB download
-  - [ ] Timeouts per indexer, redact the API key in logs
-- [ ] `/api/indexers` CRUD plus `POST /api/indexers/{id}/test`, which returns the caps
-- [ ] Query parser (spec in `docs/search-syntax.md`):
-  - [ ] Free text, `"phrase"`, `-exclude`
-  - [ ] `size:`, `age:`, `cat:`, `res:`, `codec:`, `group:`, `indexer:`
-  - [ ] `sXXeYY`, `season:`, `ep:`, `imdb:`, `year:`
-- [ ] Release-name parser: resolution, source, codec, HDR, audio, group, season and episode, year
-- [ ] Fan-out:
-  - [ ] Search all indexers at the same time, map the query to Newznab parameters by each indexer's caps, filter the rest locally
-  - [ ] Report errors per indexer
-- [ ] Dedupe: normalized title plus size within ~1%, merged into one result that keeps every source
-- [ ] Ranking (relevance from term match, completeness, grabs and age), sorting options, facets
-- [ ] Result cache with a TTL, search history, saved searches, "already downloaded" badge
-- [ ] `GET /api/search`, `POST /api/search/grab` (fetch the NZB, then queue it)
+- [x] `indexer`: Newznab client
+  - [x] Read `caps` (search types, categories) and cache it
+  - [x] `search` / `tvsearch` / `movie` / NZB download
+  - [x] Timeouts per indexer, redact the API key in logs
+- [x] `/api/indexers` CRUD plus `POST /api/indexers/{id}/test`, which returns the caps
+- [x] Query parser (spec in `docs/search-syntax.md`):
+  - [x] Free text, `"phrase"`, `-exclude`
+  - [x] `size:`, `age:`, `cat:`, `res:`, `codec:`, `group:`, `indexer:`
+  - [x] `sXXeYY`, `season:`, `ep:`, `imdb:`, `year:`
+- [x] Release-name parser: resolution, source, codec, HDR, audio, group, season and episode, year
+- [x] Fan-out:
+  - [x] Search all indexers at the same time, map the query to Newznab parameters by each indexer's caps, filter the rest locally
+  - [x] Report errors per indexer
+- [x] Dedupe: normalized title plus size within ~1%, merged into one result that keeps every source
+- [x] Ranking (relevance from term match, completeness, grabs and age), sorting options, facets
+- [x] Result cache with a TTL, search history, "already downloaded" / "in queue" flags (saved searches: `GET /api/search/saved` returns `[]` until the UI can save one, see the D1 deferred list)
+- [x] `POST /api/search`, `GET /api/search/{id}`, `POST /api/search/grab` (fetch the NZB, then queue it)
 
-**Done when:**
+Phase A (merged): `docs/search-syntax.md`, `docs/search.md`, Newznab (verify) items resolved, stubs for `indexer`, `search` and the store, migration `0002_search.sql`. Decisions: a search run and the indexer response cache live 15 min after last use (max 50 runs), caps are cached 24 h in SQLite; 15 s timeout per indexer, no setting; grab falls back to the next source on its own, `search` returns NZB bytes and the API handler queues them; `source:`, `hdr:` and `audio:` operators added because the D1 UI offers them.
+
+**Done when:** (met: table-driven tests in `internal/search` for every operator and for release names, `Service` fan-out test with a fast, a slow and a failing `httptest` indexer, dedupe/ranking/facet tests, `internal/api/search_e2e_test.go` grab into the queue; final review: ready to merge)
 - The parser tests are table-driven and cover every operator.
 - Fan-out tests against fake `httptest` indexers include a slow one and a failing one.
 - Dedupe and ranking have tests.
@@ -214,6 +216,8 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] Show a job that the engine paused because its files changed on disk (folder removed, file replaced, failed fsync or close). Today the warning is only in its job log; the queue and status bar need a field or warning kind in `docs/api.md` (from the M3 engine rework).
 - [ ] A job that failed because of damaged articles and no par2 cannot be fixed by "Retry download": `RequeueJob` clears only the missing bits, so the damaged segments still count as done and the retry fails the same way. Either track damaged bits per segment or do not offer "Retry download" for this failure (from M3).
 - [ ] States that only real data shows: slow indexers, real NNTP errors, large queues (500+ jobs), long-running post-processing
+- [ ] Search UI against the M4 grammar: `queryText.ts` accepts other digit counts for `sXXeYY` than `docs/search-syntax.md`; the mock's problem messages differ from the fixed texts; drop the "Try another source" action (grab falls back on its own); grab status codes 404/503/500 are only in `docs/search.md` so far, add them to `docs/api.md` (from M4 Phase A)
+- [ ] A result with no post date is sent as `"0001-01-01T00:00:00Z"` (`internal/api/convert.go`); make `publishedAt` nullable in `docs/api.md`, the DTO and `types.ts` (M4 final review)
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 
 **Done when:** `pnpm -C web build`, type-check and lint pass. Every screen works against a running daemon with a real server and indexer, has been checked in the browser at desktop and phone width, and still matches `DESIGN.md`.
@@ -239,6 +243,20 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - Post-processing: a crash between `claimDest`'s `Mkdir` and `SetOutputPath` leaves an empty `<name>` folder in the category folder; the resume claims `<name>.2` (no data lost; M3 final review)
 - Post-processing: a crash while deleting the source of a cross-filesystem folder move leaves a leftover that resume copies again as `<name>.2` (M3 T3, accepted)
 - Detect a same-size file replaced while the daemon was stopped (startup checks only the size; M3 engine rework)
+- Search: the run cache does not notice a newly enabled indexer until the run expires (M4 Phase A review)
+- Search: job names are cut to 255 bytes but result titles to 512; the facet "1 to 5 GB" writes an inclusive range while the bucket is half-open; whether `imdb:… s02` without words counts as "no words" and whether history stores the trimmed query are open; `ep:0` with a season gives `S02E00` (M4 Phase A review)
+- Search: `facets.go` has its own `facetOpnorm` beside the query parser's normalization, and `facetAdd` is an awkward generic helper; merge and simplify (M4 T6)
+- Release names: a bare `X-Men` gives group `Men`, `Blade.Runner.2049.1080p` gives year 2049, `S01E02-E03` at the end gives group `E03` (M4 T4, documented in `docs/search.md`)
+- Indexer client: the API key is matched only literally and case-sensitively when cleaning `DetailsURL`/GUID; also match its percent-encoded and upper-cased forms. `Item.GUID` is neither sanitized nor capped (M4 T2 review)
+- Indexer client: `us-ascii`/`utf8` charset labels and a Content-Type charset without an XML declaration are rejected; RFC 822 zone names other than GMT/UTC (EST, PST, …) parse as offset 0; a raw `.nzb.gz` without `Content-Encoding` is `ErrNotNZB` (M4 T2 review)
+- Indexer tests: `TestSearchRejectsOrCleansRawBytes` can pass vacuously; require exactly one item in the success branch (M4 T2 review)
+- Search service: keeping an unchanged indexer status reads then writes it (small race); add a store method that sets only `last_search_at`. Disabled indexers can still be retried inside a live run (M4 T7 review)
+- Search service: a result can pick up older `ReleaseNames` than a concurrent GET, so `inQueue` flickers until the next GET; `Snapshot(id)` builds the snapshot twice when the flags changed; the response cache has no size bound (only TTL and 50 runs) (M4 T7 review)
+- Search service: `Grab` and `RefreshCaps` are outside `Run`'s WaitGroup, so in a short window during shutdown they return `context.Canceled` instead of `ErrNotRunning`; a dial timeout just before our deadline shows as "Could not reach" instead of a timeout; the review fixes in `ec32b74` have no regression tests of their own (M4 T7 review)
+- Indexers: `SetIndexerStatus` and `SetIndexerCaps` (`internal/store/indexers.go`) match only the id, so a search or test that started before the user changed the URL or key can save a stale status, or caps of the old URL that are then used for 24 h; match the stored URL/key too (M4 final review)
+- Shutdown: `POST /api/indexers/test` (15 s) and the `/api/nzb` URL fetch can outlive the 10 s shutdown timeout in `main.go`, so a SIGTERM during a hanging test exits with an error (M4 final review)
+- Grab: the suggested category is checked only after the NZB is downloaded (`internal/api/search.go`); a renamed category costs one indexer download before the 400 (M4 final review)
+- M4 final review nits: the grab rate-limit message promises a retry time although grabs set no backoff (`service_grab.go`); a cancelled client request on an indexer test ends as 500 with an ERROR log (`isIndexerOutcome`); `indexer.Caps.Supports`/`HasCategory` are used only by tests and duplicated in `plan.go`; a stored indexer API key cannot be cleared (empty means keep); `docs/api.md` does not mention the 400 for `;` in an indexer URL
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)

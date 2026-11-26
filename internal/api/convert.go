@@ -1,10 +1,13 @@
 package api
 
 import (
+	"strings"
 	"time"
 
 	"downstream/internal/engine"
+	"downstream/internal/indexer"
 	"downstream/internal/nzb"
+	"downstream/internal/search"
 	"downstream/internal/store"
 )
 
@@ -218,4 +221,147 @@ func categoryToDTO(c store.Category) categoryDTO {
 		PostProcess:       c.PostProcess,
 		IsDefault:         c.IsDefault,
 	}
+}
+
+func indexerToDTO(ix store.Indexer) indexerDTO {
+	status := string(ix.Status)
+	if !ix.Enabled {
+		status = "disabled"
+	}
+	return indexerDTO{
+		ID:           ix.ID,
+		Name:         ix.Name,
+		URL:          ix.URL,
+		HasAPIKey:    ix.APIKey != "",
+		Enabled:      ix.Enabled,
+		Status:       status,
+		LastSearchAt: timePtr(ix.LastSearchAt),
+	}
+}
+
+// capsToDTO maps caps to IndexerCaps: the available search types in the
+// order search, tv-search, movie-search, and the category tree.
+func capsToDTO(c indexer.Caps) indexerCapsDTO {
+	types := []string{}
+	for _, t := range []struct {
+		fn   indexer.Function
+		name string
+	}{
+		{indexer.FuncSearch, "search"},
+		{indexer.FuncTVSearch, "tv-search"},
+		{indexer.FuncMovie, "movie-search"},
+	} {
+		if c.Available(t.fn) {
+			types = append(types, t.name)
+		}
+	}
+	cats := make([]indexerCategoryDTO, len(c.Categories))
+	for i, cat := range c.Categories {
+		subs := make([]indexerSubcategoryDTO, len(cat.Subcategories))
+		for j, sub := range cat.Subcategories {
+			subs[j] = indexerSubcategoryDTO{ID: sub.ID, Name: sub.Name}
+		}
+		cats[i] = indexerCategoryDTO{ID: cat.ID, Name: cat.Name, Subcategories: subs}
+	}
+	return indexerCapsDTO{SearchTypes: types, Categories: cats}
+}
+
+// snapshotToDTO maps a search run to SearchSnapshot. Every slice encodes
+// as []. Item.NZBURL, which may carry the indexer key, is never copied.
+func snapshotToDTO(s search.Snapshot) searchSnapshotDTO {
+	ixs := make([]indexerSearchStatusDTO, len(s.Indexers))
+	for i, st := range s.Indexers {
+		ixs[i] = indexerSearchStatusDTO{
+			IndexerID:   st.IndexerID,
+			IndexerName: st.IndexerName,
+			State:       string(st.State),
+			ResultCount: st.ResultCount,
+			Error:       stringPtr(st.Error),
+		}
+		if st.State != search.IndexerSearching {
+			ms := st.Duration.Milliseconds()
+			ixs[i].DurationMs = &ms
+		}
+	}
+	results := make([]searchResultDTO, len(s.Results))
+	for i, r := range s.Results {
+		results[i] = resultToDTO(r)
+	}
+	facets := make([]facetDTO, len(s.Facets))
+	for i, f := range s.Facets {
+		vals := make([]facetValueDTO, len(f.Values))
+		for j, v := range f.Values {
+			vals[j] = facetValueDTO{Value: v.Value, Count: v.Count, Operator: v.Operator}
+		}
+		facets[i] = facetDTO{Key: string(f.Key), Label: f.Label, Values: vals}
+	}
+	problems := make([]queryProblemDTO, len(s.Problems))
+	for i, p := range s.Problems {
+		problems[i] = queryProblemDTO{Start: p.Start, End: p.End, Message: p.Message}
+	}
+	return searchSnapshotDTO{
+		ID:       s.ID,
+		Query:    s.Query,
+		Sort:     string(s.Sort),
+		Running:  s.Running,
+		Revision: s.Revision,
+		Indexers: ixs,
+		Results:  results,
+		Facets:   facets,
+		Problems: problems,
+	}
+}
+
+func resultToDTO(r search.Result) searchResultDTO {
+	sources := make([]releaseSourceDTO, len(r.Sources))
+	for i, src := range r.Sources {
+		sources[i] = releaseSourceDTO{
+			IndexerID:   src.IndexerID,
+			IndexerName: src.IndexerName,
+			PublishedAt: formatTime(src.Item.PostedAt),
+			DetailsURL:  stringPtr(src.Item.DetailsURL),
+			Category:    src.CategoryName,
+		}
+		if src.Item.Grabs >= 0 {
+			grabs := src.Item.Grabs
+			sources[i].Grabs = &grabs
+		}
+	}
+	return searchResultDTO{
+		ID:                r.ID,
+		Title:             r.Title,
+		SizeBytes:         r.Size,
+		PublishedAt:       formatTime(r.PublishedAt),
+		Sources:           sources,
+		Info:              releaseInfoToDTO(r.Info),
+		SuggestedCategory: r.SuggestedCategory,
+		AlreadyDownloaded: r.AlreadyDownloaded,
+		InQueue:           r.InQueue,
+	}
+}
+
+// releaseInfoToDTO maps ReleaseInfo: empty strings, season and episode -1
+// and year 0 are null; HDR and audio values are joined with a space.
+func releaseInfoToDTO(in search.ReleaseInfo) releaseInfoDTO {
+	out := releaseInfoDTO{
+		Resolution: stringPtr(in.Resolution),
+		Source:     stringPtr(in.Source),
+		Codec:      stringPtr(in.Codec),
+		HDR:        stringPtr(strings.Join(in.HDR, " ")),
+		Audio:      stringPtr(strings.Join(in.Audio, " ")),
+		Group:      stringPtr(in.Group),
+	}
+	if in.Season >= 0 {
+		season := in.Season
+		out.Season = &season
+	}
+	if in.Episode >= 0 {
+		episode := in.Episode
+		out.Episode = &episode
+	}
+	if in.Year != 0 {
+		year := in.Year
+		out.Year = &year
+	}
+	return out
 }
