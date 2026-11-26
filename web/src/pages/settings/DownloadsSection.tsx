@@ -28,15 +28,22 @@ function storedDraft(s: DownloadSettings): Draft {
   }
 }
 
-/** Bytes per second, or null for no limit. */
-function speedLimit(d: Draft): number | null {
+/**
+ * Bytes per second, or null for no limit. An untouched field sends the stored
+ * value back as is: the field shows it rounded, and saving the rounded value
+ * would change or drop a limit the user did not edit.
+ */
+function speedLimit(d: Draft, stored: DownloadSettings): number | null {
+  if (d.mb === storedDraft(stored).mb) {
+    return stored.speedLimit
+  }
   const bytes = Math.round(Number(d.mb.trim() || '0') * MB)
   return bytes > 0 ? bytes : null
 }
 
 function validate(d: Draft): Partial<Record<'mb', string>> {
   const mb = Number(d.mb.trim() || '0')
-  if (!Number.isFinite(mb) || mb < 0) {
+  if (!Number.isFinite(mb) || mb < 0 || (mb > 0 && Math.round(mb * MB) === 0)) {
     return { mb: 'Enter a speed in MB/s, like 25, or leave it empty for no limit.' }
   }
   return {}
@@ -52,13 +59,13 @@ export function DownloadsSection() {
   const shown = useShownErrors(draft ? validate(draft) : {})
 
   const submit = () => {
-    if (!draft || !shown.submit()) {
+    if (!draft || !query.data || !shown.submit()) {
       return
     }
     setFailure(null)
     save.mutate(
       {
-        speedLimit: speedLimit(draft),
+        speedLimit: speedLimit(draft, query.data),
         cleanupAfterSuccess: draft.cleanup,
       },
       {
