@@ -63,7 +63,7 @@ export function validateServer(d: ServerDraft): Partial<Record<ServerField, stri
   const host = d.host.trim()
   if (host === '') {
     errors.host = 'Enter the host name, like news.example.com.'
-  } else if (/[\s/:]/.test(host)) {
+  } else if (/[\s/]/.test(host) || /^[^:]+:\d*$/.test(host)) {
     errors.host = 'Use the host name only, without https:// or a port.'
   }
   const port = whole(d.port)
@@ -111,20 +111,17 @@ export function inputFromServer(s: Server): ServerInput {
 
 /** The fields that change what a connection test says. */
 export function connectionKey(d: ServerDraft): string {
-  return JSON.stringify([d.host.trim(), d.port, d.tls, d.username.trim(), d.password])
+  return JSON.stringify([
+    d.host.trim(),
+    d.port,
+    d.tls,
+    d.username.trim(),
+    d.password,
+    d.connections.trim(),
+  ])
 }
 
-export function serverTestText(r: ServerTestResult, d: ServerDraft): string {
-  switch (r.error) {
-    case 'unreachable':
-      return `Can't reach ${d.host.trim()}:${d.port}. Check the host name and the port, and that this machine is online.`
-    case 'tls':
-      return `The secure connection failed. Check that TLS matches the port: ${String(defaultPort(true))} usually uses TLS, ${String(defaultPort(false))} does not.`
-    case 'login-rejected':
-      return 'The server rejected the username or password. Check both, and that the account is active.'
-    case 'too-many-connections':
-      return 'The server accepted the login but allows fewer connections than asked for. Lower Connections and test again.'
-    case null:
-      return r.message
-  }
+/** True when the test passed but fewer connections opened than configured. */
+export function isPartial(result: ServerTestResult, configured: number): boolean {
+  return result.ok && result.connections !== null && result.connections < configured
 }

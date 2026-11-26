@@ -113,7 +113,7 @@ export function IndexerStep({ offline, onBack, onNext }: Props) {
             Test
           </Button>
         </div>
-        {result && <IndexerTestOutcome result={result} name={draft.name.trim()} />}
+        {result && <IndexerTestOutcome result={result} />}
       </div>
       {offline && <OfflineNote />}
       <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">

@@ -34,15 +34,17 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
   const key = JSON.stringify([draft.url.trim(), draft.apiKey.trim()])
   const result = tested?.key === key ? tested.result : null
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
+  // Testing the saved indexer by id is the only way to use the stored key.
+  const keyless = draft.apiKey.trim() === ''
+  const useSaved = indexer !== null && keyless && draft.url.trim() === indexer.url
+  const needsKey = indexer?.hasApiKey === true && keyless && !useSaved
 
   const runTest = () => {
     if (errors.url !== undefined || errors.apiKey !== undefined) {
       shown.submit()
       return
     }
-    // Testing the saved indexer is the only way to use a stored key.
-    const useSaved = indexer && draft.apiKey.trim() === '' && draft.url.trim() === indexer.url
-    test.mutate(useSaved ? { id: indexer.id } : { input: indexerInput(draft) }, {
+    test.mutate(indexer && useSaved ? { id: indexer.id } : { input: indexerInput(draft) }, {
       onSuccess: (r) => {
         setTested({ key, result: r })
       },
@@ -122,7 +124,13 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
               Test
             </Button>
           </div>
-          {result && <IndexerTestOutcome result={result} name={draft.name.trim()} />}
+          {needsKey && !result && (
+            <p className="text-xs text-muted">
+              Type the API key again to test the changed URL. The stored key is only used for the
+              saved URL.
+            </p>
+          )}
+          {result && <IndexerTestOutcome result={result} />}
         </div>
       </form>
     </DrawerShell>

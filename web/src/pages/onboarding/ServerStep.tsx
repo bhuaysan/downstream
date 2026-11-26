@@ -55,7 +55,11 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
   }
 
   const runTest = () => {
-    if (errors.host !== undefined || errors.port !== undefined) {
+    if (
+      errors.host !== undefined ||
+      errors.port !== undefined ||
+      errors.connections !== undefined
+    ) {
       shown.submit()
       return
     }
@@ -130,7 +134,7 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
               Test connection
             </Button>
           </div>
-          {result && <ServerTestOutcome result={result} draft={draft} />}
+          {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
         </div>
         {offline && <OfflineNote />}
         <div className="flex items-center gap-3 border-t border-line pt-5">

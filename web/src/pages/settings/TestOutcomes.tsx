@@ -1,50 +1,38 @@
 import type { IndexerTestResult, ServerTestResult } from '../../api/types'
 import { CapsPreview } from './CapsPreview'
-import { indexerTestText } from './indexerForm'
-import { serverTestText, type ServerDraft } from './serverForm'
+import { isPartial } from './serverForm'
 import { TestResult } from './TestResult'
 
 // What a connection test or an indexer test says, shared by the settings
-// drawers and the first-run steps.
+// drawers and the first-run steps. The daemon's message is shown as it is:
+// it already says what failed and what to check.
 
 export function ServerTestOutcome({
   result,
-  draft,
+  configured,
 }: {
   result: ServerTestResult
-  draft: ServerDraft
+  /** The connection count the test asked for. */
+  configured: number
 }) {
+  const partial = isPartial(result, configured)
   return (
-    <TestResult ok={result.ok}>
-      {result.ok ? (
-        <>
-          <p className="font-medium">
-            Works. Logged in with {result.connections ?? 0} connections.
-          </p>
-          {result.connections !== null && result.connections < Number(draft.connections) && (
-            <p className="text-muted">
-              You asked for {draft.connections}. Lower Connections to what the server allows.
-            </p>
-          )}
-        </>
-      ) : (
-        <p>{serverTestText(result, draft)}</p>
+    <TestResult tone={result.ok ? (partial ? 'warn' : 'ok') : 'failed'}>
+      <p>{result.message}</p>
+      {partial && (
+        <p className="text-muted">
+          Downloads still work. Lower Connections to what your provider's plan allows.
+        </p>
       )}
     </TestResult>
   )
 }
 
-export function IndexerTestOutcome({ result, name }: { result: IndexerTestResult; name: string }) {
+export function IndexerTestOutcome({ result }: { result: IndexerTestResult }) {
   return (
-    <TestResult ok={result.ok}>
-      {result.ok && result.caps ? (
-        <>
-          <p className="font-medium">Works.</p>
-          <CapsPreview caps={result.caps} />
-        </>
-      ) : (
-        <p>{indexerTestText(result, name)}</p>
-      )}
+    <TestResult tone={result.ok ? 'ok' : 'failed'}>
+      <p>{result.message}</p>
+      {result.ok && result.caps && <CapsPreview caps={result.caps} />}
     </TestResult>
   )
 }

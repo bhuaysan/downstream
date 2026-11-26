@@ -1,4 +1,4 @@
-import type { Indexer, IndexerCaps, IndexerInput, IndexerTestResult } from '../../api/types'
+import type { Indexer, IndexerCaps, IndexerInput } from '../../api/types'
 
 export interface IndexerDraft {
   name: string
@@ -110,17 +110,4 @@ export function capsSummary(caps: IndexerCaps): string {
   const search = kinds.length > 0 ? `${kinds.join(' and ')} search` : 'basic search'
   const n = categoryCount(caps)
   return `Supports ${search}, ${String(n)} ${n === 1 ? 'category' : 'categories'}`
-}
-
-export function indexerTestText(r: IndexerTestResult, name: string): string {
-  switch (r.error) {
-    case 'key-rejected':
-      return `${name || 'The indexer'} rejected the API key. Check the key in your indexer account.`
-    case 'unreachable':
-      return "Can't reach the indexer. Check the address, and that the indexer is online."
-    case 'not-newznab':
-      return 'The address answers, but not like a Newznab indexer. Check that it points to the API, often ending in /api.'
-    case null:
-      return r.message
-  }
 }

@@ -11,7 +11,7 @@ import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { useToast } from '../../components/ui/toastContext'
 import { formatAge } from '../../lib/format'
 import { ConfirmDialog } from './ConfirmDialog'
-import { hostOf, indexerTestText } from './indexerForm'
+import { capsSummary, hostOf } from './indexerForm'
 import { IndexerDrawer } from './IndexerDrawer'
 import { RowActions } from './RowActions'
 import { SectionError, SectionHeader, SectionSkeleton } from './SettingsStates'
@@ -41,12 +41,12 @@ export function IndexersSection() {
         onSuccess: (r) => {
           toast.show(
             r.ok
-              ? { tone: 'success', title: `${indexer.name} works` }
-              : {
-                  tone: 'error',
-                  title: `${indexer.name} failed the test`,
-                  detail: indexerTestText(r, indexer.name),
-                },
+              ? {
+                  tone: 'success',
+                  title: `${indexer.name} works`,
+                  detail: r.caps ? `${r.message} ${capsSummary(r.caps)}.` : r.message,
+                }
+              : { tone: 'error', title: `${indexer.name} failed the test`, detail: r.message },
           )
         },
         onError: (e) => {

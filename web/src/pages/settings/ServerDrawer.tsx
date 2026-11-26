@@ -47,18 +47,26 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
 
   const key = connectionKey(draft)
   const result = tested?.key === key ? tested.result : null
-  const unchangedAndOk = server?.status === 'ok' && key === connectionKey(initial)
-  const passes = result?.ok === true || unchangedAndOk
+  const unchanged = key === connectionKey(initial)
+  const passes = result?.ok === true || (server?.status === 'ok' && unchanged)
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const saving = create.isPending || update.isPending
 
+  // The stored password is only used when the saved server is tested by id,
+  // so changed details need the password typed again (docs/api.md, open points).
+  const needsPassword = server?.hasPassword === true && draft.password === '' && !unchanged
+
   const runTest = () => {
-    if (errors.host !== undefined || errors.port !== undefined) {
+    if (
+      errors.host !== undefined ||
+      errors.port !== undefined ||
+      errors.connections !== undefined
+    ) {
       shown.submit()
       return
     }
     test.mutate(
-      { input: serverInput(draft) },
+      server && unchanged ? { id: server.id } : { input: serverInput(draft) },
       {
         onSuccess: (r) => {
           setTested({ key, result: r })
@@ -151,7 +159,13 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
                 Test connection
               </Button>
             </div>
-            {result && <ServerTestOutcome result={result} draft={draft} />}
+            {needsPassword && !result && (
+              <p className="text-xs text-muted">
+                Type the password again to test the changed details. The stored password is only
+                used for the saved details.
+              </p>
+            )}
+            {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
           </div>
         </form>
       </DrawerShell>
