@@ -210,7 +210,8 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 	}
 }
 
-// finishLocked saves the end of a job with store.FinishJob, removes it
+// finishLocked saves the end of a job with store.FinishJobWithDamage
+// (FinishJob plus the damaged counts of its files), removes it
 // from the queue and publishes job.removed and history.added. No worker
 // may write to the job's files. A job whose download ends (not failing,
 // no post-processing outcome yet) closes its files first and goes on
@@ -233,8 +234,15 @@ func (e *Engine) finishLocked(ctx context.Context, j *job) {
 		}
 	}
 	h := e.historyOf(j, time.Now())
+	// The damaged counts are saved with the history entry, so the store
+	// (HistoryEntry, RetryJob) says what this event says, also when no
+	// checkpoint saved them before the job ended (failJob).
 	h.Damaged = j.damaged()
-	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
+	damage := make([]store.FileDamage, 0, len(j.files))
+	for _, f := range j.files {
+		damage = append(damage, store.FileDamage{FileID: f.id, Damaged: f.damaged})
+	}
+	if err := e.deps.Store.FinishJobWithDamage(ctx, h, damage); err != nil {
 		if j.finishPending {
 			e.log.DebugContext(ctx, "finish job, retrying", "job", j.rec.ID, "err", err)
 			return
