@@ -112,7 +112,10 @@ export function checkIndexer(input: IndexerInput): IndexerTestResult {
     return fail('key-rejected', `${input.name} rejected the API key.`)
   }
   if (/html|notnewznab/i.test(input.url)) {
-    return fail('not-newznab', `${input.name} did not answer like a Newznab indexer. Check the URL.`)
+    return fail(
+      'not-newznab',
+      `${input.name} did not answer like a Newznab indexer. Check the URL.`,
+    )
   }
   if (/down|unreach/i.test(input.url)) {
     return fail('unreachable', `Could not reach ${input.name}.`)
