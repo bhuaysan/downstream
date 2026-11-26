@@ -45,6 +45,7 @@ import {
   initialFreeBytes,
 } from './infra'
 import { buildHistory, buildQueue } from './queueFixtures'
+import { isPostProcessing } from '../../lib/jobState'
 import { createRng, GB } from './rng'
 import type { JobSource } from '../types'
 import type { MockState, Scenario } from './state'
@@ -131,6 +132,13 @@ export function createState(scenario: Scenario): MockState {
   }
   if (scenario === 'history-no-retry') {
     addDamagedFailure(state, now)
+  }
+  // Fixture jobs already in post-processing entered their stage a short
+  // while ago, not when they were added.
+  for (const job of state.jobs) {
+    if (isPostProcessing(job.state)) {
+      state.stageStarts.set(job.id, { [job.state]: new Date(now - 90_000).toISOString() })
+    }
   }
   const rng = createRng(5)
   const downloading = state.jobs.some((j) => j.state === 'downloading') && !state.paused

@@ -87,8 +87,9 @@ function stageList(job: Job, endStage: JobState | null): JobState[] {
 
 /**
  * Stage times. A stage the simulation moved the job into starts when it
- * did (`starts`); the others get made-up durations from when the job was
- * added. A closed stage lasts until the next one started.
+ * did (`starts`) and, once closed, lasts until the next one started. The
+ * others get made-up durations: back to back from when the job was added,
+ * or, before a recorded stage, ending when that stage started.
  */
 function buildStages(
   job: Job,
@@ -99,13 +100,23 @@ function buildStages(
   const finished = item !== null
   const fakeDuration = (stage: JobState) =>
     Math.round((stage === 'downloading' ? 0.7 : 0.1) * (item?.durationSeconds ?? 600) + 4)
+  const recorded = stages.map((stage) => {
+    const at = starts[stage]
+    return at === undefined ? undefined : Date.parse(at)
+  })
   const begins: number[] = []
   let at = Date.parse(job.addedAt)
-  for (const stage of stages) {
-    const recorded = starts[stage]
-    at = recorded === undefined ? at : Date.parse(recorded)
+  for (const [i, stage] of stages.entries()) {
+    at = recorded[i] ?? at
     begins.push(at)
     at += fakeDuration(stage) * 1000
+  }
+  for (let i = stages.length - 2; i >= 0; i--) {
+    const stage = stages[i]
+    const next = begins[i + 1]
+    if (stage !== undefined && next !== undefined && recorded[i] === undefined) {
+      begins[i] = Math.min(begins[i] ?? next, next - fakeDuration(stage) * 1000)
+    }
   }
   return stages.map((stage, i) => {
     const begin = begins[i] ?? at
@@ -113,7 +124,7 @@ function buildStages(
     const open = !finished && i === stages.length - 1
     const duration = open
       ? null
-      : next === undefined
+      : next === undefined || recorded[i] === undefined
         ? fakeDuration(stage)
         : Math.max(0, Math.round((next - begin) / 1000))
     return { stage, startedAt: new Date(begin).toISOString(), durationSeconds: duration }
