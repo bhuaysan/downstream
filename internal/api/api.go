@@ -142,7 +142,7 @@ func apiRouter(d Deps) http.Handler {
 	// Unknown routes also require the key, so callers without one cannot
 	// probe which endpoints exist.
 	r.NotFound(auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not found")
+		writeError(w, http.StatusNotFound, msgNoSuchRoute)
 	})).ServeHTTP)
 	r.MethodNotAllowed(auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -228,7 +228,7 @@ func recoverPanics(log *slog.Logger) func(http.Handler) http.Handler {
 					"path", r.URL.Path,
 					"stack", string(debug.Stack()),
 				)
-				writeError(w, http.StatusInternalServerError, "internal error")
+				writeError(w, http.StatusInternalServerError, msgInternal)
 			}(r.Context())
 			next.ServeHTTP(w, r)
 		})

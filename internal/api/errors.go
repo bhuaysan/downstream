@@ -15,6 +15,8 @@ const (
 	msgChanged          = "This changed in the meantime. Reload and try again."
 	msgServerGone       = "This server no longer exists."
 	msgIndexerGone      = "This indexer no longer exists."
+	msgGone             = "This no longer exists. Reload and try again."
+	msgNoSuchRoute      = "There is no such API route."
 )
 
 // fail answers with the status that belongs to err (see the error mapping
@@ -22,7 +24,7 @@ const (
 func (h *handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "not found")
+		writeError(w, http.StatusNotFound, msgGone)
 	case errors.Is(err, store.ErrBadCursor):
 		writeError(w, http.StatusBadRequest, "The page cursor is not valid. Reload the list.")
 	case errors.Is(err, store.ErrConflict):
