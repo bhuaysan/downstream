@@ -26,6 +26,32 @@ const tokenClass: Record<TokenKind, string> = {
   episode: 'text-accent',
 }
 
+/**
+ * Splits a token at the problem offsets (UTF-16 indices, end exclusive, the
+ * same as JS string indices) so only the span a problem names is underlined,
+ * for example just `999p` in `res:1080p,999p`.
+ */
+function pieces(text: string, start: number, problems: QueryProblem[]) {
+  const end = start + text.length
+  const cuts = new Set([start, end])
+  for (const p of problems) {
+    for (const at of [p.start, p.end]) {
+      if (at > start && at < end) {
+        cuts.add(at)
+      }
+    }
+  }
+  const sorted = [...cuts].sort((a, b) => a - b)
+  return sorted.slice(0, -1).map((from, i) => {
+    const to = sorted[i + 1] ?? end
+    return {
+      start: from,
+      text: text.slice(from - start, to - start),
+      problem: problems.some((p) => p.start < to && p.end > from),
+    }
+  })
+}
+
 // The prompt. A transparent input sits over a mirror that draws the same
 // text in colour, plus the ghost completion; both share font and padding so
 // the caret lines up.
@@ -36,8 +62,6 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
   const [focused, setFocused] = useState(false)
 
   const completion = focused ? completionFor(value, caret) : ''
-  const problemAt = (start: number, end: number) =>
-    problems.find((p) => p.start < end && p.end > start)
 
   const accept = () => {
     const next = value + completion
@@ -69,22 +93,23 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
           aria-hidden="true"
           className={cn(field, 'pointer-events-none absolute inset-0 overflow-hidden')}
         >
-          {tokenize(value).map((t) => {
-            const problem =
-              t.kind === 'space' ? undefined : problemAt(t.start, t.start + t.text.length)
-            return (
-              <span
-                key={t.start}
-                className={cn(
-                  tokenClass[t.kind],
-                  problem &&
-                    'underline decoration-danger decoration-wavy decoration-1 underline-offset-4',
-                )}
-              >
-                {t.text}
-              </span>
-            )
-          })}
+          {tokenize(value).map((t) => (
+            <span key={t.start} className={tokenClass[t.kind]}>
+              {t.kind === 'space'
+                ? t.text
+                : pieces(t.text, t.start, problems).map((piece) => (
+                    <span
+                      key={piece.start}
+                      className={cn(
+                        piece.problem &&
+                          'underline decoration-danger decoration-wavy decoration-1 underline-offset-4',
+                      )}
+                    >
+                      {piece.text}
+                    </span>
+                  ))}
+            </span>
+          ))}
           <span className="text-subtle">{completion}</span>
         </div>
         <input

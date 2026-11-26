@@ -1,6 +1,7 @@
 // Client-side reading of the query text: enough to colour it as you type,
 // complete operator names and toggle facet operators. The daemon's parser
-// (M4) is the authority; its problems come back in the search snapshot.
+// is the authority (docs/search-syntax.md); its problems come back in the
+// search snapshot.
 
 export interface Operator {
   name: string
@@ -14,41 +15,60 @@ export const operators: Operator[] = [
     name: 'res',
     example: 'res:1080p',
     description: 'Resolution',
-    values: ['720p', '1080p', '2160p'],
+    values: ['480p', '576p', '720p', '1080p', '2160p'],
   },
   {
     name: 'source',
     example: 'source:bluray',
     description: 'Source',
-    values: ['bluray', 'web-dl', 'webrip', 'hdtv', 'remux'],
+    values: ['remux', 'bluray', 'web-dl', 'webrip', 'hdtv', 'dvdrip', 'dvd'],
   },
   {
     name: 'codec',
     example: 'codec:x265',
     description: 'Video codec',
-    values: ['x264', 'x265', 'av1'],
+    values: ['x264', 'x265', 'av1', 'xvid', 'mpeg2', 'vc1'],
   },
-  { name: 'hdr', example: 'hdr:dv', description: 'HDR format', values: ['hdr10', 'dv', 'hlg'] },
+  {
+    name: 'hdr',
+    example: 'hdr:dv',
+    description: 'HDR format',
+    values: ['dv', 'hdr10+', 'hdr10', 'hdr', 'hlg'],
+  },
   {
     name: 'audio',
     example: 'audio:atmos',
     description: 'Audio format',
-    values: ['aac', 'ac3', 'dts', 'truehd', 'atmos'],
+    values: ['aac', 'ac3', 'eac3', 'dts', 'dts-hd', 'truehd', 'atmos', 'flac', 'opus', 'mp3'],
   },
-  { name: 'size', example: 'size:<8gb', description: 'Size, with <, > or a range like 2gb-8gb' },
-  { name: 'age', example: 'age:<7d', description: 'Age, in h, d or y' },
+  { name: 'size', example: 'size:>2gb', description: 'Size, with <, > or a range like 1gb-4gb' },
+  { name: 'age', example: 'age:<7d', description: 'Age, in h, d, w, m or y' },
   {
     name: 'cat',
     example: 'cat:tv',
     description: 'Category',
-    values: ['tv', 'movies', 'music', 'books'],
+    values: [
+      'movies',
+      'tv',
+      'uhd',
+      'hd',
+      'sd',
+      'anime',
+      'music',
+      'audiobook',
+      'books',
+      'pc',
+      'console',
+      'xxx',
+      'other',
+    ],
   },
   { name: 'group', example: 'group:NTb', description: 'Release group' },
-  { name: 'indexer', example: 'indexer:kestrel', description: 'Only this indexer' },
+  { name: 'indexer', example: 'indexer:kestrel', description: 'Only ask this indexer' },
   { name: 'season', example: 'season:2', description: 'Season number' },
   { name: 'ep', example: 'ep:5', description: 'Episode number' },
-  { name: 'year', example: 'year:2017', description: 'Release year' },
   { name: 'imdb', example: 'imdb:tt3230854', description: 'IMDb id' },
+  { name: 'year', example: 'year:2017', description: 'Release year' },
 ]
 
 const operatorNames = new Set(operators.map((o) => o.name))
@@ -62,58 +82,90 @@ export interface Token {
   start: number
 }
 
-/** Splits the query into coloured runs; the concatenated texts equal the input. */
+const space = /\s/
+
+/**
+ * Splits the query into coloured runs, following docs/search-syntax.md
+ * (Tokenization): a phrase (also negated) or an operator with a quoted value
+ * runs to the closing quote, whitespace included; everything else runs to
+ * the next whitespace. The concatenated texts equal the input, and `start`
+ * is a JS string index, like the daemon's problem offsets.
+ */
 export function tokenize(query: string): Token[] {
   const tokens: Token[] = []
-  const re = /(\s+)|("[^"]*"?)|(\S+)/g
-  for (const m of query.matchAll(re)) {
-    const text = m[0]
-    const start = m.index
-    if (m[1] !== undefined) {
-      tokens.push({ kind: 'space', text, start })
-    } else if (m[2] !== undefined) {
-      tokens.push({ kind: 'phrase', text, start })
-    } else {
-      tokens.push({ kind: classify(text), text, start })
+  let i = 0
+  while (i < query.length) {
+    const start = i
+    if (space.test(query.charAt(i))) {
+      while (i < query.length && space.test(query.charAt(i))) {
+        i++
+      }
+      tokens.push({ kind: 'space', text: query.slice(start, i), start })
+      continue
     }
+    i = tokenEnd(query, start)
+    const text = query.slice(start, i)
+    tokens.push({ kind: classify(text), text, start })
   }
   return tokens
 }
 
-function classify(word: string): TokenKind {
-  if (word.length > 1 && word.startsWith('-')) {
+/** Where the token that starts at `start` (not whitespace) ends. */
+function tokenEnd(query: string, start: number): number {
+  let body = start
+  if (
+    query.charAt(body) === '-' &&
+    body + 1 < query.length &&
+    !space.test(query.charAt(body + 1))
+  ) {
+    body++
+  }
+  // A quote is special only at the start of the token or of an operator value.
+  const op = /^[a-z]+:"/i.exec(query.slice(body))
+  const quote = query.charAt(body) === '"' ? body : op ? body + op[0].length - 1 : -1
+  if (quote >= 0) {
+    const close = query.indexOf('"', quote + 1)
+    return close < 0 ? query.length : close + 1
+  }
+  let end = body
+  while (end < query.length && !space.test(query.charAt(end))) {
+    end++
+  }
+  return end
+}
+
+function classify(token: string): TokenKind {
+  if (token.length > 1 && token.startsWith('-')) {
     return 'exclude'
   }
-  if (/^s\d{1,2}(e\d{1,3})?$/i.test(word)) {
+  if (token.startsWith('"')) {
+    return 'phrase'
+  }
+  if (/^s\d{1,4}(e\d{1,4})?$/i.test(token)) {
     return 'episode'
   }
-  const colon = word.indexOf(':')
-  if (colon > 0) {
-    return operatorNames.has(word.slice(0, colon).toLowerCase()) ? 'operator' : 'unknown-operator'
+  const name = /^([a-z]+):/i.exec(token)?.[1]
+  if (name !== undefined) {
+    return operatorNames.has(name.toLowerCase()) ? 'operator' : 'unknown-operator'
   }
   return 'text'
 }
 
-/** The word the caret is in, with its start offset. */
-export function wordAt(query: string, caret: number): { word: string; start: number } {
-  let start = caret
-  while (start > 0 && !/\s/.test(query.charAt(start - 1))) {
-    start--
-  }
-  return { word: query.slice(start, caret), start }
-}
-
 /**
- * The text that would complete the word at the caret: an operator name
- * ("re" -> "s:") or a known value ("res:10" -> "80p"). Empty when nothing fits.
+ * The text that would complete the token at the caret: an operator name
+ * ("re" -> "s:") or a known value ("res:10" -> "80p", also after a comma in
+ * a list). Empty when nothing fits, and inside quotes.
  */
 export function completionFor(query: string, caret: number): string {
   if (caret !== query.length) {
     return ''
   }
-  const { word } = wordAt(query, caret)
-  const lower = word.toLowerCase()
-  if (lower.length === 0 || lower.startsWith('-')) {
+  const last = tokenize(query).at(-1)
+  if (!last || last.kind === 'space') {
+    return ''
+  }
+  const lower = last.text.toLowerCase()
+  if (lower.startsWith('-') || lower.includes('"')) {
     return ''
   }
   const colon = lower.indexOf(':')
@@ -122,23 +174,31 @@ export function completionFor(query: string, caret: number): string {
     return op ? `${op.name.slice(lower.length)}:` : ''
   }
   const op = operators.find((o) => o.name === lower.slice(0, colon))
-  const typed = lower.slice(colon + 1)
+  const typed =
+    lower
+      .slice(colon + 1)
+      .split(',')
+      .at(-1) ?? ''
   const value = op?.values?.find((v) => v.startsWith(typed) && v !== typed)
   return value ? value.slice(typed.length) : ''
 }
 
+function terms(query: string): string[] {
+  return tokenize(query)
+    .filter((t) => t.kind !== 'space')
+    .map((t) => t.text)
+}
+
 /** Adds the operator to the query, or removes it when it is already there. */
 export function toggleOperator(query: string, operator: string): string {
-  const words = query.split(/\s+/).filter(Boolean)
-  const has = words.some((w) => w.toLowerCase() === operator.toLowerCase())
-  const next = has
-    ? words.filter((w) => w.toLowerCase() !== operator.toLowerCase())
-    : [...words, operator]
+  const words = terms(query)
+  const same = (w: string) => w.toLowerCase() === operator.toLowerCase()
+  const next = words.some(same) ? words.filter((w) => !same(w)) : [...words, operator]
   return next.join(' ')
 }
 
 export function hasOperator(query: string, operator: string): boolean {
-  return query.split(/\s+/).some((w) => w.toLowerCase() === operator.toLowerCase())
+  return terms(query).some((w) => w.toLowerCase() === operator.toLowerCase())
 }
 
 /** Operators and exclusions in the query, for the "remove a filter" list. */

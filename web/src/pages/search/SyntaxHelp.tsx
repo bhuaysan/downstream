@@ -5,7 +5,9 @@ const basics: [string, string][] = [
   ['the expanse', 'Words, in any order'],
   ['"the expanse"', 'Exact phrase'],
   ['-hevc', 'Leave out results with this word'],
+  ['-"cam rip"', 'Leave out results with this phrase'],
   ['s02e05', 'Season and episode'],
+  ['s02', 'A whole season'],
 ]
 
 export function SyntaxHelp({
