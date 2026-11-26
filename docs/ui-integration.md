@@ -36,6 +36,7 @@ B is out: it turns "has the key" into "can reach the port". C works but keeps th
 v1.<issued unix seconds>.<base64url(HMAC-SHA256(key = API key, msg = "downstream session v1|" + issued))>
 ```
 
+- The MAC is base64url **without padding** (Go's `base64.RawURLEncoding`): 43 characters for SHA-256, no `=`. A value with padding is invalid.
 - Valid when the MAC matches (constant-time) and `issued` is at most 30 days old and at most one minute in the future.
 - Stateless means no session table and no migration, and a daemon restart does not log the browser out.
 - The cookie does not contain the key, only a MAC keyed by it. Changing the API key ends every session at once; that is also the "log out everywhere" switch.
@@ -63,7 +64,7 @@ v1.<issued unix seconds>.<base64url(HMAC-SHA256(key = API key, msg = "downstream
 
 **Never logged:** the key, the cookie value, the login body. The request log already logs only method, path and status.
 
-### Routes (stubbed in Phase A)
+### Routes
 
 | Method | Path | Auth | Body | Response |
 |---|---|---|---|---|
@@ -71,11 +72,11 @@ v1.<issued unix seconds>.<base64url(HMAC-SHA256(key = API key, msg = "downstream
 | GET | `/api/session` | cookie or header | | 204; 401 |
 | DELETE | `/api/session` | none | | 204, clears the cookie |
 
-Stubs: `internal/api/session.go` (handlers answer 501), routes in `internal/api/api.go`. UI: `ApiClient.session()`, `login()`, `logout()` in `web/src/api/`.
+Built in T1: the handlers are in `internal/api/session.go`, the routes in `internal/api/api.go`. UI: `ApiClient.session()`, `login()`, `logout()` in `web/src/api/`.
 
 ## Contract gaps
 
-Found by comparing `docs/api.md`, `internal/api` (DTOs, handlers) and `web/src/api` (types, real client, mock) in Phase A. "Wrong side" is the side that changes. Items marked *(M5)* in `api.md` are these. Phase A already changed `api.md`, `types.ts`, `ApiClient`, the real client and the mock so they compile against the new shapes; the daemon does not send the new fields yet.
+Found by comparing `docs/api.md`, `internal/api` (DTOs, handlers) and `web/src/api` (types, real client, mock) in Phase A. "Wrong side" is the side that changes. The items that `api.md` marked *(M5)* during Phase A are these; the markers are gone now. Phase A already changed `api.md`, `types.ts`, `ApiClient`, the real client and the mock so they compile against the new shapes; the daemon does not send the new fields yet.
 
 ### Contract changes (new or changed fields)
 
@@ -123,7 +124,7 @@ Checked and fine: job `state`/`source` values, `JobFile.kind`, facet keys, tool 
 
 ## Task breakdown
 
-Every task runs in its own worktree from `feat/m5-ui`. "Owns" lists the files only that task may change; nothing else may touch them while it runs. **Frozen during the parallel phase** (changes go to the orchestrator, who edits them between merges): `docs/api.md`, `web/src/api/types.ts`, `web/src/api/ApiClient.ts`, `web/src/api/realClient.ts`, `internal/api/api.go` (except T1), `internal/api/dto.go` and `convert.go` (except T3), `cmd/downstream/main.go`, `go.mod`, store migrations, `ROADMAP.md`. Removing the *(M5)* markers in `api.md` is the orchestrator's, at each merge.
+Every task runs in its own worktree from `feat/m5-ui`. "Owns" lists the files only that task may change; nothing else may touch them while it runs. **Frozen during the parallel phase** (changes go to the orchestrator, who edits them between merges): `docs/api.md`, `web/src/api/types.ts`, `web/src/api/ApiClient.ts`, `web/src/api/realClient.ts`, `internal/api/api.go` (except T1), `internal/api/dto.go` and `convert.go` (except T3), `cmd/downstream/main.go`, `go.mod`, store migrations, `ROADMAP.md`. The *(M5)* markers in `api.md` were removed in T13, after the merges.
 
 Go tasks follow the test-first flow (`test-writer`, then `go-implementer`); new tests go in new `*_test.go` files so `helpers_test.go` stays untouched (a task that needs a helper adds it to its own test file).
 
@@ -140,6 +141,8 @@ Go tasks follow the test-first flow (`test-writer`, then `go-implementer`); new 
 | **T9** Mock alignment | U2, U5–U8: the mock answers like the daemon | `web/src/api/mock/` | – | Sonnet |
 | **T10** Server test while downloading | G6 | `internal/api/servers.go`, `internal/api/servers_connection_test.go` | T3 (shares `servers.go`) | Sonnet |
 | **T11** Integration check | Every screen against a running daemon with a real server and indexer, desktop and phone width, light and dark, `DESIGN.md`; slow indexers, real NNTP errors, a 500-job queue, long post-processing; event order of finished jobs (U11) | fixes go back to the owning task's files, one at a time | all | Opus (debugging, browser) |
+
+**Status:** T1–T10, T12 and T13 are merged. T11 (integration check) is next.
 
 **Order.** T1, T2, T3, T4, T5, T6, T7, T8 and T9 can run at the same time; their files do not overlap. T10 after T3. T11 last. If fewer sessions are wanted: T1+T4 (auth end to end) first, then the backend fixes T2/T3, then the pages.
 

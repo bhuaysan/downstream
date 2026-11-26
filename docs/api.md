@@ -2,7 +2,7 @@
 
 The contract between the daemon (`internal/api`) and the web UI (`web/`). The UI's two clients implement it: the real client (`web/src/api/realClient.ts`) and the mock (`web/src/api/mock/`, `VITE_API_MOCK=1`). The TypeScript shapes in [`web/src/api/types.ts`](../web/src/api/types.ts) are the reference for every body below. Change this file, `types.ts` and both clients together.
 
-Status: **M5 contract** (updated in M5 Phase A after comparing this file with the Go DTOs, handlers and the UI types; the reasons are in [ui-integration.md](ui-integration.md)). Items marked *(M5)* are agreed but not built yet. A change on either side goes through this file. Open points are listed at the end.
+Status: **M5 contract**, built. The daemon and the web UI both follow it. It was checked against the code at the end of M5; the reasons for the changes are in [ui-integration.md](ui-integration.md). A change on either side goes through this file. Open points are listed at the end.
 
 ## Conventions
 
@@ -10,9 +10,9 @@ Status: **M5 contract** (updated in M5 Phase A after comparing this file with th
 - Field names are camelCase.
 - Sizes are bytes, speeds are bytes per second, durations are seconds (or milliseconds where the name says `Ms`), timestamps are RFC 3339 strings in UTC.
 - IDs are opaque strings.
-- Errors: non-2xx status with `{"error": "<plain-language message>"}`. The UI shows the message as is, so it must say what went wrong and, where possible, what to do. Status codes: 200, 201 for a `POST` that creates a server, indexer or category, 204 for no body; 400 invalid input, 401 missing or wrong API key or session, 403 a cookie-authenticated write from another origin *(M5)*, 404 unknown id, 405 wrong method, 409 conflict (for example deleting the Default category), 413 body too large (1 MiB JSON, 100 MiB NZB upload), 415 `POST /api/nzb` with a body that is neither multipart nor JSON, 500 internal, 502 an indexer could not deliver (grab), 503 the daemon is starting or stopping. A connection test that runs and fails is still 200 (see Settings).
-- A 404 for an unknown id says what is gone ("This job is no longer in the queue.", "This server no longer exists."), not a bare "not found" *(M5)*. A 500 says "Something went wrong in Downstream. The log has the details." *(M5)*.
-- Authentication: every route except `GET /api/health`, `POST /api/session` and `DELETE /api/session` needs either the API key in the `X-Api-Key` header (API clients such as Sonarr) or the browser session cookie `downstream_session` *(M5)*. A present `X-Api-Key` decides alone; a wrong one is 401 even with a valid cookie. The key is never accepted in a URL. Writes authenticated by the cookie must come from the same origin (403 otherwise). See "Session" below and [ui-integration.md](ui-integration.md).
+- Errors: non-2xx status with `{"error": "<plain-language message>"}`. The UI shows the message as is, so it must say what went wrong and, where possible, what to do. Status codes: 200, 201 for a `POST` that creates a server, indexer or category, 204 for no body; 400 invalid input, 401 missing or wrong API key or session, 403 a write from another website (see Session below), 404 unknown id, 405 wrong method, 409 conflict (for example deleting the Default category), 413 body too large (1 MiB JSON, 100 MiB NZB upload), 415 `POST /api/nzb` with a body that is neither multipart nor JSON, 500 internal, 502 an indexer could not deliver (grab), 503 the daemon is starting or stopping. A connection test that runs and fails is still 200 (see Settings).
+- A 404 for an unknown id says what is gone ("This job is no longer in the queue.", "This server no longer exists."), not a bare "not found". A 500 says "Something went wrong in Downstream. The log has the details." The exact texts are in "Error texts" below.
+- Authentication: every route except `GET /api/health`, `POST /api/session` and `DELETE /api/session` needs either the API key in the `X-Api-Key` header (API clients such as Sonarr) or the browser session cookie `downstream_session`. A present `X-Api-Key` header decides alone: a wrong or empty one is 401 even when a valid cookie is also sent. Without the header, the cookie decides. The key is never accepted in a URL. Unknown routes need the same auth, so without it they answer 401, not 404. Writes from another website are refused with 403 before auth runs; see "Session" below and [ui-integration.md](ui-integration.md).
 - Secrets are write-only: server passwords and indexer API keys are never returned. Responses carry `hasPassword` / `hasApiKey` instead. Omitting the field on update keeps the stored value.
 
 ## Health and status
@@ -20,22 +20,28 @@ Status: **M5 contract** (updated in M5 Phase A after comparing this file with th
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/api/health` | | `{"status":"ok"}` (no auth) |
-| POST | `/api/session` | `{"apiKey"}` | 204 + session cookie; 401 wrong key (no auth) *(M5)* |
-| GET | `/api/session` | | 204 when authenticated, else 401 *(M5)* |
-| DELETE | `/api/session` | | 204, clears the cookie (no auth) *(M5)* |
+| POST | `/api/session` | `{"apiKey"}` | 204 + session cookie; 401 wrong key; 400 bad JSON (no auth) |
+| GET | `/api/session` | | 204 when authenticated, else 401 |
+| DELETE | `/api/session` | | 204, clears the cookie (no auth) |
 | GET | `/api/status` | | `Status` |
 | GET | `/api/tools` | | `ToolStatus[]` (par2, unrar, 7z) |
 
-`Status` is what the global status bar shows: current speed, the last 60 speed samples (one per second), paused flag, speed limit, active jobs, bytes left, ETA, the current stage of the top job, the download path with its free space, and a list of `StatusWarning`s (`no-server`, `server-login-failed`, `server-unreachable`, `disk-low`, `disk-full`, `job-paused` *(M5)*), each with a plain message. `subjectId` is the server id for server warnings, the job id for `job-paused`, else null.
+`Status` is what the global status bar shows: current speed, the last 60 speed samples (one per second), paused flag, speed limit, active jobs, bytes left, ETA, the current stage of the top job, the download path with its free space, and a list of `StatusWarning`s (`no-server`, `server-login-failed`, `server-unreachable`, `disk-low`, `disk-full`, `job-paused`), each with a plain message. `subjectId` is the server id for server warnings, the job id for `job-paused`, else null.
 
-### Session *(M5)*
+### Session
 
-The web UI cannot send `X-Api-Key` on the event stream, so it trades the key for a cookie once. `POST /api/session` with the right key answers 204 and sets `downstream_session` (`Path=/api`, `HttpOnly`, `SameSite=Strict`, 30 days, `Secure` over TLS); a wrong key is 401 "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml." `GET /api/session` answers 204 or 401; the UI calls it when the event stream closes, to tell "logged out" from "daemon down". `DELETE /api/session` clears the cookie. Changing the API key ends every session.
+The web UI cannot send `X-Api-Key` on the event stream, so it trades the key for a cookie once. `POST /api/session` with the right key answers 204 and sets `downstream_session` (`Path=/api`, `HttpOnly`, `SameSite=Strict`, 30 days, `Secure` over TLS); a wrong key is 401 "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml." `GET /api/session` answers 204 or 401; the UI calls it when the event stream closes, to tell "logged out" from "daemon down". `DELETE /api/session` clears the cookie. Changing the API key ends every session. The web UI shows its own short text under the login field ("That API key doesn't match.").
 
-- `jobsActive` counts jobs in an active state (`downloading` through `cleaning`), not `queued` or `paused` ones. `queueLeftBytes` is what is still to download, including queued and paused jobs. `currentStage` is the state of the first job in queue order that is in an active state, null when none is *(M5: the daemon counts queued jobs as active, leaves paused jobs out of `queueLeftBytes` and reports the top job's state even when it is `queued` or `paused`)*. The status line shows them as "3 active · 514 GB left".
+**Origin check.** Every route under `/api`, `POST /api/session` included, runs `http.CrossOriginProtection` before auth. A `POST`, `PUT`, `PATCH` or `DELETE` is refused with 403 "This request came from another website and was blocked." when:
+- its `Sec-Fetch-Site` header is present and is not `same-origin` or `none`. That includes `same-site`: another port on the same host is refused too; or
+- it has no `Sec-Fetch-Site` header and its `Origin` host differs from its `Host` header.
+
+A request with neither header (curl, Sonarr, Go clients) passes, and so do `GET`, `HEAD` and `OPTIONS`. The check runs before auth, so a cross-site write without a session gets 403, not 401. It applies whatever the auth is, including a request with an `X-Api-Key` header.
+
+- `jobsActive` counts jobs in an active state (`downloading` through `cleaning`), not `queued` or `paused` ones. `queueLeftBytes` is what is still to download, including queued and paused jobs. `currentStage` is the state of the first job in queue order that is in an active state, null when none is. Queued and paused jobs are not active. The status line shows them as "3 active · 514 GB left".
 - `speedHistory` holds up to the last 60 samples, oldest first, one per second; it is shorter during the first minute after start. The queue's speed chart and the status-line sparkline draw it; samples are 0 while paused.
 - `ToolStatus` is what the daemon found at startup for each post-processing tool: `available`, the resolved `path`, the first line of its `version` output, and a plain `message` when it is missing ("unrar is not installed. Jobs with rar archives fail at the extract step."). A missing tool disables only its stage. Tools are looked up again only on restart. Added in M3; the UI shows it under Settings in M5.
-- `job-paused` *(M5)*: one per job the engine paused on its own because its files changed on disk (job folder removed, file replaced, failed fsync or close). Message: "*Name* was paused: its folder was removed from the disk." The job also carries `pausedReason`. Resuming the job is the user's call.
+- `job-paused`: one per job the engine paused on its own because its files changed on disk (job folder removed, file replaced, failed fsync or close). Message: "*Name* was paused: its folder was removed from the disk." when the job folder is gone, else "*Name* was paused: its files on disk changed or could not be saved." The job also carries `pausedReason`. Resuming the job is the user's call. The warning comes from `pausedReason`, which is kept in memory only: after a restart the job stays `paused`, but no `job-paused` warning is shown for it.
 - Warning messages are shown as they are, followed by a UI hint. Examples from the mock: "Login to Eweka failed. Downloads use your other servers.", "Downloads are paused: only 1.2 GB is free on /downloads/incomplete, and the current job needs about 8 GB."
 
 ## Queue
@@ -54,10 +60,10 @@ The web UI cannot send `X-Api-Key` on the event stream, so it trades the key for
 - `etaSeconds` is set only for the downloading job; the ETA for the whole queue is `Status.etaSeconds`.
 - `stageProgress` (0 to 1) is set during post-processing; `doneBytes`/`sizeBytes` cover the download.
 - While the whole queue is paused, a job that was downloading keeps `state: "downloading"` with `speed: 0`. The UI shows it as "Waiting".
-- `pausedReason` *(M5)*: null unless the engine paused the job itself (see `job-paused` under Status); then a plain sentence why. Resuming clears it.
+- `pausedReason`: null unless the engine paused the job itself (see `job-paused` under Status); then a plain sentence why, for example "The folder of this job was removed from the disk." or "A file of this job was removed or replaced on disk while it was downloading." Resuming clears it. It is kept in memory only, so after a restart it is null for a job that is still `paused`.
 - `PATCH /api/queue/{id}` is 409 "The job is no longer in the queue." when the job finished meanwhile, and when `paused: true` is sent for a job that is cleaning or finishing (queued, downloading, verifying, repairing and extracting jobs can be paused; a paused post-processing job starts again at `verifying` when resumed); 400 for an unknown `category`.
 - `deleteFiles` must be `true` or `false` (400 otherwise; absent means false).
-- `AddNzbResult.items` has one entry per uploaded file (or one for the URL) with either a `jobId` or an `error` ("This is not a valid NZB file.", "The link returned a web page, not an NZB. Check that it includes your indexer key.", "Could not reach the URL.", "The URL answered with HTTP 404.", "The download was interrupted.", "The NZB file is too large."). One bad file does not stop the others. `name` is the job name (for an error item, the file name or the URL's last path segment, without extension). The whole request is 400 for an unknown `category`, a URL that is not `http`/`https`, or an upload without files; 413 over 100 MiB; 415 for another content type. Uploads may be `.nzb` or `.nzb.gz`; the content decides, not the extension.
+- `AddNzbResult.items` has one entry per uploaded file (or one for the URL), in upload order, each with either a `jobId` or an `error`: "This is not a valid NZB file.", "The NZB file is too large.", "The link returned a web page, not an NZB. Check that it includes your indexer key.", "Could not reach the URL.", "The URL answered with HTTP 404 Not Found." (any non-2xx answer gives its status line), "The download was interrupted.", "The URL could not be used.", and "Could not add the NZB. See the Downstream log." when the engine cannot queue it. One bad file does not stop the others. `name` is the job name (for an error item, the file name or the URL's last path segment, without extension). The whole request is 400 for an unknown `category`, a URL that is not `http`/`https`, or an upload without files; 413 over 100 MiB; 415 for another content type. Uploads may be `.nzb` or `.nzb.gz`; the content decides, not the extension.
 - A job added by URL is named from the NZB's `<meta type="name">`, else the `Content-Disposition` file name, else the last path segment **without the query string**. Indexer links carry `apikey=` in the query, so the query never ends up in a job name, an error item or a log line. An uploaded file keeps its original name as the job name; only path elements, the `.nzb` / `.nzb.gz` extension, control and invisible formatting characters are removed, and the name is cut to 255 bytes. Folder names are sanitized separately, so a name like `What If?` is safe to show.
 - `JobDetail` holds the files (with par2 recovery volumes and whether they are held back), articles per server, stage timings, the stage log, the output path, and for failed jobs a plain `failureReason` plus the raw tool output.
 
@@ -71,7 +77,7 @@ The web UI cannot send `X-Api-Key` on the event stream, so it trades the key for
 
 Newest first. A bad `status`, `limit` or `cursor` is 400. `category` matches case-insensitively. `failedCount` drives the "Failed (n)" filter and the navigation badge; it respects the `category` and `text` filters but ignores `status`, so the count stays visible while "Completed" is selected.
 
-`retryStages` *(M5)* on `HistoryItem` and `JobDetail` lists the retries that can help, in order (`download`, `repair`, `extract`); empty for completed jobs. The UI offers exactly these and no longer maps `failedStage` itself. `download` is left out when the job has damaged articles and failed before extracting: a download retry fetches only missing articles, so the damaged ones would fail it again. A retry with a stage that is not listed is 409.
+`retryStages` on `HistoryItem` and `JobDetail` lists the retries that can help, in order (`download`, `repair`, `extract`); empty for completed jobs. The UI offers exactly these and no longer maps `failedStage` itself. `download` is left out when the job has damaged articles and failed before extracting: a download retry fetches only missing articles, so the damaged ones would fail it again. A retry with a stage that is not listed is 409.
 
 Retry puts the job back at the end of the queue under the same id and removes the history item. `download` starts at `queued` and fetches only what is missing; `repair` starts at `verifying`; `extract` at `extracting` (details in [postproc.md](postproc.md)). 409 when the job is not failed, or when the stage is later than where the job failed (`repair` needs a failure in verifying or later, `extract` one in extracting or cleaning), or when the stored job is damaged and cannot be loaded (the job fails again with that reason). `DELETE` with `deleteFiles=true` removes the output folder of a completed job, or the job folder in the incomplete path of a failed one. The files go first: if removing them fails the answer is 500 and the history item is still there, so the call can be repeated. When there is nothing safe to remove (no recorded output path, a path outside the configured completed or incomplete folder, no paths set), the files are kept, a warning goes to the log, and the answer is still 204 so the item does not get stuck. 409 when the job is still in the queue; 404 for an unknown id.
 
@@ -94,7 +100,7 @@ How a search runs:
 3. `GET /api/search/{id}` returns the latest snapshot (for reloads and reconnects). An expired or unknown id is 404 with "This search has expired. Run it again."; the UI keeps the last snapshot it has, and pressing Enter in the query runs it again.
 
 - `indexers[]`: one `IndexerSearchStatus` per enabled indexer the search asks (`indexer:` narrows the set): `searching`, `done` (with `resultCount`), `failed` or `timeout` (with a plain `error`). A failing indexer never fails the search.
-- `results[]`: deduplicated releases. Each has every `sources[]` entry (indexer, grabs, published date, details URL; the UI only links `http`/`https` URLs). `SearchResult.publishedAt` is the earliest post date of its sources; `ReleaseSource.publishedAt` and `SearchResult.publishedAt` are null when the indexer sent no date *(M5: sent as `0001-01-01T00:00:00Z` today)*. Sorting by age puts results without a date last. Each result also has the parsed `info` (resolution, source, codec, HDR, audio, group, season, episode, year), the `suggestedCategory`, and the `alreadyDownloaded` / `inQueue` flags.
+- `results[]`: deduplicated releases. Each has every `sources[]` entry (indexer, grabs, published date, details URL; the UI only links `http`/`https` URLs). `SearchResult.publishedAt` is the earliest post date of its sources; `ReleaseSource.publishedAt` and `SearchResult.publishedAt` are null when the indexer sent no date. Sorting by age puts results without a date last. Each result also has the parsed `info` (resolution, source, codec, HDR, audio, group, season, episode, year), the `suggestedCategory`, and the `alreadyDownloaded` / `inQueue` flags.
 - `facets[]`: values with counts and the operator text that selecting the value adds to the query (`res:1080p`). The UI only edits the query text; the query is always the full truth.
 - `problems[]`: parts of the query the parser could not use, as `start`/`end` offsets in **UTF-16 code units** (what JavaScript string indices use; Go must convert from byte offsets) plus a message ("size: needs a number with a unit, like 2GB"). The search still runs; the bad part counts as free text.
 - `grab` fetches the NZB from the best source and queues it in `category` (default: `suggestedCategory`). When a source fails, the next source is tried; when all fail the answer is 502 with a plain message. An expired search is 404 like `GET /api/search/{id}`. An unknown `category` (or a suggested category that no longer exists) is 400, as for `POST /api/nzb`; 503 while the search service or the engine is starting or stopping; 500 when the engine cannot queue an NZB that was fetched (details in the log).
@@ -129,10 +135,16 @@ How a search runs:
 | PUT | `/api/settings/downloads` | `DownloadSettings` | `DownloadSettings` |
 
 - `POST` on servers, indexers and categories answers 201 with the created item. `PUT` and `DELETE` of an unknown id are 404. Invalid input is 400 with a plain message (servers: empty name or host, port outside 1–65535, connections outside 1–100; indexers: a URL that is not `http`/`https`, carries a user name or password or has `;` in its query; categories: empty or duplicate name (409), a `folder` that is not a plain relative folder).
-- `PUT /api/settings/downloads` needs both fields (400 otherwise), a `speedLimit` of null or above 0, and is 503 while the engine is starting or stopping.
-- `/api/settings/paths` *(M5: the routes answer 501 until built; the store already keeps `Paths`)*: `GET` returns each folder with `freeBytes` (null when unknown) and `writable`. `PUT` takes absolute paths (400 otherwise), creates missing folders and answers with the new `Paths`. `completed` and `watch` apply at once (a `watch` of null or "" turns the watch folder off). `incomplete` can only change while the queue is empty: 409 "Finish or remove the jobs in the queue before you move the incomplete folder." otherwise.
+- `PUT /api/settings/downloads` needs both fields (400 otherwise). `speedLimit` is bytes per second: null or 0 means no limit, and a negative number is 400. It is 503 while the engine is starting or stopping. The web UI shows the field as "Empty or 0 means no limit."
+- `/api/settings/paths`: `GET` returns each folder with `freeBytes` (null when the space is unknown) and `writable`. Both are checked live on each call; the writability check creates and removes a probe file. `PUT` takes `incomplete` and `completed` (required) and `watch`, and answers with the new `Paths`. Rules, each a 400 with a plain message ([Error texts](#error-texts)):
+  - every path is absolute and has no `..` element;
+  - `incomplete` and `completed` differ, and neither is inside the other;
+  - an existing folder must be a writable directory; a missing one is created, and needs a writable existing parent. A folder that cannot be written to is 400, not stored.
+- `completed` and `watch` apply at once: post-processing that starts afterwards moves into the new completed folder, and the watch folder is scanned on the new path. A `watch` of null, missing or "" turns the watch folder off.
+- `incomplete` can only change while the queue is empty: 409 "Finish or remove the jobs in the queue before you move the incomplete folder." otherwise. Sending the folder that is already in use is not a change, so it is never 409.
 - A passing server test returns `ok: true` and `connections`, the number of connections that opened (up to the configured count); the UI says "Connected and logged in with 8 connections." When fewer open than configured, the test still passes and the message is "Connected and logged in, but only 6 of 8 connections opened."
 - A test that runs but fails is still `200` with `ok: false`, an `error` code and a plain `message` (`unreachable`, `tls`, `login-rejected`, `too-many-connections` for servers; `unreachable`, `key-rejected`, `not-newznab` for indexers). Non-2xx means the test itself could not run.
+- A test of a saved server that finds no free connection (the provider's 400 greeting, `too-many-connections`) is still `200` with `ok: false`, but the stored status and `lastTestedAt` stay as they were, and nothing is reloaded. The message is "The server allows no more connections right now. Downstream or another news reader is using them, so this test could not open its own." This happens when the engine already holds the provider's connections. An unsaved server gets the general message "The server has no free connection for this account. Close other news readers and try again." and nothing is stored.
 - `Server.status`: `ok`, `login-failed`, `unreachable`, `untested`, `disabled`. `Indexer.status`: `ok`, `key-rejected`, `unreachable`, `untested`, `disabled`.
 - Indexer URLs are stored without the API key: an `apikey` query parameter is removed and becomes the key when `apiKey` is not given. An empty `apiKey` counts as not given (keeps the stored key). A URL with a user name or password is rejected (400). Logs never contain the key (CLAUDE.md).
 
@@ -156,10 +168,69 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - A stream that falls 256 events behind is closed by the daemon; the browser reconnects and refetches as below.
 - The UI never polls. It shows `connecting` until the stream first opens, `reconnecting` while the browser retries after a drop, and `offline` after about 10 seconds without a connection. Every time the stream (re)opens, the UI refetches what is on screen, because events sent before that are lost.
 
+## Error texts
+
+The web UI shows these strings as they are, so they are copied from the daemon. A route that is not listed answers the generic text for its status.
+
+| Status | When | Text |
+|---|---|---|
+| 400 | Body is not JSON for the route | The request body is not valid JSON for this route. |
+| 400 | Unknown category (queue, NZB, grab) | Unknown category "*name*". |
+| 400 | Queue `DELETE` with `deleteFiles` other than true or false | deleteFiles must be true or false. |
+| 400 | History `DELETE` with `deleteFiles` other than true or false | deleteFiles must be "true" or "false". |
+| 400 | History `status` | status must be "completed" or "failed". |
+| 400 | History `limit` outside 1–200 or not a whole number | limit must be a whole number from 1 to 200. |
+| 400 | History retry `stage` | stage must be "download", "repair" or "extract". |
+| 400 | Search with an empty query | Type something to search for. |
+| 400 | Search `sort` | sort must be relevance, age, size or grabs. |
+| 400 | Downloads settings with a missing field | Send speedLimit (a number of bytes per second or null) and cleanupAfterSuccess (true or false). |
+| 400 | Downloads settings with a negative `speedLimit` | speedLimit must not be negative. |
+| 400 | Paths with a missing field | Send incomplete and completed (absolute folder paths) and watch (an absolute folder path or null). |
+| 400 | Path that is relative (the field is `incomplete`, `completed` or `watch`) | The incomplete folder must be an absolute path, like /data/incomplete. |
+| 400 | Path with `..` | The completed folder must not contain "..". |
+| 400 | Incomplete and completed equal | The incomplete and completed folders must be different. |
+| 400 | Incomplete and completed nested | The incomplete and completed folders must not be inside each other. |
+| 400 | Folder that cannot be written to, or created when missing | Downstream can't write to the completed folder /data/completed. (for a missing folder: "Downstream can't create the completed folder /data/completed.") |
+| 400 | NZB upload without files | No NZB file in the upload. |
+| 400 | NZB upload with a `paused` that is not true or false | paused must be true or false. |
+| 400 | NZB by URL that is not http or https | url must be an http or https link. |
+| 400 | Category with an empty name | name must not be empty. |
+| 400 | Category `folder` that is not a plain relative folder | folder must be a relative path inside the completed folder. |
+| 401 | No key, wrong key, or no valid cookie | missing or invalid API key |
+| 401 | `POST /api/session` with a wrong key | That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml. |
+| 403 | Write from another website | This request came from another website and was blocked. |
+| 404 | `PATCH` or `DELETE` `/api/queue/{id}` | This job is no longer in the queue. |
+| 404 | `GET /api/jobs/{id}` | This job is no longer in the queue or the history. |
+| 404 | `DELETE` or retry `/api/history/{id}` | This item is no longer in the history. |
+| 404 | Server `PUT`, `DELETE` or test | This server no longer exists. |
+| 404 | Indexer `PUT`, `DELETE` or test | This indexer no longer exists. |
+| 404 | Category `PUT` or `DELETE` | This category no longer exists. |
+| 404 | Search by id, grab, or indexer retry after the search expired | This search has expired. Run it again. |
+| 404 | Any other missing id | This no longer exists. Reload and try again. |
+| 404 | Unknown route, with a valid key | There is no such API route. |
+| 405 | Wrong method on a route | method not allowed (still the bare text, not yet a plain sentence) |
+| 409 | `PATCH /api/queue/{id}` with `paused: true` on a job that is cleaning or finishing | The job is no longer in the queue. |
+| 409 | `DELETE /api/history/{id}` for a job still in the queue | The job is still in the queue. Remove it from the queue instead. |
+| 409 | Retry from a stage the daemon does not offer | This job cannot be retried from that step. Only failed jobs can be retried, and not from a later step than the one that failed. |
+| 409 | Retry download of a job with damaged articles | Downloading again cannot help: some articles of this job arrived damaged and would fail again. |
+| 409 | Retry of a stored job that cannot be loaded | The stored job is damaged and cannot be retried. |
+| 409 | Category name already in use | A category with this name already exists. |
+| 409 | Delete the Default category | The Default category cannot be deleted. |
+| 409 | Move the incomplete folder while jobs are queued | Finish or remove the jobs in the queue before you move the incomplete folder. |
+| 409 | Search with no enabled indexer | Add an indexer in Settings to search. |
+| 409 | Other conflicts | This changed in the meantime. Reload and try again. |
+| 413 | JSON body over 1 MiB | The request body is too large. |
+| 413 | Upload over 100 MiB | The upload is too large. |
+| 415 | `POST /api/nzb` with another content type | Send the NZB as multipart/form-data or a URL as JSON. |
+| 500 | Anything unexpected (details in the log) | Something went wrong in Downstream. The log has the details. |
+| 503 | Engine starting or stopping | Downstream is starting or stopping. Try again in a moment. |
+
+The job texts for a job the engine paused are under Status (`job-paused`) and Queue (`pausedReason`).
+
 ## Decisions
 
-- **Browser auth (M5):** session cookie from a one-time key login, stateless HMAC value, same-origin check on writes. Reasons and the rejected options are in [ui-integration.md](ui-integration.md).
-- **Retry stage (M5):** the daemon sends `retryStages`, so the UI no longer maps `failedStage` to a stage, and a retry that cannot help is not offered.
+- **Browser auth:** session cookie from a one-time key login, stateless HMAC value, same-origin check on writes. Reasons and the rejected options are in [ui-integration.md](ui-integration.md).
+- **Retry stage:** the daemon sends `retryStages`, so the UI no longer maps `failedStage` to a stage, and a retry that cannot help is not offered.
 
 - **NZB by URL:** `POST /api/nzb` with a URL fetches from any host the daemon can reach, internal ones included. That is deliberate: the route needs the API key, and the daemon belongs to the person who has it. The daemon never forwards its own `X-Api-Key` upstream and never logs the query string; some indexers put their key in the path, so logs keep only scheme, host and path.
 
@@ -170,6 +241,6 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - **Testing an edited server or indexer:** a test takes either a saved id or unsaved input without the secret. Editing a saved entry and testing before saving needs both: proposal `{ id, input }` meaning "use these fields, fall back to the stored secret".
 - **Server order:** the UI renumbers priorities and sends one `PUT /api/servers/{id}` per changed server. A single `PUT /api/servers/order` would avoid half-applied reorders.
 - **Status after a passing test:** a server created right after a passing test still starts as `untested`. The daemon could test on create, or keep the last test result for the same input.
-- **par2 behaviour setting (decided in M3):** no setting. Recovery volumes are always held back and fetched as par2 asks; repair runs only when needed. A category with post-processing off still verifies and repairs, but does not extract or delete anything. `docs/ux-flows.md` still lists the setting under Downloads; drop it there in M5.
+- **par2 behaviour setting (decided in M3):** no setting. Recovery volumes are always held back and fetched as par2 asks; repair runs only when needed. A category with post-processing off still verifies and repairs, but does not extract or delete anything. `docs/ux-flows.md` no longer lists it: its Downloads section has only the speed limit and cleanup after success.
 - **Path checks:** free space and writability are only known for saved paths. A check endpoint would give feedback while typing.
 - **Large queues:** `GET /api/queue` returns every job. If 500+ jobs get slow, add paging then, not before.
