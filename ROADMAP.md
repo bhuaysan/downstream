@@ -207,7 +207,7 @@ Phase A (merged): `docs/search-syntax.md`, `docs/search.md`, Newznab (verify) it
 ## M5: Web UI integration (`feat/m5-ui`)
 Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the components come from D1 and `DESIGN.md`.
 - [ ] Real API client in `web/src/api/` behind the same interface as the mock, typed to match the Go DTOs and `docs/api.md`
-- [ ] Browser auth: decide how the UI gets the API key (it is generated into `<data-dir>/api_key`; every `/api` route except `/api/health` needs it). EventSource cannot set headers, so SSE needs a cookie or another scheme that never puts the key in a logged URL.
+- [x] Browser auth: decide how the UI gets the API key (it is generated into `<data-dir>/api_key`; every `/api` route except `/api/health` needs it). EventSource cannot set headers, so SSE needs a cookie or another scheme that never puts the key in a logged URL.
 - [ ] SSE `/api/events` updates the query cache; reconnects after the daemon restarts
 - [ ] Every D1 screen switched from mock to real data: Queue, History, Search, Settings, status bar, onboarding
 - [ ] Gaps between `docs/api.md` and the real backend fixed on whichever side is wrong
@@ -219,6 +219,8 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] Search UI against the M4 grammar: `queryText.ts` accepts other digit counts for `sXXeYY` than `docs/search-syntax.md`; the mock's problem messages differ from the fixed texts; drop the "Try another source" action (grab falls back on its own); grab status codes 404/503/500 are only in `docs/search.md` so far, add them to `docs/api.md` (from M4 Phase A)
 - [ ] A result with no post date is sent as `"0001-01-01T00:00:00Z"` (`internal/api/convert.go`); make `publishedAt` nullable in `docs/api.md`, the DTO and `types.ts` (M4 final review)
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
+
+Phase A (merged): `docs/ui-integration.md` (auth decision, contract gaps C1–C5, G1–G6, U1–U12, task breakdown T1–T11), `docs/api.md` updated, stubs for `/api/session` and `/api/settings/paths`, the real-client skeleton. Decisions (2026-11-26): browser auth is option A, the API key traded once for a stateless HMAC session cookie (HttpOnly, SameSite=Strict, `Path=/api`) plus `http.CrossOriginProtection`; the cookie lives 30 days, fixed, not extended by use; no `X-Forwarded-Proto` trust (M6 documents the proxy setup); changing `incomplete` with jobs in the queue is 409; for 500+ jobs, T5 first measures the plain list and writes its own windowing only if needed (no dependency); damaged-article failures hide "Retry download" (`retryStages`), no per-segment damage tracking; the D1 deferred items drag-to-reorder, bulk category change and the tablet icon rail are not part of M5 and stay on the D1 list for later.
 
 **Done when:** `pnpm -C web build`, type-check and lint pass. Every screen works against a running daemon with a real server and indexer, has been checked in the browser at desktop and phone width, and still matches `DESIGN.md`.
 
