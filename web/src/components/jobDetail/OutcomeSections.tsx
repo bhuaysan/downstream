@@ -40,6 +40,7 @@ export function FailureSection({ detail }: { detail: JobDetail }) {
 export function OutputSection({ detail }: { detail: JobDetail }) {
   const toast = useToast()
   const { job, outputPath } = detail
+  const timed = detail.stages.some((s) => s.durationSeconds !== null)
   const total = detail.stages.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0)
   const download = detail.stages.find((s) => s.stage === 'downloading')?.durationSeconds ?? 0
   const copy = (path: string) => {
@@ -80,7 +81,7 @@ export function OutputSection({ detail }: { detail: JobDetail }) {
       )}
       <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
         <Stat label="Size" value={formatBytes(job.sizeBytes)} />
-        <Stat label="Took" value={total > 0 ? formatDuration(total) : '–'} />
+        <Stat label="Took" value={timed ? formatDuration(total) : '–'} />
         <Stat
           label="Average speed"
           value={download > 0 ? formatSpeed(job.sizeBytes / download) : '–'}

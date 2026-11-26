@@ -18,7 +18,9 @@ import { FilesSection, ServersSection } from './jobDetail/FilesSection'
 import { FailureSection, OutputSection } from './jobDetail/OutcomeSections'
 import { RetryActions } from './jobDetail/RetryActions'
 import { noRetryHint } from './jobDetail/retryLabels'
+import { isIdle, runningStage } from './jobDetail/stageTiming'
 import { LogSection, StagesSection } from './jobDetail/StagesSection'
+import { useNow } from './jobDetail/useNow'
 import { Badge, StatusDot } from './ui/Badge'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
@@ -91,6 +93,8 @@ function DrawerBody({
   const progress = jobProgress(job)
   const missing = missingLabel(job)
   const inQueue = job.state !== 'completed' && job.state !== 'failed'
+  const running = runningStage(job, detail.stages)
+  const now = useNow(running !== undefined && !isIdle(job.state))
 
   return (
     <div className="flex flex-col gap-5">
@@ -185,7 +189,7 @@ function DrawerBody({
 
       {job.state === 'failed' && <FailureSection detail={detail} />}
       {job.state === 'completed' && <OutputSection detail={detail} />}
-      <StagesSection job={job} stages={detail.stages} />
+      <StagesSection job={job} stages={detail.stages} now={now} />
       <FilesSection files={detail.files} />
       <ServersSection servers={detail.servers} />
       <LogSection log={detail.log} />
