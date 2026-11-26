@@ -226,6 +226,8 @@ Wave 1 merged so far: T1 auth backend (`requireAuth`, HMAC session cookie, `/api
 
 Wave 2 merged so far: T2 paths API (`GET/PUT /api/settings/paths`, engine `SetPaths`, watcher restart; lock order `pathsMu → cmdMu → ckMu → mu`), T6 history and job drawer (retry from `retryStages`, live post-processing state), T7 search (grammar, grab errors, expired search, slow indexers), T8 settings and onboarding (real texts, Tools section, logout). Decisions (2026-11-26): retry buttons are labelled "Retry download/repair/extract", the last entry of `retryStages` is the main button; no `failedStage` field for now (display only, see "Later"); shared web fixes from the wave 2 reports (no query retries on 4xx in `main.tsx`, `canTogglePause` for verifying/repairing/extracting, `RetryStage` type in `useRetryJob`, mock triggers for a failing indexer, grab 502/503 and an expired search, mock `startedAt` on stage change, mock path checks, mock `tokenize` quotes) go to one follow-up session; doc sync (`docs/api.md`, `docs/ux-flows.md`, `docs/ui-integration.md`) to another, both after T3.
 
+T5 merged: queue, status line, sparkline, engine-paused jobs, add-NZB results by upload order, own windowing above 100 jobs (600 jobs: ~26,850 → ~1,080 DOM nodes, no long tasks). Decision (2026-11-26): the paused-job banner keeps one action ("Resume job") as `DESIGN.md` says; "Show job" goes (the status line already links to the job); done in the shared web fixes session.
+
 **Done when:** `pnpm -C web build`, type-check and lint pass. Every screen works against a running daemon with a real server and indexer, has been checked in the browser at desktop and phone width, and still matches `DESIGN.md`.
 
 ---
@@ -268,6 +270,7 @@ Wave 2 merged so far: T2 paths API (`GET/PUT /api/settings/paths`, engine `SetPa
 - Job detail (M5 T6): no `failedStage` in `JobDetail`, so "Failed while …" uses the last stage in `stages`; the file table overlaps the Kind column at phone width (`FilesSection.tsx`, check in T11)
 - Search UI (M5 T7): the expiry banner's icon wraps on phone; "Results from the other 1 indexer" wording; the skeleton stays under the banner when a search without results expires
 - Settings (M5 T8): editing a saved server or indexer and testing before saving needs the password/key again (test with `{id, input}`); daemon 400 texts show at the top of the form instead of at the field; the UI requires an API key for a new indexer, the daemon does not; no upper bound for the speed limit; the host check accepts `host:abc`; `['tools']` belongs in `queryKeys.ts`
+- Windowed queue (M5 T5): content above the table that changes height shifts the rendered rows until the next scroll; measured row heights are not reset after a rotation or resize; rows outside the window are missing for Tab, Ctrl+F and screen readers (no `aria-rowcount`); a row scrolled out of view loses checkbox focus and its open menu; a minor animation-frame cleanup
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
