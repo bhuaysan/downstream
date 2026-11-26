@@ -111,23 +111,21 @@ func TestStatusWarningsIsEmptyArrayNotNull(t *testing.T) {
 	}
 }
 
-// engine.StatusView: jobsActive, queueLeftBytes and currentStage of the top
-// job.
+// docs/api.md "Health and status" (M5, G1-G3): a queued job is not active, so
+// jobsActive is 0 and currentStage is null; its bytes are left to download.
 func TestStatusWithQueuedJob(t *testing.T) {
 	env := newEnv(t, envOpts{})
 	data, f := smallNZB(t, "queued", 1)
 	env.addJob(t, "queued", data, false)
 
 	s := env.status(t)
-	if got := num(t, "status", s, "jobsActive"); got != 1 {
-		t.Errorf("jobsActive = %v, want 1", got)
+	if got := num(t, "status", s, "jobsActive"); got != 0 {
+		t.Errorf("jobsActive = %v, want 0 (a queued job is not active)", got)
 	}
 	if got := int64(num(t, "status", s, "queueLeftBytes")); got != f.nzbBytes() {
 		t.Errorf("queueLeftBytes = %d, want %d (everything is left)", got, f.nzbBytes())
 	}
-	if got := str(t, "status", s, "currentStage"); got != "queued" {
-		t.Errorf("currentStage = %q, want queued (the job at the top of the queue)", got)
-	}
+	assertNull(t, "status", s, "currentStage")
 }
 
 // PATCH /api/queue changes the paused flag that Status reports.

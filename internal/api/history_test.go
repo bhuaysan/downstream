@@ -356,8 +356,8 @@ func TestHistoryBadQuery(t *testing.T) {
 	}
 }
 
-// store.MaxHistoryLimit: a limit above 200 is capped, not an error;
-// store.DefaultHistoryLimit: no limit means 50 (handler passes 0).
+// store.MaxHistoryLimit: 200 is the largest limit (above it is a 400, see
+// TestHistoryLimitOutOfRange); store.DefaultHistoryLimit: no limit means 50 (handler passes 0).
 func TestHistoryLimitCapAndDefault(t *testing.T) {
 	env := newEnv(t, envOpts{notRunning: true})
 	const total = 205
@@ -365,8 +365,8 @@ func TestHistoryLimitCapAndDefault(t *testing.T) {
 		env.seedHistory(t, histSpec{name: fmt.Sprintf("bulk-%03d", i), at: histBase.Add(time.Duration(i) * time.Second)})
 	}
 
-	t.Run("limit above the maximum is capped to 200", func(t *testing.T) {
-		p := env.history(t, "limit=1000")
+	t.Run("the maximum limit is 200", func(t *testing.T) {
+		p := env.history(t, "limit=200")
 		if len(p.Items) != 200 {
 			t.Errorf("len(items) = %d, want 200", len(p.Items))
 		}
