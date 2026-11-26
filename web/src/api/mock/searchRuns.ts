@@ -7,7 +7,7 @@ import { computeFacets } from './searchFacets'
 import { ageDays, parseQuery } from './searchQuery'
 import { generateResults } from './searchResults'
 import { createRng, hashString } from './rng'
-import { newId, type MockContext, type SearchRun } from './state'
+import { newId, type IndexerRun, type MockContext, type SearchRun } from './state'
 
 const TIMEOUT_MS = 4000
 
@@ -97,16 +97,22 @@ export function snapshotOf(ctx: MockContext, run: SearchRun): SearchSnapshot {
   return snapshot
 }
 
+function outcome(ctx: MockContext, indexer: Indexer, retry: boolean): IndexerRun {
+  if (indexer.id === 'idx-brackwater') {
+    return { state: 'timeout', error: `${indexer.name} timed out after 15 s.`, durationMs: 15000 }
+  }
+  // internal/search/errors.go Message for indexer.ErrUnreachable.
+  if (ctx.state.scenario === 'indexer-failing' && indexer.id === 'idx-kestrel' && !retry) {
+    return { state: 'failed', error: `Could not reach ${indexer.name}.`, durationMs: 120 }
+  }
+  return { state: 'done', error: null, durationMs: delayFor(indexer.id) }
+}
+
 function runIndexer(ctx: MockContext, run: SearchRun, indexer: Indexer): void {
+  const retry = run.indexers.has(indexer.id)
   run.indexers.set(indexer.id, { state: 'searching', error: null, durationMs: null })
-  const timedOut = indexer.id === 'idx-brackwater'
   setTimeout(() => {
-    run.indexers.set(
-      indexer.id,
-      timedOut
-        ? { state: 'timeout', error: `${indexer.name} timed out after 15 s.`, durationMs: 15000 }
-        : { state: 'done', error: null, durationMs: delayFor(indexer.id) },
-    )
+    run.indexers.set(indexer.id, outcome(ctx, indexer, retry))
     ctx.emit({ type: 'search.snapshot', data: snapshotOf(ctx, run) })
   }, delayFor(indexer.id))
 }
@@ -161,7 +167,9 @@ export function startRun(ctx: MockContext, rawQuery: string, sort: SearchSort): 
 
 export function getRun(ctx: MockContext, id: string): SearchRun {
   const run = ctx.state.searches.get(id)
-  if (!run) {
+  // ?mock=search-expired: the daemon dropped every search right after it
+  // started (docs/api.md, Search: kept 15 minutes after the last use).
+  if (!run || ctx.state.scenario === 'search-expired') {
     throw new ApiError(404, msgSearchExpired)
   }
   return run

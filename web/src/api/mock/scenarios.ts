@@ -1,3 +1,42 @@
+// Mock scenarios, picked with ?mock=<name> (VITE_API_MOCK=1, `pnpm dev:mock`).
+// Anything unknown or missing is "normal".
+//
+//   normal            Busy queue, a month of history, four indexers (Brackwater
+//                     times out on every search), every server ok.
+//   empty             Empty queue and history: the empty states.
+//   first-run         No servers and no indexers: the setup prompts.
+//   offline           Every call fails with status 0 and the event stream is
+//                     offline: the offline banner and disabled actions.
+//   disk-full         1.2 GB free and the queue paused: the disk-full banner.
+//   login-failed      Eweka's login failed: the server warning.
+//   slow              Every call takes 2 s: loading states and skeletons.
+//   logged-out        Starts at the login screen (see below for keys).
+//   job-paused        The engine paused one job whose folder vanished: the
+//                     job-paused banner with "Resume job".
+//   large-queue       600 jobs in the queue: the windowed list.
+//   indexer-failing   Kestrel fails each new search with "Could not reach
+//                     Kestrel."; retrying the indexer succeeds.
+//   grab-502          Grabbing a search result is 502: every source failed.
+//   grab-503          Grabbing a search result is 503: Downstream is starting
+//                     or stopping.
+//   search-expired    Searches run, but GET of the search, retrying an
+//                     indexer and grabbing are 404 "This search has expired.
+//                     Run it again."
+//   history-no-retry  The newest history item failed with damaged articles
+//                     and has no retry (empty retryStages).
+//
+// Triggers from what you type, in every scenario:
+//   Login key         "" or "wrong" is rejected; any other key logs in.
+//   Server test       name or host with "bad" (login rejected), "busy" (no
+//                     free connection), "partial" (fewer connections); host
+//                     with "tls" (TLS failed), "down"/"unreach" (unreachable).
+//   Indexer test      URL with "bad" (key rejected), "html"/"notnewznab" (not
+//                     Newznab), "down"/"unreach" (unreachable).
+//   Add NZB file      not .nzb/.nzb.gz or "bad" in the name (not valid),
+//                     over 100 MB (too large).
+//   Add NZB URL       "bad" anywhere (web page, not an NZB), "missing"/"404"
+//                     in the path (HTTP 404).
+
 import {
   createCategories,
   createIndexers,
@@ -21,6 +60,11 @@ const scenarios: readonly Scenario[] = [
   'logged-out',
   'job-paused',
   'large-queue',
+  'indexer-failing',
+  'grab-502',
+  'grab-503',
+  'search-expired',
+  'history-no-retry',
 ]
 
 /** Reads ?mock=<name> once; anything unknown means "normal". */
@@ -85,6 +129,9 @@ export function createState(scenario: Scenario): MockState {
   if (scenario === 'large-queue') {
     growQueue(state, 600)
   }
+  if (scenario === 'history-no-retry') {
+    addDamagedFailure(state, now)
+  }
   const rng = createRng(5)
   const downloading = state.jobs.some((j) => j.state === 'downloading') && !state.paused
   state.speedHistory = Array.from({ length: 60 }, () =>
@@ -104,6 +151,35 @@ function pauseForMissingFolder(state: MockState): void {
     job.state = 'paused'
     job.pausedReason = 'Its folder was removed from the disk.'
   }
+}
+
+/**
+ * A job that failed with damaged articles before extracting: a download
+ * retry would fetch the same damaged articles again, so the daemon offers
+ * no retry (docs/api.md, History, retryStages).
+ */
+function addDamagedFailure(state: MockState, now: number): void {
+  const id = 'job-damaged'
+  const sizeBytes = 14 * GB
+  state.history.unshift({
+    id,
+    name: 'Night.Train.2019.1080p.BluRay.x264-DAMAGED',
+    category: 'Movies',
+    status: 'failed',
+    sizeBytes,
+    finishedAt: new Date(now - 20 * 60_000).toISOString(),
+    durationSeconds: 1260,
+    outputPath: null,
+    failureReason:
+      'Download failed: 1,204 articles are damaged on every server, more than par2 can repair.',
+    failedStage: 'downloading',
+    retryStages: [],
+  })
+  state.historySources.set(id, 'search')
+  state.failureOutput.set(
+    id,
+    'segment 41877: CRC mismatch (Eweka)\nsegment 41877: CRC mismatch (Blocknews)',
+  )
 }
 
 /** Fills the queue up to `size` queued jobs to measure large queues (M5 T5). */

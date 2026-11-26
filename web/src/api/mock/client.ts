@@ -1,7 +1,5 @@
 // In-memory ApiClient for UI work (VITE_API_MOCK=1). Pick a screen state with
-// ?mock=<empty|first-run|offline|disk-full|login-failed|slow|logged-out|job-paused>.
-// logged-out starts at the login screen; any key except "" and "wrong"
-// logs in.
+// ?mock=<name>; scenarios.ts lists every name and input trigger.
 
 import type { ApiClient } from '../ApiClient'
 import { ApiError } from '../client'

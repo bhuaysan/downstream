@@ -232,10 +232,24 @@ export function grab(ctx: MockContext, req: GrabRequest): Job {
   if (req.category !== undefined && req.category !== '') {
     resolveCategory(ctx, req.category)
   }
+  // internal/api/search.go grab: Search.Grab answers ErrNotRunning (503)
+  // or ErrNotFound (404) before any NZB is fetched.
+  if (state.scenario === 'grab-503') {
+    throw new ApiError(503, 'Downstream is starting or stopping. Try again in a moment.')
+  }
+  if (state.scenario === 'search-expired') {
+    throw new ApiError(404, msgSearchExpired)
+  }
   for (const run of state.searches.values()) {
     const result = run.results.find((r) => r.id === req.resultId)
     if (!result) {
       continue
+    }
+    if (state.scenario === 'grab-502') {
+      // Every source failed; the text is the last source's message
+      // (internal/search/errors.go Message for indexer.ErrNoSuchItem).
+      const last = result.sources.at(-1)?.indexerName ?? 'The indexer'
+      throw new ApiError(502, `${last} no longer has this release.`)
     }
     const category = resolveCategory(ctx, req.category || result.suggestedCategory)
     state.grabbed.add(result.id)

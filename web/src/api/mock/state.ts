@@ -28,6 +28,11 @@ export type Scenario =
   | 'logged-out'
   | 'job-paused'
   | 'large-queue'
+  | 'indexer-failing'
+  | 'grab-502'
+  | 'grab-503'
+  | 'search-expired'
+  | 'history-no-retry'
 
 export interface IndexerRun {
   state: IndexerSearchState

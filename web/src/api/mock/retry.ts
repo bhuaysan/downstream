@@ -1,6 +1,7 @@
 // Which retries the mock offers for a history item (docs/api.md, History,
-// retryStages). The mock has no damaged articles, so download is always
-// offered for a failed job.
+// retryStages). The generated history has no damaged articles, so download
+// is always offered for a failed job; ?mock=history-no-retry adds one that
+// has no retry.
 
 import type { HistoryItem, JobState, RetryStage } from '../types'
 
