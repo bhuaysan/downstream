@@ -23,7 +23,7 @@ import type {
 
 const enc = encodeURIComponent
 
-export function createRealClient(): ApiClient {
+export function createRealClient(opts: { onUnauthorized: () => void }): ApiClient {
   return {
     session: (signal) => apiGet<undefined>('/api/session', signal),
     login: (apiKey) => apiPost<undefined>('/api/session', { apiKey }),
@@ -95,6 +95,10 @@ export function createRealClient(): ApiClient {
     updateDownloadSettings: (input) => apiPut<DownloadSettings>('/api/settings/downloads', input),
     tools: (signal) => apiGet<ToolStatus[]>('/api/tools', signal),
 
-    subscribe: openEventStream,
+    subscribe: (onEvent, onConnection) =>
+      openEventStream(onEvent, onConnection, {
+        probe: (signal) => apiGet<undefined>('/api/session', signal),
+        onUnauthorized: opts.onUnauthorized,
+      }),
   }
 }

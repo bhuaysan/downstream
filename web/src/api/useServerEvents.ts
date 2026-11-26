@@ -14,6 +14,8 @@ export function useServerEvents(): void {
   const qc = useQueryClient()
 
   useEffect(() => {
+    // A stale 'offline' from before a logout must not show after a re-login.
+    qc.setQueryData(queryKeys.connection, 'connecting')
     return client.subscribe(
       (event) => {
         applyEvent(qc, event)

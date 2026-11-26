@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import type { ApiClient } from './api/ApiClient'
 import { ApiProvider } from './api/ApiProvider'
+import { createAuthStore, isUnauthorized } from './api/auth'
 import { createRealClient } from './api/realClient'
 import { ToastProvider } from './components/ui/ToastProvider'
 import { applyThemePreference, readThemePreference } from './lib/theme'
@@ -13,14 +14,35 @@ import { router } from './router'
 
 applyThemePreference(readThemePreference())
 
-const queryClient = new QueryClient()
+const auth = createAuthStore()
+
+const onError = (err: unknown) => {
+  if (isUnauthorized(err)) {
+    auth.set('out')
+  }
+}
+
+const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError }),
+  mutationCache: new MutationCache({ onError }),
+  defaultOptions: {
+    queries: {
+      // A 401 will not fix itself; TanStack's default of 3 retries stays for the rest.
+      retry: (failureCount, err) => !isUnauthorized(err) && failureCount < 3,
+    },
+  },
+})
 
 async function pickClient(): Promise<ApiClient> {
   if (import.meta.env.VITE_API_MOCK === '1') {
     const { createMockClient } = await import('./api/mock/client')
     return createMockClient()
   }
-  return createRealClient()
+  return createRealClient({
+    onUnauthorized: () => {
+      auth.set('out')
+    },
+  })
 }
 
 async function start() {
@@ -32,7 +54,7 @@ async function start() {
 
   createRoot(root).render(
     <StrictMode>
-      <ApiProvider client={client}>
+      <ApiProvider client={client} auth={auth}>
         <QueryClientProvider client={queryClient}>
           <ToastProvider>
             <RouterProvider router={router} />
