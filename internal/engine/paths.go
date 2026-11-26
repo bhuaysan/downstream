@@ -3,12 +3,15 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
 
 	"downstream/internal/store"
 )
-
-// errNotImplemented marks the stubs below until T2 is implemented.
-var errNotImplemented = errors.New("engine: paths not implemented")
 
 // ErrQueueNotEmpty means SetPaths was asked to move the incomplete folder
 // while jobs are in the queue. The API answers 409 with
@@ -50,7 +53,38 @@ type PathsInfo struct {
 // free space and writability. It reads the store, so it works without a
 // running engine, and it creates nothing.
 func (e *Engine) Paths(ctx context.Context) (PathsInfo, error) {
-	return PathsInfo{}, errNotImplemented
+	p, err := e.storedPaths(ctx)
+	if err != nil {
+		return PathsInfo{}, err
+	}
+	return pathsInfo(p), nil
+}
+
+// pathsInfo describes the folders of p.
+func pathsInfo(p store.Paths) PathsInfo {
+	info := PathsInfo{Incomplete: pathInfo(p.Incomplete), Completed: pathInfo(p.Completed)}
+	if p.Watch != "" {
+		w := pathInfo(p.Watch)
+		info.Watch = &w
+	}
+	return info
+}
+
+// pathInfo returns the free space and writability of dir; -1 and false when
+// it does not exist.
+func pathInfo(dir string) PathInfo {
+	return PathInfo{Path: dir, FreeBytes: freeSpace(dir), Writable: writable(dir)}
+}
+
+// writable reports whether a file can be created in dir.
+func writable(dir string) bool {
+	f, err := os.CreateTemp(dir, ".downstream-write-check-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	return os.Remove(name) == nil
 }
 
 // SetPaths validates p, creates missing folders, stores the paths and
@@ -72,5 +106,162 @@ func (e *Engine) Paths(ctx context.Context) (PathsInfo, error) {
 //
 // ErrNotRunning before Run or after it returned.
 func (e *Engine) SetPaths(ctx context.Context, p store.Paths) (PathsInfo, error) {
-	return PathsInfo{}, errNotImplemented
+	e.pathsMu.Lock()
+	defer e.pathsMu.Unlock()
+
+	p, err := validatePaths(p)
+	if err != nil {
+		return PathsInfo{}, err
+	}
+	if err := checkFolders(p); err != nil {
+		return PathsInfo{}, err
+	}
+
+	old, err := e.applyPaths(ctx, p)
+	if err != nil {
+		return PathsInfo{}, err
+	}
+	// The old watcher may be inside AddNZB, which needs cmdMu, so it is
+	// stopped only after applyPaths released it. It returns promptly once
+	// cancelled.
+	if old != nil {
+		old.cancel()
+		<-old.done
+	}
+	e.mu.Lock()
+	if e.run != nil && e.watch == nil && p.Watch != "" {
+		e.startWatcherLocked(e.run.ctx, e.run, p.Watch) //nolint:contextcheck // the watcher belongs to Run's context, not the request's
+	}
+	e.mu.Unlock()
+	return pathsInfo(p), nil
+}
+
+// applyPaths creates the folders, stores p and makes it the paths in effect.
+// It returns the watcher that has to be stopped, if the watch folder
+// changed.
+func (e *Engine) applyPaths(ctx context.Context, p store.Paths) (*watchRun, error) {
+	e.cmdMu.Lock()
+	defer e.cmdMu.Unlock()
+
+	e.mu.Lock()
+	if e.run == nil {
+		e.mu.Unlock()
+		return nil, ErrNotRunning
+	}
+	if p.Incomplete != filepath.Clean(e.paths.Incomplete) && len(e.queue) > 0 {
+		e.mu.Unlock()
+		return nil, ErrQueueNotEmpty
+	}
+	e.mu.Unlock()
+
+	// No command can change the queue while cmdMu is held.
+	for _, dir := range []string{p.Incomplete, p.Completed, p.Watch} {
+		if dir == "" {
+			continue
+		}
+		if err := os.MkdirAll(dir, dirMode); err != nil {
+			return nil, fmt.Errorf("create %s: %w", dir, err)
+		}
+	}
+	if err := e.deps.Store.SetPaths(ctx, p); err != nil {
+		return nil, fmt.Errorf("store paths: %w", err)
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.paths = p
+	var old *watchRun
+	if e.watch != nil && e.watch.dir != p.Watch {
+		old, e.watch = e.watch, nil
+	}
+	return old, nil
+}
+
+// validatePaths checks p without touching the disk and returns it cleaned.
+func validatePaths(p store.Paths) (store.Paths, error) {
+	fields := []struct {
+		field, label string
+		dir          *string
+		optional     bool
+	}{
+		{"incomplete", "incomplete", &p.Incomplete, false},
+		{"completed", "completed", &p.Completed, false},
+		{"watch", "watch", &p.Watch, true},
+	}
+	for _, f := range fields {
+		if *f.dir == "" && f.optional {
+			continue
+		}
+		if !filepath.IsAbs(*f.dir) {
+			return store.Paths{}, &PathError{Field: f.field, Path: *f.dir,
+				Message: fmt.Sprintf("The %s folder must be an absolute path, like /data/%s.", f.label, f.label)}
+		}
+		if hasDotDot(*f.dir) {
+			return store.Paths{}, &PathError{Field: f.field, Path: *f.dir,
+				Message: fmt.Sprintf("The %s folder must not contain \"..\".", f.label)}
+		}
+		*f.dir = filepath.Clean(*f.dir)
+	}
+	if p.Incomplete == p.Completed {
+		return store.Paths{}, &PathError{Field: "completed", Path: p.Completed,
+			Message: "The incomplete and completed folders must be different."}
+	}
+	return p, nil
+}
+
+// hasDotDot reports whether a path has a ".." element.
+func hasDotDot(path string) bool {
+	for _, el := range strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == filepath.Separator }) {
+		if el == ".." {
+			return true
+		}
+	}
+	return false
+}
+
+// checkFolders checks every folder before any is created: an existing one
+// must be a writable directory, a missing one needs a writable directory as
+// its nearest existing ancestor.
+func checkFolders(p store.Paths) error {
+	for _, f := range []struct{ field, dir string }{
+		{"incomplete", p.Incomplete}, {"completed", p.Completed}, {"watch", p.Watch},
+	} {
+		if f.dir == "" {
+			continue
+		}
+		if err := checkFolder(f.field, f.dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkFolder(field, dir string) error {
+	fi, err := os.Stat(dir)
+	switch {
+	case err == nil:
+		if !fi.IsDir() {
+			return &PathError{Field: field, Path: dir, Message: fmt.Sprintf("%s exists but is not a folder.", dir)}
+		}
+		if !writable(dir) {
+			return &PathError{Field: field, Path: dir, Message: fmt.Sprintf("Downstream can't write to the %s folder %s.", field, dir)}
+		}
+		return nil
+	case !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR):
+		return &PathError{Field: field, Path: dir, Message: fmt.Sprintf("Downstream can't use the %s folder %s.", field, dir)}
+	}
+	for parent := filepath.Dir(dir); ; parent = filepath.Dir(parent) {
+		pi, err := os.Stat(parent)
+		if err != nil {
+			if parent == filepath.Dir(parent) {
+				break
+			}
+			continue
+		}
+		if pi.IsDir() && writable(parent) {
+			return nil
+		}
+		break
+	}
+	return &PathError{Field: field, Path: dir, Message: fmt.Sprintf("Downstream can't create the %s folder %s.", field, dir)}
 }

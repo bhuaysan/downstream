@@ -83,8 +83,8 @@ type PostProcessor interface {
 // Engine is the download engine. Create it with New and start it with Run.
 // Its methods are safe for concurrent use.
 //
-// Lock order (see the package doc, "Locks"): cmdMu → ckMu → mu → the
-// scheduler's mutex → the broker's.
+// Lock order (see the package doc, "Locks"): pathsMu → cmdMu → ckMu → mu →
+// the scheduler's mutex → the broker's.
 type Engine struct {
 	deps    Deps
 	log     *slog.Logger
@@ -92,6 +92,10 @@ type Engine struct {
 	sched   *sched
 	limiter *limiter
 
+	// pathsMu serialises SetPaths. It is taken before cmdMu because SetPaths
+	// waits for the old watcher, which takes cmdMu in AddNZB, only after it
+	// released cmdMu.
+	pathsMu sync.Mutex
 	// cmdMu serialises the commands, including the ones that wait for
 	// goroutines (DeleteJob, ReloadServers), and Run's startup.
 	cmdMu sync.Mutex
@@ -104,6 +108,8 @@ type Engine struct {
 	// run is set while Run is running and cleared when shutdown begins.
 	run   *runState
 	paths store.Paths
+	// watch is the running watcher, nil when the watch folder is off.
+	watch *watchRun
 	jobs  map[string]*job
 	// queue holds the jobs in queue order; queue[i].rec.Position is i.
 	queue      []*job
@@ -124,6 +130,14 @@ type Engine struct {
 	// postWake wakes the post-processing goroutine (buffer 1, never
 	// blocks the sender).
 	postWake chan struct{}
+}
+
+// watchRun is one running watcher.
+type watchRun struct {
+	dir    string
+	cancel context.CancelFunc
+	// done is closed when the watcher's goroutine returned.
+	done chan struct{}
 }
 
 // runState is what one Run call owns.
@@ -251,8 +265,7 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 		e.wakePost()
 	}
 	if paths.Watch != "" {
-		w := &watcher{e: e, dir: paths.Watch, interval: e.deps.WatchInterval}
-		rs.group.Go(func() error { w.run(ctx); return nil })
+		e.startWatcherLocked(ctx, rs, paths.Watch)
 	}
 	e.log.InfoContext(ctx, "engine started", "jobs", len(loaded), "servers", len(servers))
 	return rs, finished, nil
@@ -304,9 +317,9 @@ func (e *Engine) resetUntrusted(ctx context.Context) {
 	}
 }
 
-// loadPaths returns the stored paths with the defaults under DataDir, and
-// creates the incomplete and watch folders.
-func (e *Engine) loadPaths(ctx context.Context) (store.Paths, error) {
+// storedPaths returns the stored paths with the defaults under DataDir for
+// unset incomplete and completed folders. It creates nothing.
+func (e *Engine) storedPaths(ctx context.Context) (store.Paths, error) {
 	p, err := e.deps.Store.Paths(ctx)
 	if err != nil {
 		return store.Paths{}, fmt.Errorf("load paths: %w", err)
@@ -317,6 +330,16 @@ func (e *Engine) loadPaths(ctx context.Context) (store.Paths, error) {
 	if p.Completed == "" {
 		p.Completed = filepath.Join(e.deps.DataDir, "complete")
 	}
+	return p, nil
+}
+
+// loadPaths returns the stored paths with the defaults under DataDir, and
+// creates the incomplete and watch folders.
+func (e *Engine) loadPaths(ctx context.Context) (store.Paths, error) {
+	p, err := e.storedPaths(ctx)
+	if err != nil {
+		return store.Paths{}, err
+	}
 	for _, dir := range []string{p.Incomplete, p.Watch} {
 		if dir == "" {
 			continue
@@ -326,6 +349,21 @@ func (e *Engine) loadPaths(ctx context.Context) (store.Paths, error) {
 		}
 	}
 	return p, nil
+}
+
+// startWatcherLocked starts a watcher on dir in rs's group and records it in
+// e.watch. ctx must be rs.ctx. It stops when ctx ends or when its cancel
+// func, kept in e.watch, is called. The caller holds e.mu.
+func (e *Engine) startWatcherLocked(ctx context.Context, rs *runState, dir string) {
+	ctx, cancel := context.WithCancel(ctx) //nolint:gosec // cancel is kept in the watchRun and called by SetPaths; the parent ctx also stops it
+	wr := &watchRun{dir: dir, cancel: cancel, done: make(chan struct{})}
+	w := &watcher{e: e, dir: dir, interval: e.deps.WatchInterval}
+	rs.group.Go(func() error {
+		defer close(wr.done)
+		w.run(ctx)
+		return nil
+	})
+	e.watch = wr
 }
 
 // enabledServers returns the enabled servers from the store.
