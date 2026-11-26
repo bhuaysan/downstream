@@ -88,6 +88,14 @@ export function StatusLine() {
                   >
                     {warning.message}
                   </Link>
+                ) : warning.kind === 'job-paused' && warning.subjectId !== null ? (
+                  <Link
+                    to="/queue/$jobId"
+                    params={{ jobId: warning.subjectId }}
+                    className="max-w-[40ch] truncate font-sans underline underline-offset-2 hover:text-fg"
+                  >
+                    {warning.message}
+                  </Link>
                 ) : (
                   <span className="max-w-[40ch] truncate font-sans">{warning.message}</span>
                 )}

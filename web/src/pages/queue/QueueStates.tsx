@@ -78,8 +78,7 @@ export function QueueError(props: {
       <Icon name="alert" size={14} className="text-danger" />
       {unreachable ? (
         <span>
-          {message}{' '}
-          <span className="text-muted">The queue loads once the connection is back.</span>
+          {message} <span className="text-muted">The queue loads once the connection is back.</span>
         </span>
       ) : (
         <span>The queue could not be loaded: {message}</span>

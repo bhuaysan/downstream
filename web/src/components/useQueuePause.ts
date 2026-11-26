@@ -1,3 +1,4 @@
+import { ApiError } from '../api/client'
 import { useSetQueuePaused } from '../api/mutations'
 import { useConnection } from '../api/useConnection'
 import { useToast } from './ui/toastContext'
@@ -22,7 +23,10 @@ export function useQueuePause() {
           toast.show({
             tone: 'error',
             title: paused ? 'Could not pause downloads' : 'Could not resume downloads',
-            detail: err.message,
+            detail:
+              err instanceof ApiError && err.status === 0
+                ? `${err.message} Try again once the connection is back.`
+                : err.message,
           })
         },
       })
