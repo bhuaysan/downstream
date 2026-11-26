@@ -153,21 +153,29 @@ func (e *Engine) statusLocked() StatusView {
 		Warnings:     e.warnings(),
 		SpeedHistory: slices.Clone(e.meter.samples),
 	}
-	for i, j := range e.queue {
-		if i == 0 {
-			v.CurrentStage = j.rec.State
-		}
-		if j.rec.State != store.StatePaused {
+	for _, j := range e.queue {
+		if isActiveState(j.rec.State) {
 			v.JobsActive++
-			v.QueueLeftBytes += j.leftBytes()
+			if v.CurrentStage == "" {
+				v.CurrentStage = j.rec.State
+			}
 		}
+		v.QueueLeftBytes += j.leftBytes()
 	}
 	v.ETA = eta(v.QueueLeftBytes, v.Speed)
 	return v
 }
 
+// isActiveState reports whether a job in the state is being worked on:
+// downloading or in post-processing.
+func isActiveState(s store.JobState) bool {
+	return s == store.StateDownloading || isPostState(s)
+}
+
 // warnings returns the status bar warnings: no server, the server
-// warnings by server id, and the disk warnings. The caller holds e.mu.
+// warnings by server id, the disk warnings, and one job-paused warning
+// per job the engine paused on its own, in queue order. The caller holds
+// e.mu.
 func (e *Engine) warnings() []Warning {
 	var out []Warning
 	if e.run != nil && e.servers == 0 {
@@ -184,6 +192,16 @@ func (e *Engine) warnings() []Warning {
 			Kind:    WarnDiskLow,
 			Message: fmt.Sprintf("The download disk has only %d MB free.", e.freeBytes>>20),
 		})
+	}
+	for _, j := range e.queue {
+		if j.pausedReason == "" {
+			continue
+		}
+		msg := j.rec.Name + " was paused: its files on disk changed or could not be saved."
+		if j.folderGone {
+			msg = j.rec.Name + " was paused: its folder was removed from the disk."
+		}
+		out = append(out, Warning{Kind: WarnJobPaused, JobID: j.rec.ID, Message: msg})
 	}
 	return out
 }

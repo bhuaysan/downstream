@@ -68,6 +68,12 @@ type job struct {
 	// job is paused and stays out of checkpoints until ResumeJob has reset
 	// its files (distrust).
 	untrusted bool
+	// pausedReason is why the engine paused the job on its own, "" for a
+	// job it did not pause. folderGone tells the case it is: the job
+	// directory was removed from the disk. Memory only; ResumeJob clears
+	// both.
+	pausedReason string
+	folderGone   bool
 
 	// postStart is set once the job's download is finished and its files
 	// were found intact: the stage Process starts at. From then on the

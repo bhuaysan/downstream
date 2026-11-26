@@ -155,6 +155,7 @@ func jobViewOf(rec store.Job) JobView {
 // view returns the live view of a job. The caller holds Engine.mu.
 func (j *job) view() JobView {
 	v := jobViewOf(j.rec)
+	v.PausedReason = j.pausedReason
 	v.Speed = j.speed()
 	v.StageProgress = j.stage()
 	if j.rec.State == store.StateDownloading {

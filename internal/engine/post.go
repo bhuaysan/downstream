@@ -435,6 +435,11 @@ func (r postReporter) Progress(_ string, fraction float64) {
 	r.j.stageProgress.Store(math.Float64bits(min(max(fraction, 0), 1)))
 }
 
+// ErrDownloadDamaged is what RetryJob returns, wrapped together with
+// ErrInvalidState, for a download retry refused only because the job has
+// damaged segments (RetryStages).
+var ErrDownloadDamaged = errors.New("downloading again cannot help: damaged segments would fail again")
+
 // RetryStages returns the retries that can help the job of a history
 // entry, in the order download, repair, extract (docs/api.md, History):
 // none for a completed job; download unless the job has damaged
@@ -443,7 +448,21 @@ func (r postReporter) Progress(_ string, fraction float64) {
 // when it failed in verifying or later; extract when it failed in
 // extracting or cleaning. RetryJob refuses every stage not listed.
 func RetryStages(h store.HistoryEntry) []RetryStage {
-	panic("not implemented")
+	out := []RetryStage{}
+	if h.Status != store.StateFailed {
+		return out
+	}
+	inExtract := h.FailedStage == store.StateExtracting || h.FailedStage == store.StateCleaning
+	if !h.Damaged || inExtract {
+		out = append(out, RetryDownload)
+	}
+	if inExtract || h.FailedStage == store.StateVerifying || h.FailedStage == store.StateRepairing {
+		out = append(out, RetryRepair)
+	}
+	if inExtract {
+		out = append(out, RetryExtract)
+	}
+	return out
 }
 
 // RetryJob puts a failed job back at the end of the queue under its own
@@ -627,8 +646,8 @@ func fileBits(ctx context.Context, st *store.Store, jobID string) ([]store.FileP
 	return out, nil
 }
 
-// checkRetry checks that a job is failed and that stage is not later than
-// the stage it failed in, and returns its history entry. The caller holds
+// checkRetry checks that a job is failed and that stage is one of its
+// RetryStages, and returns its history entry. The caller holds
 // e.mu.
 func (e *Engine) checkRetry(ctx context.Context, id string, stage RetryStage) (store.HistoryEntry, error) {
 	h, err := e.deps.Store.HistoryEntry(ctx, id)
@@ -644,14 +663,10 @@ func (e *Engine) checkRetry(ctx context.Context, id string, stage RetryStage) (s
 	if h.Status != store.StateFailed {
 		return h, fmt.Errorf("job %s is not failed: %w", id, ErrInvalidState)
 	}
-	var allowed []store.JobState
-	switch stage {
-	case RetryRepair:
-		allowed = []store.JobState{store.StateVerifying, store.StateRepairing, store.StateExtracting, store.StateCleaning}
-	case RetryExtract:
-		allowed = []store.JobState{store.StateExtracting, store.StateCleaning}
-	}
-	if allowed != nil && !slices.Contains(allowed, h.FailedStage) {
+	if !slices.Contains(RetryStages(h), stage) {
+		if stage == RetryDownload && h.Damaged {
+			return h, fmt.Errorf("job %s: %w: %w", id, ErrDownloadDamaged, ErrInvalidState)
+		}
 		return h, fmt.Errorf("job %s failed in %q, it cannot be retried from %q: %w", id, h.FailedStage, stage, ErrInvalidState)
 	}
 	return h, nil

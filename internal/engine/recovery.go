@@ -76,7 +76,8 @@ func (e *Engine) finishHeld(ctx context.Context, j *job) {
 
 // distrust marks file f of job j as untrusted (f is nil when the file is
 // not known, for example when the job directory vanished) and pauses the
-// job with a warning in its log, unless it left the queue or is failing.
+// job with a warning in its log (and, when the engine pauses it itself,
+// its pausedReason and a job-paused status warning), unless it left the queue or is failing.
 // From then on the job stays out of checkpoints, so no bit is saved for
 // data that may not be on disk, and it does not finish; ResumeJob resets
 // its files. A job whose FinishJob was pending finishes after that reset
@@ -103,6 +104,12 @@ func (e *Engine) distrust(ctx context.Context, j *job, f *jobFile, why string) {
 	}
 	if j.rec.State == store.StatePaused {
 		return
+	}
+	j.pausedReason, j.folderGone = why, false
+	if dir, err := jobPath(e.paths.Incomplete, j.rec.Dir); err == nil {
+		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
+			j.pausedReason, j.folderGone = "The folder of this job was removed from the disk.", true
+		}
 	}
 	// The pause holds in memory even when saving it fails: the job keeps
 	// out of checkpoints, and a restart checks its files on disk.

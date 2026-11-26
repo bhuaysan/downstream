@@ -212,6 +212,7 @@ func (e *Engine) Job(ctx context.Context, id string) (JobDetailView, error) {
 		return JobDetailView{}, jobErr(id, err)
 	}
 	d := JobDetailView{
+		RetryStages:   []RetryStage{},
 		Job:           jobViewOf(rec),
 		Files:         fileViewsOf(files),
 		Stages:        stages,
@@ -219,6 +220,13 @@ func (e *Engine) Job(ctx context.Context, id string) (JobDetailView, error) {
 		OutputPath:    rec.OutputPath,
 		FailureReason: rec.FailureReason,
 		FailureOutput: rec.FailureOutput,
+	}
+	if rec.State == store.StateCompleted || rec.State == store.StateFailed {
+		h, err := e.deps.Store.HistoryEntry(ctx, id)
+		if err != nil {
+			return JobDetailView{}, jobErr(id, err)
+		}
+		d.RetryStages = RetryStages(h)
 	}
 	e.mu.Lock()
 	if j, ok := e.jobs[id]; ok {
@@ -673,6 +681,9 @@ func (e *Engine) setJobPausedLocked(ctx context.Context, j *job, paused bool) er
 		return jobErr(id, err)
 	}
 	j.rec.State = state
+	if !paused {
+		j.pausedReason, j.folderGone = "", false
+	}
 	if j.holds == 0 { // a held job gets its pause state at the last unhold
 		e.sched.setJobPaused(id, paused)
 	}

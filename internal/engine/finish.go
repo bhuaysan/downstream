@@ -233,6 +233,7 @@ func (e *Engine) finishLocked(ctx context.Context, j *job) {
 		}
 	}
 	h := e.historyOf(j, time.Now())
+	h.Damaged = j.damaged()
 	if err := e.deps.Store.FinishJob(ctx, h); err != nil {
 		if j.finishPending {
 			e.log.DebugContext(ctx, "finish job, retrying", "job", j.rec.ID, "err", err)
