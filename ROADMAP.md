@@ -206,7 +206,7 @@ Phase A (merged): `docs/search-syntax.md`, `docs/search.md`, Newznab (verify) it
 
 ## M5: Web UI integration (`feat/m5-ui`)
 Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the components come from D1 and `DESIGN.md`.
-- [ ] Real API client in `web/src/api/` behind the same interface as the mock, typed to match the Go DTOs and `docs/api.md`
+- [x] Real API client in `web/src/api/` behind the same interface as the mock, typed to match the Go DTOs and `docs/api.md`
 - [x] Browser auth: decide how the UI gets the API key (it is generated into `<data-dir>/api_key`; every `/api` route except `/api/health` needs it). EventSource cannot set headers, so SSE needs a cookie or another scheme that never puts the key in a logged URL.
 - [ ] SSE `/api/events` updates the query cache; reconnects after the daemon restarts
 - [ ] Every D1 screen switched from mock to real data: Queue, History, Search, Settings, status bar, onboarding
@@ -221,6 +221,8 @@ Needs D1 and M4. Connects the D1 prototype to the real daemon; the look and the 
 - [ ] The mock layer stays for UI development and tests (`VITE_API_MOCK=1`)
 
 Phase A (merged): `docs/ui-integration.md` (auth decision, contract gaps C1–C5, G1–G6, U1–U12, task breakdown T1–T11), `docs/api.md` updated, stubs for `/api/session` and `/api/settings/paths`, the real-client skeleton. Decisions (2026-11-26): browser auth is option A, the API key traded once for a stateless HMAC session cookie (HttpOnly, SameSite=Strict, `Path=/api`) plus `http.CrossOriginProtection`; the cookie lives 30 days, fixed, not extended by use; no `X-Forwarded-Proto` trust (M6 documents the proxy setup); changing `incomplete` with jobs in the queue is 409; for 500+ jobs, T5 first measures the plain list and writes its own windowing only if needed (no dependency); damaged-article failures hide "Retry download" (`retryStages`), no per-segment damage tracking; the D1 deferred items drag-to-reorder, bulk category change and the tablet icon rail are not part of M5 and stay on the D1 list for later.
+
+Wave 1 merged so far: T1 auth backend (`requireAuth`, HMAC session cookie, `/api/session`, `http.CrossOriginProtection` with a JSON 403), T4 real client, login screen, auth gate, SSE session probe (checked only against the mock; the real daemon is T11), T9 mock answers like the daemon (`?mock=logged-out`, `?mock=job-paused`). Decisions (2026-11-26): no vitest for now (it would be a new dependency; T4 keeps its decision logic in pure functions, see "Later"); the login screen keeps its own short error text because the hint is already below the field; the logout button goes into Settings (T8); `GET /api/history` with a `limit` outside 1–200 is 400 as `docs/api.md` says (T3); `docs/api.md` follows Go for the NZB URL error text ("HTTP 404 Not Found.") and `speedLimit` 0 (= no limit), and gets the 403 origin text and the note that the cookie MAC is base64url without padding (doc sync in wave 2).
 
 **Done when:** `pnpm -C web build`, type-check and lint pass. Every screen works against a running daemon with a real server and indexer, has been checked in the browser at desktop and phone width, and still matches `DESIGN.md`.
 
@@ -259,6 +261,7 @@ Phase A (merged): `docs/ui-integration.md` (auth decision, contract gaps C1–C5
 - Shutdown: `POST /api/indexers/test` (15 s) and the `/api/nzb` URL fetch can outlive the 10 s shutdown timeout in `main.go`, so a SIGTERM during a hanging test exits with an error (M4 final review)
 - Grab: the suggested category is checked only after the NZB is downloaded (`internal/api/search.go`); a renamed category costs one indexer download before the 400 (M4 final review)
 - M4 final review nits: the grab rate-limit message promises a retry time although grabs set no backoff (`service_grab.go`); a cancelled client request on an indexer test ends as 500 with an ERROR log (`isIndexerOutcome`); `indexer.Caps.Supports`/`HasCategory` are used only by tests and duplicated in `plan.go`; a stored indexer API key cannot be cleared (empty means keep); `docs/api.md` does not mention the 400 for `;` in an indexer URL
+- Web unit tests: decide on a test runner (vitest would be a new dev dependency) and test the pure auth/SSE/cache helpers from M5 T4 (`afterProbe`, `isFinished`, `isUnauthorized`, `createAuthStore`)
 - RSS watchlists that grab automatically
 - A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
