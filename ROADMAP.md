@@ -180,7 +180,7 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
   - [x] Read `caps` (search types, categories) and cache it
   - [x] `search` / `tvsearch` / `movie` / NZB download
   - [x] Timeouts per indexer, redact the API key in logs
-- [ ] `/api/indexers` CRUD plus `POST /api/indexers/{id}/test`, which returns the caps
+- [x] `/api/indexers` CRUD plus `POST /api/indexers/{id}/test`, which returns the caps
 - [x] Query parser (spec in `docs/search-syntax.md`):
   - [x] Free text, `"phrase"`, `-exclude`
   - [x] `size:`, `age:`, `cat:`, `res:`, `codec:`, `group:`, `indexer:`
@@ -191,8 +191,8 @@ Tests whose tool is not installed are skipped. A failed repair leaves the job `f
   - [x] Report errors per indexer
 - [x] Dedupe: normalized title plus size within ~1%, merged into one result that keeps every source
 - [x] Ranking (relevance from term match, completeness, grabs and age), sorting options, facets
-- [ ] Result cache with a TTL, search history, "already downloaded" / "in queue" flags (saved searches: `GET /api/search/saved` returns `[]` until the UI can save one, see the D1 deferred list)
-- [ ] `GET /api/search`, `POST /api/search/grab` (fetch the NZB, then queue it)
+- [x] Result cache with a TTL, search history, "already downloaded" / "in queue" flags (saved searches: `GET /api/search/saved` returns `[]` until the UI can save one, see the D1 deferred list)
+- [x] `GET /api/search`, `POST /api/search/grab` (fetch the NZB, then queue it)
 
 Phase A (merged): `docs/search-syntax.md`, `docs/search.md`, Newznab (verify) items resolved, stubs for `indexer`, `search` and the store, migration `0002_search.sql`. Decisions: a search run and the indexer response cache live 15 min after last use (max 50 runs), caps are cached 24 h in SQLite; 15 s timeout per indexer, no setting; grab falls back to the next source on its own, `search` returns NZB bytes and the API handler queues them; `source:`, `hdr:` and `audio:` operators added because the D1 UI offers them.
 
