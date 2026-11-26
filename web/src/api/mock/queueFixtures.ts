@@ -137,14 +137,17 @@ const failedAt = new Set([3, 14, 27, 41, 58, 73, 90, 112])
 export function buildHistory(now: number): {
   items: HistoryItem[]
   failureOutput: Map<string, string>
+  sources: Map<string, JobSource>
 } {
   const rng = createRng(29)
   const failureOutput = new Map<string, string>()
+  const historySources = new Map<string, JobSource>()
   const items: HistoryItem[] = []
   let failureIndex = 0
   for (let i = 0; i < 120; i++) {
     const release = catalogRelease(rng, i + 3)
     const id = `job-h${String(i + 1)}`
+    historySources.set(id, sources[i % sources.length] ?? 'search')
     const finishedAt = new Date(now - (i + rng.float(0.2, 0.9)) * ((30 * DAY) / 120)).toISOString()
     const base = {
       id,
@@ -178,5 +181,5 @@ export function buildHistory(now: number): {
       retryStages: [],
     })
   }
-  return { items, failureOutput }
+  return { items, failureOutput, sources: historySources }
 }

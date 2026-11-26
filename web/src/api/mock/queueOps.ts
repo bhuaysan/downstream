@@ -13,7 +13,8 @@ import type {
 } from '../types'
 import { makeJob } from './queueFixtures'
 import { renumber } from './simulation'
-import { snapshotOf } from './searchRuns'
+import { msgSearchExpired, snapshotOf } from './searchRuns'
+import { resolveCategory } from './settingsOps'
 import { newId, type MockContext } from './state'
 import { emitStatus } from './status'
 
@@ -31,25 +32,59 @@ export function setQueuePaused(ctx: MockContext, paused: boolean): void {
   emitStatus(ctx)
 }
 
+// Go answers both "finished meanwhile" and "cannot pause while cleaning"
+// with engine.ErrInvalidState (internal/api/errors.go, internal/engine
+// commands.go setJobPausedLocked).
+const msgNotInQueue = 'The job is no longer in the queue.'
+
+/** States a job can be paused in (internal/engine commands.go). */
+const pausable: readonly JobState[] = [
+  'queued',
+  'downloading',
+  'verifying',
+  'repairing',
+  'extracting',
+]
+
+function setJobPaused(job: Job, paused: boolean): void {
+  if (paused) {
+    if (job.state === 'paused') {
+      return
+    }
+    if (!pausable.includes(job.state)) {
+      throw new ApiError(409, msgNotInQueue)
+    }
+    job.state = 'paused'
+    job.speed = 0
+    job.etaSeconds = null
+    // A paused post-processing job starts again at verifying.
+    job.stageProgress = null
+    return
+  }
+  if (job.state === 'paused') {
+    // Resuming clears the engine's own pause reason (docs/api.md, Queue).
+    job.state = 'queued'
+    job.pausedReason = null
+  }
+}
+
+/** internal/api/queue.go patchJob: category first, then paused, then position. */
 export function updateJob(
   ctx: MockContext,
   id: string,
   patch: { paused?: boolean; position?: number; category?: string },
 ): Job {
   const { jobs } = ctx.state
-  const job = findJob(ctx, id)
-  if (
-    patch.paused !== undefined &&
-    (job.state === 'queued' || job.state === 'paused' || job.state === 'downloading')
-  ) {
-    job.state = patch.paused ? 'paused' : 'queued'
-    if (patch.paused) {
-      job.speed = 0
-      job.etaSeconds = null
-    }
+  if (patch.paused === undefined && patch.position === undefined && patch.category === undefined) {
+    throw new ApiError(400, 'Nothing to change: send paused, category or position.')
   }
-  if (patch.category !== undefined) {
-    job.category = patch.category
+  const category = patch.category === undefined ? undefined : resolveCategory(ctx, patch.category)
+  const job = findJob(ctx, id)
+  if (patch.paused !== undefined) {
+    setJobPaused(job, patch.paused)
+  }
+  if (category !== undefined) {
+    job.category = category
   }
   if (patch.position !== undefined) {
     const ordered = [...jobs].sort((a, b) => a.position - b.position).filter((j) => j.id !== id)
@@ -94,38 +129,77 @@ function enqueue(
   return job
 }
 
+/**
+ * internal/api/nzb.go nzbName: the last path element without .nzb or
+ * .nzb.gz and without control or invisible formatting characters.
+ */
+export function nzbName(name: string): string {
+  const base = name.replace(/\\/g, '/').split('/').pop() ?? ''
+  const trimmed = base.replace(/\.nzb(\.gz)?$/i, '')
+  if (trimmed === '.' || trimmed === '..') {
+    return ''
+  }
+  return trimmed.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim()
+}
+
+/** internal/api/nzb.go urlName: the last path element, or the host. */
+function urlName(url: URL): string {
+  const last = url.pathname.split('/').filter((p) => p !== '').pop()
+  if (last === undefined) {
+    return url.hostname
+  }
+  try {
+    return nzbName(decodeURIComponent(last))
+  } catch {
+    return nzbName(last)
+  }
+}
+
+// The mock cannot read the upload synchronously, so the name decides what
+// it accepts: .nzb or .nzb.gz files without "bad" in the name are valid.
+// Item texts from internal/api/nzb.go.
 export function addNzb(ctx: MockContext, req: AddNzbRequest): AddNzbResult {
-  const category = req.category ?? 'Default'
   const state = req.paused ? 'paused' : 'queued'
-  if (req.files && req.files.length > 0) {
+  if (req.files !== undefined) {
+    if (req.files.length === 0) {
+      throw new ApiError(400, 'No NZB file in the upload.')
+    }
+    const category = resolveCategory(ctx, req.category)
     return {
       items: req.files.map((file) => {
-        if (!/\.nzb$/i.test(file.name) || /bad/i.test(file.name)) {
-          return { name: file.name, jobId: null, error: 'This is not a valid NZB file.' }
+        const name = nzbName(file.name) || file.name
+        if (!/\.nzb(\.gz)?$/i.test(file.name) || /bad/i.test(file.name)) {
+          return { name, jobId: null, error: 'This is not a valid NZB file.' }
         }
-        const name = file.name.replace(/\.nzb$/i, '')
+        if (file.size > 100 * 1024 * 1024) {
+          return { name, jobId: null, error: 'The NZB file is too large.' }
+        }
         const job = enqueue(ctx, name, category, Math.max(file.size, 800 * 1024 * 1024), {
           state,
           source: 'upload',
         })
-        return { name: file.name, jobId: job.id, error: null }
+        return { name: job.name, jobId: job.id, error: null }
       }),
     }
   }
-  const url = req.url ?? ''
+  let url: URL
+  try {
+    url = new URL((req.url ?? '').trim())
+  } catch {
+    throw new ApiError(400, 'url must be an http or https link.')
+  }
+  if ((url.protocol !== 'http:' && url.protocol !== 'https:') || url.hostname === '') {
+    throw new ApiError(400, 'url must be an http or https link.')
+  }
+  const category = resolveCategory(ctx, req.category)
   // The query string often carries the indexer's API key, so it never
   // becomes part of a job name or an echoed error.
-  const path = url.split(/[?#]/)[0] ?? ''
-  const last =
-    path
-      .split('/')
-      .filter((p) => p !== '')
-      .pop() ?? ''
-  if (!/^https?:\/\//i.test(url) || /bad/i.test(url)) {
+  const name = urlName(url)
+  if (/bad/i.test(url.href)) {
     return {
       items: [
         {
-          name: path,
+          name,
           jobId: null,
           error:
             'The link returned a web page, not an NZB. Check that it includes your indexer key.',
@@ -133,29 +207,38 @@ export function addNzb(ctx: MockContext, req: AddNzbRequest): AddNzbResult {
       ],
     }
   }
-  const name = last.replace(/\.nzb$/i, '') || 'Linked.Release.1080p.WEB-DL-GRP'
-  const job = enqueue(ctx, name, category, 2_400_000_000, { state, source: 'url' })
-  return { items: [{ name, jobId: job.id, error: null }] }
+  if (/missing|404/i.test(url.pathname)) {
+    return {
+      items: [{ name, jobId: null, error: 'The URL answered with HTTP 404 Not Found.' }],
+    }
+  }
+  const job = enqueue(ctx, name || 'Linked.Release.1080p.WEB-DL-GRP', category, 2_400_000_000, {
+    state,
+    source: 'url',
+  })
+  return { items: [{ name: job.name, jobId: job.id, error: null }] }
 }
 
+/** internal/api/search.go grab: category check, then the result, then the suggested category. */
 export function grab(ctx: MockContext, req: GrabRequest): Job {
   const { state } = ctx
+  if (req.resultId === '') {
+    throw new ApiError(400, 'resultId must not be empty.')
+  }
+  if (req.category !== undefined && req.category !== '') {
+    resolveCategory(ctx, req.category)
+  }
   for (const run of state.searches.values()) {
     const result = run.results.find((r) => r.id === req.resultId)
     if (!result) {
       continue
     }
+    const category = resolveCategory(ctx, req.category || result.suggestedCategory)
     state.grabbed.add(result.id)
-    const job = enqueue(
-      ctx,
-      result.title,
-      req.category ?? result.suggestedCategory,
-      result.sizeBytes,
-      {
-        state: req.paused ? 'paused' : 'queued',
-        source: 'search',
-      },
-    )
+    const job = enqueue(ctx, result.title, category, result.sizeBytes, {
+      state: req.paused ? 'paused' : 'queued',
+      source: 'search',
+    })
     for (const other of state.searches.values()) {
       if (other.results.some((r) => r.id === result.id)) {
         ctx.emit({ type: 'search.snapshot', data: snapshotOf(ctx, other) })
@@ -163,19 +246,31 @@ export function grab(ctx: MockContext, req: GrabRequest): Job {
     }
     return { ...job }
   }
-  throw new ApiError(404, 'This result is no longer available. Search again.')
+  throw new ApiError(404, msgSearchExpired)
 }
 
+/**
+ * internal/api/history.go listHistory with docs/api.md, History: limit
+ * 1–200 (default 50), category ignoring case. The status is typed, so a
+ * bad one cannot reach the mock.
+ */
 export function queryHistory(ctx: MockContext, q: HistoryQuery): HistoryPage {
+  const limit = q.limit ?? 50
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+    throw new ApiError(400, 'limit must be a whole number from 1 to 200.')
+  }
+  const offset = q.cursor ? Number(q.cursor) : 0
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new ApiError(400, 'The page cursor is not valid. Reload the list.')
+  }
   const text = q.text?.toLowerCase()
+  const category = q.category?.toLowerCase()
   const base = ctx.state.history.filter(
     (h) =>
-      (q.category === undefined || h.category === q.category) &&
+      (!category || h.category.toLowerCase() === category) &&
       (!text || h.name.toLowerCase().includes(text)),
   )
   const matching = q.status ? base.filter((h) => h.status === q.status) : base
-  const offset = q.cursor ? Number(q.cursor) : 0
-  const limit = q.limit ?? 30
   const items = matching.slice(offset, offset + limit)
   return {
     items,
@@ -208,11 +303,14 @@ export function retryJob(ctx: MockContext, historyId: string, stage: RetryStage 
   }
   state.history = state.history.filter((h) => h.id !== historyId)
   state.failureOutput.delete(historyId)
+  const source = state.historySources.get(historyId)
+  state.historySources.delete(historyId)
   const fromDownload = stage === 'download'
   return {
     ...enqueue(ctx, item.name, item.category, item.sizeBytes, {
       id: historyId,
-      source: 'search',
+      // The job keeps how it was added (Go requeues the same job row).
+      source: source ?? 'search',
       state: retryState[stage],
       doneBytes: fromDownload ? 0 : item.sizeBytes,
       stageProgress: fromDownload ? null : 0,
@@ -229,4 +327,5 @@ export function deleteHistoryItem(ctx: MockContext, id: string): void {
   }
   ctx.state.history = ctx.state.history.filter((h) => h.id !== id)
   ctx.state.failureOutput.delete(id)
+  ctx.state.historySources.delete(id)
 }

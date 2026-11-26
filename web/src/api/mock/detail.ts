@@ -5,6 +5,7 @@ import type {
   Job,
   JobDetail,
   JobFile,
+  JobSource,
   JobState,
   StageLogEntry,
   StageTiming,
@@ -15,13 +16,14 @@ import type { MockState } from './state'
 
 const pipeline: JobState[] = ['downloading', 'verifying', 'repairing', 'extracting', 'cleaning']
 
-function jobFromHistory(item: HistoryItem): Job {
+function jobFromHistory(item: HistoryItem, source: JobSource): Job {
   const failedRepair = item.failedStage === 'repairing'
   return makeJob(item.id, {
     name: item.name,
     category: item.category,
     sizeBytes: item.sizeBytes,
     state: item.status,
+    source,
     doneBytes:
       item.failedStage === 'downloading' ? Math.round(item.sizeBytes * 0.7) : item.sizeBytes,
     missingArticles: failedRepair ? 2310 : 0,
@@ -135,7 +137,7 @@ function buildLog(job: Job, stages: StageTiming[], item: HistoryItem | null): St
 export function buildJobDetail(state: MockState, id: string): JobDetail | null {
   const queued = state.jobs.find((j) => j.id === id)
   const item = queued ? null : (state.history.find((h) => h.id === id) ?? null)
-  const job = queued ?? (item ? jobFromHistory(item) : null)
+  const job = queued ?? (item ? jobFromHistory(item, state.historySources.get(item.id) ?? 'search') : null)
   if (!job) {
     return null
   }

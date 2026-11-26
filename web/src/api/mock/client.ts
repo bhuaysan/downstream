@@ -1,9 +1,11 @@
 // In-memory ApiClient for UI work (VITE_API_MOCK=1). Pick a screen state with
-// ?mock=<empty|first-run|offline|disk-full|login-failed|slow>.
+// ?mock=<empty|first-run|offline|disk-full|login-failed|slow|logged-out|job-paused>.
+// logged-out starts at the login screen; any key except "" and "wrong"
+// logs in.
 
 import type { ApiClient } from '../ApiClient'
 import { ApiError } from '../client'
-import type { ServerEvent } from '../types'
+import type { ConnectionState, ServerEvent } from '../types'
 import { buildJobDetail } from './detail'
 import * as queue from './queueOps'
 import { readScenario, createState } from './scenarios'
@@ -12,6 +14,12 @@ import * as settings from './settingsOps'
 import { createSimulation } from './simulation'
 import type { MockContext } from './state'
 import { buildStatus, emitStatus } from './status'
+
+// The 401 texts: the middleware's (internal/api/api.go) and the wrong
+// login's (docs/api.md, Session).
+const msgUnauthorized = 'missing or invalid API key'
+const msgWrongKey =
+  "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml."
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -34,9 +42,15 @@ export function createMockClient(): ApiClient {
   const scenario = readScenario(location.search)
   const state = createState(scenario)
   const listeners = new Set<(event: ServerEvent) => void>()
+  // Streams opened while logged out wait for a login, like an EventSource
+  // that the daemon answers with 401.
+  const waiting = new Set<(state: ConnectionState) => void>()
   const ctx: MockContext = {
     state,
     emit: (event) => {
+      if (!state.loggedIn) {
+        return
+      }
       for (const listener of listeners) {
         listener(structuredClone(event))
       }
@@ -53,22 +67,37 @@ export function createMockClient(): ApiClient {
     }
     return structuredClone(fn())
   }
+  // Every route but the session ones needs a login (internal/api/api.go).
+  const authed = <T>(fn: () => T, signal?: AbortSignal): Promise<T> =>
+    call(() => {
+      if (!state.loggedIn) {
+        throw new ApiError(401, msgUnauthorized)
+      }
+      return fn()
+    }, signal)
 
   return {
-    // The mock is always logged in; login only rejects an empty key.
-    session: (signal) => call(() => undefined, signal),
+    session: (signal) => authed(() => undefined, signal),
     login: (apiKey) =>
       call(() => {
-        if (apiKey.trim() === '') {
-          throw new ApiError(401, 'That API key is not right.')
+        if (apiKey.trim() === '' || apiKey.trim() === 'wrong') {
+          throw new ApiError(401, msgWrongKey)
         }
+        state.loggedIn = true
+        for (const onConnection of waiting) {
+          onConnection('connected')
+        }
+        waiting.clear()
       }),
-    logout: () => call(() => undefined),
+    logout: () =>
+      call(() => {
+        state.loggedIn = false
+      }),
 
-    status: (signal) => call(() => buildStatus(state), signal),
+    status: (signal) => authed(() => buildStatus(state), signal),
 
     queue: (signal) =>
-      call(
+      authed(
         () => ({
           jobs: [...state.jobs].sort((a, b) => a.position - b.position),
           paused: state.paused,
@@ -76,73 +105,80 @@ export function createMockClient(): ApiClient {
         signal,
       ),
     setQueuePaused: (paused) =>
-      call(() => {
+      authed(() => {
         queue.setQueuePaused(ctx, paused)
       }),
-    updateJob: (id, patch) => call(() => queue.updateJob(ctx, id, patch)),
+    updateJob: (id, patch) => authed(() => queue.updateJob(ctx, id, patch)),
     deleteJob: (id) =>
-      call(() => {
+      authed(() => {
         queue.deleteJob(ctx, id)
       }),
     job: (id, signal) =>
-      call(() => {
+      authed(() => {
         const detail = buildJobDetail(state, id)
         if (!detail) {
+          // docs/api.md names no text for GET /api/jobs/{id}, which also
+          // serves finished jobs; Go answers "not found" until M5 T3 (G4).
           throw new ApiError(404, 'This job no longer exists.')
         }
         return detail
       }, signal),
-    addNzb: (req) => call(() => queue.addNzb(ctx, req)),
-    history: (query, signal) => call(() => queue.queryHistory(ctx, query), signal),
-    retryJob: (id, opts) => call(() => queue.retryJob(ctx, id, opts?.stage)),
+    addNzb: (req) => authed(() => queue.addNzb(ctx, req)),
+    history: (query, signal) => authed(() => queue.queryHistory(ctx, query), signal),
+    retryJob: (id, opts) => authed(() => queue.retryJob(ctx, id, opts?.stage)),
     deleteHistoryItem: (id) =>
-      call(() => {
+      authed(() => {
         queue.deleteHistoryItem(ctx, id)
       }),
 
-    startSearch: (query, sort) => call(() => startRun(ctx, query, sort)),
-    search: (id, signal) => call(() => snapshotOf(ctx, getRun(ctx, id)), signal),
-    retryIndexer: (searchId, indexerId) => call(() => retryIndexer(ctx, searchId, indexerId)),
-    grab: (req) => call(() => queue.grab(ctx, req)),
-    recentSearches: (signal) => call(() => state.recent, signal),
-    savedSearches: (signal) => call(() => state.saved, signal),
+    startSearch: (query, sort) => authed(() => startRun(ctx, query, sort)),
+    search: (id, signal) => authed(() => snapshotOf(ctx, getRun(ctx, id)), signal),
+    retryIndexer: (searchId, indexerId) => authed(() => retryIndexer(ctx, searchId, indexerId)),
+    grab: (req) => authed(() => queue.grab(ctx, req)),
+    recentSearches: (signal) => authed(() => state.recent, signal),
+    savedSearches: (signal) => authed(() => state.saved, signal),
 
     servers: (signal) =>
-      call(() => [...state.servers].sort((a, b) => a.priority - b.priority), signal),
-    createServer: (input) => call(() => settings.createServer(ctx, input)),
-    updateServer: (id, input) => call(() => settings.updateServer(ctx, id, input)),
+      authed(() => [...state.servers].sort((a, b) => a.priority - b.priority), signal),
+    createServer: (input) => authed(() => settings.createServer(ctx, input)),
+    updateServer: (id, input) => authed(() => settings.updateServer(ctx, id, input)),
     deleteServer: (id) =>
-      call(() => {
+      authed(() => {
         settings.deleteServer(ctx, id)
       }),
-    testServer: (target) => call(() => settings.testServer(ctx, target)),
+    testServer: (target) => authed(() => settings.testServer(ctx, target)),
 
-    indexers: (signal) => call(() => state.indexers, signal),
-    createIndexer: (input) => call(() => settings.createIndexer(ctx, input)),
-    updateIndexer: (id, input) => call(() => settings.updateIndexer(ctx, id, input)),
+    indexers: (signal) => authed(() => state.indexers, signal),
+    createIndexer: (input) => authed(() => settings.createIndexer(ctx, input)),
+    updateIndexer: (id, input) => authed(() => settings.updateIndexer(ctx, id, input)),
     deleteIndexer: (id) =>
-      call(() => {
+      authed(() => {
         settings.deleteIndexer(ctx, id)
       }),
-    testIndexer: (target) => call(() => settings.testIndexer(ctx, target)),
+    testIndexer: (target) => authed(() => settings.testIndexer(ctx, target)),
 
-    categories: (signal) => call(() => state.categories, signal),
-    createCategory: (input) => call(() => settings.createCategory(ctx, input)),
-    updateCategory: (id, input) => call(() => settings.updateCategory(ctx, id, input)),
+    categories: (signal) => authed(() => state.categories, signal),
+    createCategory: (input) => authed(() => settings.createCategory(ctx, input)),
+    updateCategory: (id, input) => authed(() => settings.updateCategory(ctx, id, input)),
     deleteCategory: (id) =>
-      call(() => {
+      authed(() => {
         settings.deleteCategory(ctx, id)
       }),
-    paths: (signal) => call(() => state.paths, signal),
-    updatePaths: (input) => call(() => settings.updatePaths(ctx, input)),
-    downloadSettings: (signal) => call(() => state.downloads, signal),
+    paths: (signal) => authed(() => state.paths, signal),
+    updatePaths: (input) => authed(() => settings.updatePaths(ctx, input)),
+    downloadSettings: (signal) => authed(() => state.downloads, signal),
     updateDownloadSettings: (input) =>
-      call(() => {
-        state.downloads = { ...input }
+      authed(() => {
+        // internal/api/settings.go putDownloadSettings: negative is 400,
+        // 0 means no limit.
+        if (input.speedLimit !== null && input.speedLimit < 0) {
+          throw new ApiError(400, 'speedLimit must not be negative.')
+        }
+        state.downloads = { ...input, speedLimit: input.speedLimit || null }
         emitStatus(ctx)
         return state.downloads
       }),
-    tools: (signal) => call(() => settings.tools, signal),
+    tools: (signal) => authed(() => settings.tools, signal),
 
     subscribe: (onEvent, onConnection) => {
       if (scenario === 'offline') {
@@ -150,10 +186,16 @@ export function createMockClient(): ApiClient {
         return () => undefined
       }
       listeners.add(onEvent)
-      onConnection('connected')
+      if (state.loggedIn) {
+        onConnection('connected')
+      } else {
+        onConnection('connecting')
+        waiting.add(onConnection)
+      }
       const release = simulation.acquire()
       return () => {
         listeners.delete(onEvent)
+        waiting.delete(onConnection)
         release()
       }
     },

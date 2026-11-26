@@ -7,6 +7,7 @@ import {
 } from './infra'
 import { buildHistory, buildQueue } from './queueFixtures'
 import { createRng, GB } from './rng'
+import type { JobSource } from '../types'
 import type { MockState, Scenario } from './state'
 
 const scenarios: readonly Scenario[] = [
@@ -17,6 +18,8 @@ const scenarios: readonly Scenario[] = [
   'disk-full',
   'login-failed',
   'slow',
+  'logged-out',
+  'job-paused',
 ]
 
 /** Reads ?mock=<name> once; anything unknown means "normal". */
@@ -29,15 +32,17 @@ export function createState(scenario: Scenario): MockState {
   const now = Date.now()
   const history =
     scenario === 'empty'
-      ? { items: [], failureOutput: new Map<string, string>() }
+      ? { items: [], failureOutput: new Map<string, string>(), sources: new Map<string, JobSource>() }
       : buildHistory(now)
   const freeBytes = scenario === 'disk-full' ? Math.round(1.2 * GB) : initialFreeBytes
   const state: MockState = {
     scenario,
+    loggedIn: scenario !== 'logged-out',
     jobs: scenario === 'empty' ? [] : buildQueue(now),
     paused: scenario === 'disk-full',
     history: history.items,
     failureOutput: history.failureOutput,
+    historySources: history.sources,
     servers: createServers(),
     indexers: createIndexers(),
     categories: createCategories(),
@@ -68,10 +73,26 @@ export function createState(scenario: Scenario): MockState {
       eweka.status = 'login-failed'
     }
   }
+  if (scenario === 'job-paused') {
+    pauseForMissingFolder(state)
+  }
   const rng = createRng(5)
   const downloading = state.jobs.some((j) => j.state === 'downloading') && !state.paused
   state.speedHistory = Array.from({ length: 60 }, () =>
     downloading ? Math.round(rng.float(34, 40) * 1024 * 1024) : 0,
   )
   return state
+}
+
+/**
+ * The engine pauses a job on its own when its files change on disk
+ * (docs/api.md, Status, job-paused). The reason text is not in Go yet (M5
+ * T3); this follows the example in docs/api.md.
+ */
+function pauseForMissingFolder(state: MockState): void {
+  const job = state.jobs.find((j) => j.state === 'queued')
+  if (job) {
+    job.state = 'paused'
+    job.pausedReason = 'Its folder was removed from the disk.'
+  }
 }

@@ -5,6 +5,7 @@ import type {
   Indexer,
   IndexerSearchState,
   Job,
+  JobSource,
   Paths,
   RecentSearch,
   SavedSearch,
@@ -16,7 +17,15 @@ import type {
 } from '../types'
 
 export type Scenario =
-  'normal' | 'empty' | 'first-run' | 'offline' | 'disk-full' | 'login-failed' | 'slow'
+  | 'normal'
+  | 'empty'
+  | 'first-run'
+  | 'offline'
+  | 'disk-full'
+  | 'login-failed'
+  | 'slow'
+  | 'logged-out'
+  | 'job-paused'
 
 export interface IndexerRun {
   state: IndexerSearchState
@@ -32,15 +41,21 @@ export interface SearchRun {
   /** Every result with every source; snapshots only show finished indexers. */
   results: SearchResult[]
   indexers: Map<string, IndexerRun>
-  /** Bumped for every snapshot handed out, so later snapshots win. */
+  /** Grows only when the snapshot changes (docs/api.md, Search). */
   revision: number
+  /** The last snapshot without its revision, to tell whether it changed. */
+  lastKey: string
 }
 
 export interface MockState {
   scenario: Scenario
+  /** False after logout and in the logged-out scenario: calls answer 401. */
+  loggedIn: boolean
   jobs: Job[]
   paused: boolean
   history: HistoryItem[]
+  /** How each history item's job was added, so a retry keeps it. */
+  historySources: Map<string, JobSource>
   /** Raw tool output for failed history items, by history id. */
   failureOutput: Map<string, string>
   servers: Server[]

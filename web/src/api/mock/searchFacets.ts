@@ -1,6 +1,6 @@
 import type { Facet, SearchResult } from '../types'
 import { GB } from './rng'
-import { ageDays, norm } from './searchQuery'
+import { ageDays, canonical, displayName, norm, tagsOf } from './searchQuery'
 
 interface Bucket {
   value: string
@@ -57,6 +57,36 @@ function valueFacet(
   }
 }
 
+/**
+ * A facet over canonical values (docs/search-syntax.md, Operators): "x264"
+ * and "H.264" are one value, shown as "H.264" and selected with the first
+ * accepted spelling.
+ */
+function canonicalFacet(
+  key: Facet['key'],
+  label: string,
+  operator: 'source' | 'codec' | 'hdr' | 'audio',
+  results: SearchResult[],
+): Facet {
+  const values = results.flatMap((r) => {
+    const raw = r.info[operator]
+    if (operator === 'source' || operator === 'codec') {
+      const value = canonical(operator, raw)
+      return value === null ? [] : [value]
+    }
+    return [...new Set(tagsOf(operator, raw))]
+  })
+  return {
+    key,
+    label,
+    values: countBy(values).map(([value, count]) => ({
+      value: displayName(value),
+      count,
+      operator: `${operator}:${value}`,
+    })),
+  }
+}
+
 function bucketFacet(
   key: Facet['key'],
   label: string,
@@ -92,30 +122,10 @@ export function computeFacets(results: SearchResult[]): Facet[] {
       'res',
       results.map((r) => r.info.resolution),
     ),
-    valueFacet(
-      'source',
-      'Source',
-      'source',
-      results.map((r) => r.info.source),
-    ),
-    valueFacet(
-      'codec',
-      'Codec',
-      'codec',
-      results.map((r) => r.info.codec),
-    ),
-    valueFacet(
-      'hdr',
-      'HDR',
-      'hdr',
-      results.map((r) => r.info.hdr),
-    ),
-    valueFacet(
-      'audio',
-      'Audio',
-      'audio',
-      results.map((r) => r.info.audio),
-    ),
+    canonicalFacet('source', 'Source', 'source', results),
+    canonicalFacet('codec', 'Codec', 'codec', results),
+    canonicalFacet('hdr', 'HDR', 'hdr', results),
+    canonicalFacet('audio', 'Audio', 'audio', results),
     valueFacet(
       'group',
       'Group',

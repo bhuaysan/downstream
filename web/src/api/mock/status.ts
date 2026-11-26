@@ -42,6 +42,19 @@ function warningsFor(state: MockState): StatusWarning[] {
       })
     }
   }
+  for (const job of state.jobs) {
+    if (job.pausedReason !== null) {
+      // docs/api.md, Status: "<Name> was paused: its folder was removed
+      // from the disk." The reason is a sentence; mid-sentence it starts
+      // lowercase.
+      const reason = job.pausedReason.charAt(0).toLowerCase() + job.pausedReason.slice(1)
+      warnings.push({
+        kind: 'job-paused',
+        message: `${job.name} was paused: ${reason}`,
+        subjectId: job.id,
+      })
+    }
+  }
   if (state.freeBytes < 2 * GB) {
     warnings.push({
       kind: 'disk-full',

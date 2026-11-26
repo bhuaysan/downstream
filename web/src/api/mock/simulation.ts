@@ -83,6 +83,7 @@ function finish(ctx: MockContext, job: Job): void {
   state.jobs = state.jobs.filter((j) => j.id !== job.id)
   renumber(state.jobs)
   state.history = [item, ...state.history]
+  state.historySources.set(job.id, job.source)
   ctx.emit({ type: 'job.removed', data: { id: job.id } })
   ctx.emit({ type: 'history.added', data: item })
 }
