@@ -269,15 +269,21 @@ func (s *Service) loadNames(ctx context.Context) (releaseSets, bool) {
 
 // Search starts a search for raw in order sort, or returns the live run
 // with the same trimmed text and sort (docs/search.md, "Fan-out" step 2).
-// It returns the snapshot right after the start. It returns ErrNoIndexers
+// It returns the snapshot right after the start; a reused run's snapshot
+// has its library flags recomputed, like Snapshot does. It returns ErrNoIndexers
 // when no indexer is enabled. raw must not be empty; the API checks that.
 func (s *Service) Search(ctx context.Context, raw string, sort Sort) (Snapshot, error) {
 	if err := s.checkRunning(); err != nil {
 		return Snapshot{}, err
 	}
 	raw = strings.TrimSpace(raw)
-	if snap, ok := s.reuse(raw, sort); ok {
-		return snap, nil
+	if id, ok := s.reuse(raw, sort); ok {
+		// Snapshot recomputes the library flags. A run that expired in the
+		// meantime falls through to a fresh search.
+		snap, err := s.Snapshot(ctx, id)
+		if !errors.Is(err, ErrNotFound) {
+			return snap, err
+		}
 	}
 
 	stored, err := s.deps.Store.ListIndexers(ctx)
@@ -356,18 +362,17 @@ func (s *Service) Search(ctx context.Context, raw string, sort Sort) (Snapshot, 
 	return r.snap, nil
 }
 
-// reuse returns the snapshot of the live run for (raw, sort) and renews
-// the run.
-func (s *Service) reuse(raw string, sort Sort) (Snapshot, bool) {
+// reuse returns the id of the live run for (raw, sort) and renews the run.
+func (s *Service) reuse(raw string, sort Sort) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
 	r := s.findLocked(raw, sort, now)
 	if r == nil {
-		return Snapshot{}, false
+		return "", false
 	}
 	s.touchLocked(r, now)
-	return r.snap, true
+	return r.id, true
 }
 
 // findLocked returns the live run with the key (raw, sort).
