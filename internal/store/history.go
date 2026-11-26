@@ -173,6 +173,7 @@ func (s *Store) JobStages(ctx context.Context, jobID string) ([]StageTiming, err
 			return nil, fmt.Errorf("stages of job %s: %w", jobID, err)
 		}
 		st.Duration = time.Duration(math.Round(dur.Float64 * float64(time.Second)))
+		st.Open = !dur.Valid
 		out = append(out, st)
 	}
 	if err := rows.Err(); err != nil {

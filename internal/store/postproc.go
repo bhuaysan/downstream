@@ -270,7 +270,8 @@ func andAll(conds []string) string {
 }
 
 const historySelect = `SELECT h.job_id, h.name, h.category, h.status, h.size_bytes, h.finished_at, h.duration,
-	h.output_path, h.failure_reason, h.failed_stage, j.failure_output
+	h.output_path, h.failure_reason, h.failed_stage, j.failure_output,
+	EXISTS (SELECT 1 FROM job_files f WHERE f.job_id = h.job_id AND f.damaged_segments > 0)
 	FROM history h JOIN jobs j ON j.id = h.job_id`
 
 // scanHistory also returns the stored finished_at text, which the cursor
@@ -280,7 +281,7 @@ func scanHistory(r rowScanner) (HistoryEntry, string, error) {
 	var finished string
 	var dur float64
 	if err := r.Scan(&e.JobID, &e.Name, &e.Category, &e.Status, &e.SizeBytes, &finished, &dur,
-		&e.OutputPath, &e.FailureReason, &e.FailedStage, &e.FailureOutput); err != nil {
+		&e.OutputPath, &e.FailureReason, &e.FailedStage, &e.FailureOutput, &e.Damaged); err != nil {
 		return HistoryEntry{}, "", fmt.Errorf("scan history: %w", err)
 	}
 	var err error
