@@ -10,7 +10,10 @@ interface Props {
 }
 
 // One line under the prompt: each indexer's state, then the result count.
+// An indexer still searching after another one has answered is slow, and
+// says so.
 export function IndexerStrip({ indexers, shown, total, onRetry, disabled }: Props) {
+  const someAnswered = indexers.some((ix) => ix.state !== 'searching')
   return (
     <div
       className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted"
@@ -27,7 +30,9 @@ export function IndexerStrip({ indexers, shown, total, onRetry, disabled }: Prop
             {ix.indexerName.toLowerCase()}
           </span>
           {ix.state === 'done' && <span className="font-mono text-xs">{ix.resultCount}</span>}
-          {ix.state === 'searching' && <span className="text-xs">searching</span>}
+          {ix.state === 'searching' && (
+            <span className="text-xs">{someAnswered ? 'still searching' : 'searching'}</span>
+          )}
           {(ix.state === 'failed' || ix.state === 'timeout') && (
             <>
               <span className="text-xs text-danger">
