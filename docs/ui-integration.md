@@ -113,7 +113,7 @@ Found by comparing `docs/api.md`, `internal/api` (DTOs, handlers) and `web/src/a
 | U8 | Mock `retryJob` sets `source: 'search'`; Go keeps the source | keep it | T9 |
 | U9 | Mock offline is `ApiError(0, …)`; the real client throws a `TypeError` from `fetch` | the real client maps network errors to `ApiError(0, "Can't reach Downstream.")` so screens handle one case | T4 |
 | U10 | The UI never sees 401 handling: any 401 must lead to the login screen; the SSE reopen loop must stop on 401 | `ApiError` 401 → auth state; `sse.ts` probes `session()` on `CLOSED` | T4 |
-| U11 | `job.updated` for a job that already reached `completed`/`failed` is upserted into the queue (`cache.ts`) | drop finished states from the queue cache; check the engine's event order in T11 | T4 |
+| U11 | `job.updated` for a job that already reached `completed`/`failed` is upserted into the queue (`cache.ts`) | drop finished states from the queue cache; check the engine's event order in T11 (verified in T11: the engine sends `job.updated` with the last active state, then `job.removed`, then `history.added`, never a finished state on `job.updated`) | T4 |
 | U12 | `docs/ux-flows.md` still lists the par2 setting under Downloads; it has no login screen | drop the line; add the login screen | T4 |
 
 ### Documentation only (done in `api.md` in Phase A)
