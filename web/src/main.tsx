@@ -7,6 +7,7 @@ import './index.css'
 import type { ApiClient } from './api/ApiClient'
 import { ApiProvider } from './api/ApiProvider'
 import { createAuthStore, isUnauthorized } from './api/auth'
+import { ApiError } from './api/client'
 import { createRealClient } from './api/realClient'
 import { ToastProvider } from './components/ui/ToastProvider'
 import { applyThemePreference, readThemePreference } from './lib/theme'
@@ -22,13 +23,18 @@ const onError = (err: unknown) => {
   }
 }
 
+function isClientError(err: unknown): boolean {
+  return err instanceof ApiError && err.status >= 400 && err.status < 500
+}
+
 const queryClient = new QueryClient({
   queryCache: new QueryCache({ onError }),
   mutationCache: new MutationCache({ onError }),
   defaultOptions: {
     queries: {
-      // A 401 will not fix itself; TanStack's default of 3 retries stays for the rest.
-      retry: (failureCount, err) => !isUnauthorized(err) && failureCount < 3,
+      // A 4xx answer (401, 404, 409, ...) will not fix itself on a retry.
+      // Network errors (status 0) and 5xx keep TanStack's default of 3 retries.
+      retry: (failureCount, err) => !isClientError(err) && failureCount < 3,
     },
   },
 })
