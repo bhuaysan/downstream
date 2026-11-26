@@ -55,6 +55,16 @@ export function createMockClient(): ApiClient {
   }
 
   return {
+    // The mock is always logged in; login only rejects an empty key.
+    session: (signal) => call(() => undefined, signal),
+    login: (apiKey) =>
+      call(() => {
+        if (apiKey.trim() === '') {
+          throw new ApiError(401, 'That API key is not right.')
+        }
+      }),
+    logout: () => call(() => undefined),
+
     status: (signal) => call(() => buildStatus(state), signal),
 
     queue: (signal) =>

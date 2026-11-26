@@ -25,6 +25,10 @@ const enc = encodeURIComponent
 
 export function createRealClient(): ApiClient {
   return {
+    session: (signal) => apiGet<undefined>('/api/session', signal),
+    login: (apiKey) => apiPost<undefined>('/api/session', { apiKey }),
+    logout: () => apiDelete('/api/session'),
+
     status: (signal) => apiGet<Status>('/api/status', signal),
 
     queue: (signal) => apiGet<QueueSnapshot>('/api/queue', signal),

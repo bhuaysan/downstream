@@ -2,6 +2,7 @@
 
 import type { HistoryItem, Job, JobSource, JobState } from '../types'
 import { catalogRelease } from './releases'
+import { retryStagesFor } from './retry'
 import { createRng, GB, KB } from './rng'
 
 const MIN = 60_000
@@ -28,6 +29,7 @@ export function makeJob(
     totalArticles: articlesFor(over.sizeBytes),
     source: 'search',
     addedAt: new Date().toISOString(),
+    pausedReason: null,
     ...over,
   }
 }
@@ -162,6 +164,7 @@ export function buildHistory(now: number): {
           outputPath: null,
           failureReason: failure.reason,
           failedStage: failure.stage,
+          retryStages: retryStagesFor('failed', failure.stage),
         })
         continue
       }
@@ -172,6 +175,7 @@ export function buildHistory(now: number): {
       outputPath: `/downloads/complete/${release.category}/${release.name}`,
       failureReason: null,
       failedStage: null,
+      retryStages: [],
     })
   }
   return { items, failureOutput }

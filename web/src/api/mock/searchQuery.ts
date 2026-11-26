@@ -114,3 +114,8 @@ export function parseQuery(query: string): ParsedQuery {
   }
   return parsed
 }
+
+/** Age in days of a result; Infinity when it has no post date. */
+export function ageDays(publishedAt: string | null, now: number): number {
+  return publishedAt === null ? Infinity : (now - Date.parse(publishedAt)) / 86_400_000
+}

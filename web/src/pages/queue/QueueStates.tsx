@@ -119,6 +119,11 @@ const followUp: Record<WarningKind, { text: string; settings: boolean; severe: b
     settings: true,
     severe: false,
   },
+  'job-paused': {
+    text: 'Check the files of the job, then resume it.',
+    settings: false,
+    severe: false,
+  },
 }
 
 /** Warnings from the status stream: what happened, what Downstream did, what to do. */

@@ -4,7 +4,7 @@
 import { ApiError } from '../client'
 import type { Indexer, SearchResult, SearchSnapshot, SearchSort } from '../types'
 import { computeFacets } from './searchFacets'
-import { parseQuery } from './searchQuery'
+import { ageDays, parseQuery } from './searchQuery'
 import { generateResults } from './searchResults'
 import { createRng, hashString } from './rng'
 import { newId, type MockContext, type SearchRun } from './state'
@@ -29,8 +29,13 @@ function delayFor(indexerId: string): number {
 function sortResults(results: SearchResult[], sort: SearchSort): SearchResult[] {
   const grabs = (r: SearchResult) => r.sources.reduce((sum, s) => sum + (s.grabs ?? 0), 0)
   switch (sort) {
-    case 'age':
-      return [...results].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    case 'age': {
+      // Newest first; results without a date last (Infinity - Infinity is NaN).
+      const now = Date.now()
+      return [...results].sort(
+        (a, b) => ageDays(a.publishedAt, now) - ageDays(b.publishedAt, now) || 0,
+      )
+    }
     case 'size':
       return [...results].sort((a, b) => b.sizeBytes - a.sizeBytes)
     case 'grabs':

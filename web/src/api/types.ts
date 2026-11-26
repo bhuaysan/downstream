@@ -36,6 +36,11 @@ export interface Job {
   totalArticles: number
   source: JobSource
   addedAt: string
+  /**
+   * Why the engine paused this job on its own (its files changed on disk);
+   * null for a job the user paused or one that is not paused.
+   */
+  pausedReason: string | null
 }
 
 export interface QueueSnapshot {
@@ -84,7 +89,12 @@ export interface JobDetail {
   failureReason: string | null
   /** Raw tool output for a failed stage, shown collapsed. */
   failureOutput: string | null
+  /** Retries that can help, in order; empty unless the job failed. */
+  retryStages: RetryStage[]
 }
+
+/** Where a retry restarts (POST /api/history/{id}/retry). */
+export type RetryStage = 'download' | 'repair' | 'extract'
 
 export interface HistoryItem {
   id: string
@@ -97,6 +107,8 @@ export interface HistoryItem {
   outputPath: string | null
   failureReason: string | null
   failedStage: JobState | null
+  /** Retries that can help, in order; empty for completed jobs. */
+  retryStages: RetryStage[]
 }
 
 export interface HistoryQuery {
@@ -131,7 +143,8 @@ export interface ReleaseSource {
   indexerId: string
   indexerName: string
   grabs: number | null
-  publishedAt: string
+  /** Null when the indexer sent no date. */
+  publishedAt: string | null
   detailsUrl: string | null
   category: string
 }
@@ -154,7 +167,8 @@ export interface SearchResult {
   id: string
   title: string
   sizeBytes: number
-  publishedAt: string
+  /** Earliest post date of the sources; null when none has one. */
+  publishedAt: string | null
   sources: ReleaseSource[]
   info: ReleaseInfo
   /** Category Downstream would grab into by default. */
@@ -369,13 +383,18 @@ export interface ToolStatus {
 // --- Status and events -------------------------------------------------------
 
 export type WarningKind =
-  'no-server' | 'server-login-failed' | 'server-unreachable' | 'disk-low' | 'disk-full'
+  | 'no-server'
+  | 'server-login-failed'
+  | 'server-unreachable'
+  | 'disk-low'
+  | 'disk-full'
+  | 'job-paused'
 
 export interface StatusWarning {
   kind: WarningKind
   /** Plain-language text for the status bar. */
   message: string
-  /** Server id for server warnings. */
+  /** Server id for server warnings, job id for job-paused. */
   subjectId: string | null
 }
 

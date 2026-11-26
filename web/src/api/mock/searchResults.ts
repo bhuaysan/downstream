@@ -3,7 +3,7 @@
 import type { Indexer, SearchResult } from '../types'
 import { buildName, randomVariant, releaseInfo, sizeFor, type Variant } from './releases'
 import { hashString, type Rng } from './rng'
-import { norm, type Filter, type ParsedQuery, type Range } from './searchQuery'
+import { ageDays, norm, type Filter, type ParsedQuery, type Range } from './searchQuery'
 
 interface Slot {
   title: string
@@ -86,8 +86,7 @@ function inRange(value: number, range: Range): boolean {
 
 function matches(result: SearchResult, filter: Filter, now: number): boolean {
   if ('range' in filter) {
-    const value =
-      filter.key === 'size' ? result.sizeBytes : (now - Date.parse(result.publishedAt)) / 86_400_000
+    const value = filter.key === 'size' ? result.sizeBytes : ageDays(result.publishedAt, now)
     return inRange(value, filter.range)
   }
   if (filter.key === 'indexer') {

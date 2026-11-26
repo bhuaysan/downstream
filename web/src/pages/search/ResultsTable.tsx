@@ -159,7 +159,7 @@ export function ResultsTable(props: Props) {
                   {formatBytes(r.sizeBytes)}
                 </Td>
                 <Td mono muted className="hidden text-right sm:table-cell">
-                  {formatAge(r.publishedAt)}
+                  {r.publishedAt === null ? '–' : formatAge(r.publishedAt)}
                 </Td>
                 <Td mono muted className="hidden text-right 2xl:table-cell">
                   {r.sources.length}/{indexerCount}
@@ -297,7 +297,9 @@ function SourcesRow({ result }: { result: SearchResult }) {
             {result.sources.map((s) => (
               <tr key={s.indexerId}>
                 <td className="py-0.5 pr-6 text-fg">{s.indexerName}</td>
-                <td className="py-0.5 pr-6 font-mono text-muted">{formatAge(s.publishedAt)}</td>
+                <td className="py-0.5 pr-6 font-mono text-muted">
+                  {s.publishedAt === null ? '–' : formatAge(s.publishedAt)}
+                </td>
                 <td className="py-0.5 pr-6 font-mono text-muted">
                   {s.grabs === null ? '–' : `${String(s.grabs)} grabs`}
                 </td>

@@ -166,5 +166,6 @@ export function buildJobDetail(state: MockState, id: string): JobDetail | null {
     outputPath: item?.outputPath ?? null,
     failureReason: item?.failureReason ?? null,
     failureOutput: item ? (state.failureOutput.get(item.id) ?? null) : null,
+    retryStages: item?.retryStages ?? [],
   }
 }

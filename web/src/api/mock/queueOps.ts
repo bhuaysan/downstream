@@ -9,6 +9,7 @@ import type {
   HistoryQuery,
   Job,
   JobState,
+  RetryStage,
 } from '../types'
 import { makeJob } from './queueFixtures'
 import { renumber } from './simulation'
@@ -92,8 +93,6 @@ function enqueue(
   emitStatus(ctx)
   return job
 }
-
-type RetryStage = 'download' | 'repair' | 'extract'
 
 export function addNzb(ctx: MockContext, req: AddNzbRequest): AddNzbResult {
   const category = req.category ?? 'Default'
@@ -194,18 +193,6 @@ const retryState: Record<RetryStage, JobState> = {
 const retryConflictMessage =
   'This job cannot be retried from that step. Only failed jobs can be retried, and not from a later step than the one that failed.'
 
-/** The first stage each retry step needs the job to have reached. */
-const retryNeeds: Record<RetryStage, JobState[]> = {
-  download: [],
-  repair: ['verifying', 'repairing', 'extracting', 'cleaning'],
-  extract: ['extracting', 'cleaning'],
-}
-
-function canRetryFrom(failedStage: JobState | null, stage: RetryStage): boolean {
-  const needs = retryNeeds[stage]
-  return needs.length === 0 || (failedStage !== null && needs.includes(failedStage))
-}
-
 /** The job comes back under its own id, starting at the stage asked for. */
 export function retryJob(ctx: MockContext, historyId: string, stage: RetryStage = 'download'): Job {
   const { state } = ctx
@@ -216,7 +203,7 @@ export function retryJob(ctx: MockContext, historyId: string, stage: RetryStage 
   if (!item) {
     throw new ApiError(404, 'This item is no longer in the history.')
   }
-  if (item.status !== 'failed' || !canRetryFrom(item.failedStage, stage)) {
+  if (!item.retryStages.includes(stage)) {
     throw new ApiError(409, retryConflictMessage)
   }
   state.history = state.history.filter((h) => h.id !== historyId)

@@ -1,6 +1,6 @@
 import type { Facet, SearchResult } from '../types'
 import { GB } from './rng'
-import { norm } from './searchQuery'
+import { ageDays, norm } from './searchQuery'
 
 interface Bucket {
   value: string
@@ -71,8 +71,7 @@ function bucketFacet(
       .map((b) => ({
         value: b.value,
         operator: b.operator,
-        count: results.filter((r) => b.test(r, (now - Date.parse(r.publishedAt)) / 86_400_000))
-          .length,
+        count: results.filter((r) => b.test(r, ageDays(r.publishedAt, now))).length,
       }))
       .filter((v) => v.count > 0),
   }

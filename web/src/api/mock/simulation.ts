@@ -78,6 +78,7 @@ function finish(ctx: MockContext, job: Job): void {
     outputPath: `${state.paths.completed.path}/${folder}/${job.name}`,
     failureReason: null,
     failedStage: null,
+    retryStages: [],
   }
   state.jobs = state.jobs.filter((j) => j.id !== job.id)
   renumber(state.jobs)
