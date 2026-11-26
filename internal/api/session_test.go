@@ -674,7 +674,6 @@ func TestCrossOriginWritesAreRejected(t *testing.T) {
 		{name: "login, Sec-Fetch-Site same-site", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login, header: map[string]string{"Sec-Fetch-Site": "same-site"}}},
 		{name: "login, Origin of another host", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login, header: map[string]string{"Origin": "http://evil.example"}}},
 		{name: "login, Origin with another port", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login, header: map[string]string{"Origin": "http://example.com:8989"}}},
-		{name: "login, Origin with another scheme", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login, header: map[string]string{"Origin": "https://example.com"}}},
 		{name: "cookie PATCH queue, cross-site", req: sessionReq{method: http.MethodPatch, path: "/api/queue", body: `{"paused":true}`, cookie: cookie, header: map[string]string{"Sec-Fetch-Site": "cross-site"}}},
 		{name: "cookie PATCH queue, evil Origin", req: sessionReq{method: http.MethodPatch, path: "/api/queue", body: `{"paused":true}`, cookie: cookie, header: map[string]string{"Origin": "http://evil.example"}}},
 		{name: "cookie DELETE queue job, cross-site", req: sessionReq{method: http.MethodDelete, path: "/api/queue/some-id", cookie: cookie, header: map[string]string{"Sec-Fetch-Site": "cross-site"}}},
@@ -711,6 +710,10 @@ func TestSameOriginAndHeaderClientsPassOriginCheck(t *testing.T) {
 		{name: "login, Sec-Fetch-Site same-origin", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login, header: map[string]string{"Sec-Fetch-Site": "same-origin"}}, want: http.StatusNoContent},
 		{name: "login, Sec-Fetch-Site none", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login, header: map[string]string{"Sec-Fetch-Site": "none"}}, want: http.StatusNoContent},
 		{name: "login, Origin equal to Host", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login, header: map[string]string{"Origin": "http://example.com"}}, want: http.StatusNoContent},
+		// Only the Origin host is compared with Host, not the scheme: behind a
+		// TLS proxy the daemon sees plain HTTP while the browser sends an https
+		// Origin (ui-integration.md "Behind a reverse proxy with TLS").
+		{name: "login, https Origin over plain HTTP (TLS proxy)", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login, header: map[string]string{"Origin": "https://example.com"}}, want: http.StatusNoContent},
 		{name: "login, no Origin and no Sec-Fetch-Site", req: sessionReq{method: http.MethodPost, path: "/api/session", body: login}, want: http.StatusNoContent},
 		{name: "cookie PATCH queue, same-origin", req: sessionReq{method: http.MethodPatch, path: "/api/queue", body: `{"paused":false}`, cookie: cookie, header: map[string]string{"Sec-Fetch-Site": "same-origin"}}, want: http.StatusNoContent},
 		{name: "cookie PATCH queue, Origin equal to Host", req: sessionReq{method: http.MethodPatch, path: "/api/queue", body: `{"paused":false}`, cookie: cookie, header: map[string]string{"Origin": "http://example.com"}}, want: http.StatusNoContent},
