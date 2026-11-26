@@ -63,11 +63,22 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
         : { url: url.trim(), category: effectiveCategory, paused }
     add.mutate(req, {
       onSuccess: (res) => {
+        // The daemon answers one item per uploaded file, in upload order. A
+        // file without an item was not added: never count it as a success.
+        const missing = (name: string) => ({
+          name,
+          jobId: null,
+          error: 'Downstream sent no result for this file. Check the queue, then try again.',
+        })
+        const items =
+          mode === 'files'
+            ? sent.map((file, i) => res.items[i] ?? missing(file.name))
+            : [res.items[0] ?? missing(url.trim())]
         if (mode === 'files') {
           setResults((current) => {
             const next = new Map(current)
             sent.forEach((file, i) => {
-              const item = res.items[i]
+              const item = items[i]
               if (item) {
                 next.set(file, item)
               }
@@ -75,9 +86,9 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
             return next
           })
         } else {
-          setUrlResult(res.items[0] ?? null)
+          setUrlResult(items[0] ?? null)
         }
-        const added = res.items.filter((i) => i.error === null).length
+        const added = items.filter((i) => i.error === null).length
         if (added > 0) {
           toast.show({
             tone: 'success',
@@ -86,7 +97,7 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
             detail: paused ? 'Paused. Resume it from the queue.' : `In ${effectiveCategory}`,
           })
         }
-        if (added === res.items.length) {
+        if (added === items.length) {
           onClose()
         }
       },
