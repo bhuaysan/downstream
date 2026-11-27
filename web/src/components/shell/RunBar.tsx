@@ -52,6 +52,10 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
     stateWord = lastSeen === null ? 'Not connected' : `Last seen ${formatClock(lastSeen)}`
     stateLine = lastSeen === null ? "Downstream can't be reached" : 'Connection lost'
     speed = <Speed value="Unknown" line="until Downstream answers" />
+  } else if (!queue || !status) {
+    stateKind = 'idle'
+    stateWord = 'Connecting'
+    stateLine = 'Loading the queue'
   } else if (!cur) {
     stateKind = 'idle'
     stateWord = 'Nothing running'
@@ -66,9 +70,9 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
     stateLine = runLine(cur)
     speed = (
       <Speed
-        value={formatSpeed(status?.speed ?? 0)}
+        value={formatSpeed(status.speed)}
         line={
-          status?.etaSeconds != null ? `Queue done in ${formatDuration(status.etaSeconds)}` : ''
+          status.etaSeconds !== null ? `Queue done in ${formatDuration(status.etaSeconds)}` : ''
         }
       />
     )
@@ -86,6 +90,8 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
         />
       </>
     )
+  } else if (!queue || !status) {
+    now = null
   } else if (offline) {
     now = (
       <div className="text-body text-ink-2">
@@ -114,10 +120,10 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
       aria-label="Current download"
       inert={offline}
       className={cn(
-        'fixed inset-x-4 bottom-4 z-40 grid min-h-[68px] items-center gap-x-4 rounded-surface border border-hair surface-rise px-4 py-3 shadow-run transition-shadow duration-(--motion-slow)',
+        'fixed inset-x-4 bottom-4 z-40 grid min-h-[68px] items-center gap-x-4 rounded-surface border border-hair surface-rise px-4 py-3 transition-shadow duration-(--motion-slow)',
         'max-[759px]:inset-x-2 max-[759px]:bottom-[calc(68px+env(safe-area-inset-bottom))] max-[759px]:min-h-16 max-[759px]:gap-x-3 max-[759px]:py-2.5 max-[759px]:pr-2.5 max-[759px]:pl-3',
         grid,
-        sheetOpen && 'shadow-none',
+        !sheetOpen && 'shadow-run',
       )}
     >
       <Button
@@ -126,7 +132,7 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
         onClick={() => {
           pause.setPaused(!paused)
         }}
-        className="size-10 rounded-full px-0 max-[759px]:size-11"
+        className="size-10 rounded-full px-0 pointer-coarse:size-11 max-[759px]:size-11"
       >
         <Icon name={paused ? 'play' : 'pause'} size={18} strokeWidth={2} />
       </Button>
@@ -145,7 +151,12 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
 
       <div className="ml-4 whitespace-nowrap max-[759px]:hidden">{speed}</div>
 
-      <div className="mx-2 text-small whitespace-nowrap text-ink-2 max-[1099px]:hidden">
+      <div
+        className={cn(
+          'mx-2 text-small whitespace-nowrap text-ink-2 max-[1099px]:hidden',
+          !status && 'invisible',
+        )}
+      >
         {String(t.active)} active · {String(t.waiting)} waiting
         <small className="mt-0.5 block text-small text-mute">
           {formatBytes(status?.queueLeftBytes ?? 0)} left

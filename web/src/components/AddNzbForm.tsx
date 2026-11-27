@@ -50,12 +50,14 @@ export function AddNzbForm({ initial, onDone }: Props) {
   // A whole-request failure (400, 413, 415, or status 0 when Downstream
   // could not be reached): nothing in that request was added.
   const [failure, setFailure] = useState<Error | null>(null)
+  // Covers both requests of one submit; isPending drops between them.
+  const [submitting, setSubmitting] = useState(false)
 
   const list = categories.data ?? []
   const effectiveCategory = category ?? list.find((c) => c.isDefault)?.name ?? 'Default'
   const pending = files.filter((f) => !results.get(f)?.jobId)
   const link = url.trim()
-  const canSubmit = !offline && (pending.length > 0 || link !== '')
+  const canSubmit = !submitting && !offline && (pending.length > 0 || link !== '')
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? [])
@@ -68,6 +70,7 @@ export function AddNzbForm({ initial, onDone }: Props) {
 
   const submit = async () => {
     setFailure(null)
+    setSubmitting(true)
     const sent = pending
     const outcomes: ResultItem[] = []
     let failed: Error | null = null
@@ -96,11 +99,16 @@ export function AddNzbForm({ initial, onDone }: Props) {
         const item = res.items[0] ?? missing(link)
         outcomes.push(item)
         setUrlResult(item)
+        // Added: clear the field so a retry for failed files cannot add it twice.
+        if (item.error === null) {
+          setUrl('')
+        }
       }
     } catch (err) {
       failed = err instanceof Error ? err : new Error(String(err))
       setFailure(failed)
     }
+    setSubmitting(false)
     const added = outcomes.filter((i) => i.error === null).length
     if (added > 0) {
       toast.show({
@@ -126,7 +134,7 @@ export function AddNzbForm({ initial, onDone }: Props) {
       className="grid gap-6 border-b border-hair pt-4 pb-6 min-[760px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
       onSubmit={(e) => {
         e.preventDefault()
-        if (canSubmit && !add.isPending) {
+        if (canSubmit) {
           void submit()
         }
       }}
@@ -237,7 +245,7 @@ export function AddNzbForm({ initial, onDone }: Props) {
             type="submit"
             variant="primary"
             icon="plus"
-            loading={add.isPending}
+            loading={submitting}
             disabled={!canSubmit}
           >
             {pending.length > 1 ? `Add ${String(pending.length)} files` : 'Add to queue'}

@@ -22,9 +22,18 @@ function isTypingTarget(target: EventTarget | null): boolean {
 interface HostState extends SheetState {
   /** The page the sheet was opened on; a link in it to another page closes it. */
   at: string
+  /** Closed by leaving the page: focus goes to the new page, not the opener. */
+  toMain: boolean
 }
 
-const closed: HostState = { open: false, mode: 'queue', session: 0, initial: {}, at: '' }
+const closed: HostState = {
+  open: false,
+  mode: 'queue',
+  session: 0,
+  initial: {},
+  at: '',
+  toMain: false,
+}
 
 /**
  * Owns the queue sheet: "Open queue" in the run bar and "Add NZB" in the
@@ -42,7 +51,7 @@ export function SheetHost({ children }: { children: ReactNode }) {
   // Losing the connection or leaving the page (a job link, "Job details")
   // closes the sheet. Adjusted during render, so it never shows a frame open.
   if (state.open && (offline || state.at !== pathname)) {
-    setState((s) => ({ ...s, open: false }))
+    setState((s) => ({ ...s, open: false, toMain: s.at !== pathname }))
   }
 
   // Only the first open records where focus came from; switching modes keeps it.
@@ -60,7 +69,7 @@ export function SheetHost({ children }: { children: ReactNode }) {
       return
     }
     remember()
-    setState((s) => ({ ...s, open: true, mode: 'queue', at: pathname }))
+    setState((s) => ({ ...s, open: true, mode: 'queue', at: pathname, toMain: false }))
   }, [offline, pathname])
 
   const openAdd = useCallback(
@@ -78,6 +87,7 @@ export function SheetHost({ children }: { children: ReactNode }) {
               session: s.session + 1,
               initial: initial ?? {},
               at: pathname,
+              toMain: false,
             },
       )
     },
@@ -86,6 +96,11 @@ export function SheetHost({ children }: { children: ReactNode }) {
 
   const close = useCallback(() => {
     setState((s) => (s.open ? { ...s, open: false } : s))
+  }, [])
+
+  // A link in the sheet: the new page takes focus, not the opener.
+  const leave = useCallback(() => {
+    setState((s) => (s.open ? { ...s, open: false, toMain: true } : s))
   }, [])
 
   const showQueue = useCallback(() => {
@@ -107,12 +122,12 @@ export function SheetHost({ children }: { children: ReactNode }) {
     wasOpen.current = false
     const target = returnTo.current
     returnTo.current = null
-    if (target?.isConnected && !target.closest('[inert]')) {
+    if (!state.toMain && target?.isConnected && !target.closest('[inert]')) {
       target.focus({ preventScroll: true })
     } else {
       document.getElementById('main')?.focus({ preventScroll: true })
     }
-  }, [state.open])
+  }, [state.open, state.toMain])
 
   useEffect(() => {
     if (!state.open) {
@@ -162,8 +177,8 @@ export function SheetHost({ children }: { children: ReactNode }) {
   }, [openAdd])
 
   const api = useMemo<SheetApi>(
-    () => ({ state, openQueue, openAdd, close, showQueue }),
-    [state, openQueue, openAdd, close, showQueue],
+    () => ({ state, openQueue, openAdd, close, leave, showQueue }),
+    [state, openQueue, openAdd, close, leave, showQueue],
   )
   const opener = useMemo(() => ({ open: openAdd }), [openAdd])
 

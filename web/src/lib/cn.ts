@@ -180,7 +180,8 @@ function groupOf(utility: string): string | null {
     return isColour(u.slice(7)) ? 'border-colour' : null
   }
   if (u === 'rounded' || u.startsWith('rounded-')) {
-    const sideRound = /^rounded-([trbl])(?:-|$)/.exec(u)
+    // Corners and logical sides (tl, ss, e) are groups of their own; t/r/b/l are covered by `rounded`.
+    const sideRound = /^rounded-(tl|tr|bl|br|ss|se|es|ee|s|e|t|r|b|l)(?:-|$)/.exec(u)
     return sideRound ? `rounded-${sideRound[1] ?? ''}` : 'rounded'
   }
   for (const prefix of simplePrefixes) {

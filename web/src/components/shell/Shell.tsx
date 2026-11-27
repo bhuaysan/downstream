@@ -94,12 +94,20 @@ function ShellLayout() {
     },
   })
 
-  const counts = { active: status?.jobsActive ?? 0, newFailures, offline }
+  // While the queue is paused the held job still counts as active, but it is
+  // not running: the count then loses its frost, like when offline.
+  const counts = {
+    active: status?.jobsActive ?? 0,
+    newFailures,
+    stale: offline || (status?.paused ?? false),
+    offline,
+  }
 
   return (
     <div className="min-h-dvh bg-page text-ink-2">
       <a
         href="#main"
+        inert={sheetOpen}
         className="fixed top-2 left-8 z-[60] -translate-y-[200%] rounded-control bg-ink px-3.5 py-2 text-small text-page focus:translate-y-0"
       >
         Skip to content

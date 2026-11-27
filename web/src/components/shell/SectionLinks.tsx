@@ -9,7 +9,8 @@ export interface SectionCounts {
   active: number
   /** Failed jobs since History was last opened. */
   newFailures: number
-  /** Offline: the active count is from the last data, so it is not frost. */
+  /** Offline or paused: the active jobs are not running now, so the count is not frost. */
+  stale: boolean
   offline: boolean
 }
 
@@ -26,8 +27,10 @@ function Count({
     return (
       <NavCount
         count={counts.active}
-        running={!counts.offline}
-        label={counts.offline ? 'active when last seen' : 'running'}
+        running={!counts.stale}
+        label={
+          counts.offline ? 'active when last seen' : counts.stale ? 'active, paused' : 'running'
+        }
         className={className}
       />
     )

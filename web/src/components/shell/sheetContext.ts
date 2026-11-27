@@ -19,6 +19,8 @@ export interface SheetApi {
   openAdd: (initial?: AddNzbInitial) => void
   /** Closes the sheet and returns focus to where it was opened from. */
   close: () => void
+  /** Closes the sheet for a link in it; focus goes to the new page. */
+  leave: () => void
   /** Switches an open sheet from "add" back to the job list. */
   showQueue: () => void
 }

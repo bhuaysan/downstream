@@ -76,18 +76,19 @@ export function QueueSheet() {
         )}
       >
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-[calc(var(--runbar-h,68px)+24px)]">
-          <SheetHeader mode={mode} onClose={sheet.close} />
+          <SheetHeader mode={mode} onClose={sheet.close} onLeave={sheet.leave} />
           {mode === 'add' && (
             <AddNzbForm key={session} initial={initial} onDone={sheet.showQueue} />
           )}
-          <SheetJobs />
+          <SheetJobs onLeave={sheet.leave} />
         </div>
       </section>
     </>
   )
 }
 
-function SheetHeader({ mode, onClose }: { mode: 'queue' | 'add'; onClose: () => void }) {
+function SheetHeader(props: { mode: 'queue' | 'add'; onClose: () => void; onLeave: () => void }) {
+  const { mode, onClose, onLeave } = props
   const { data: queue } = useQueue()
   const { data: status } = useStatus()
   const t = totals(queue?.jobs ?? [])
@@ -101,7 +102,7 @@ function SheetHeader({ mode, onClose }: { mode: 'queue' | 'add'; onClose: () => 
           {String(t.active)} active · {String(t.waiting)} waiting ·{' '}
           {formatBytes(status?.queueLeftBytes ?? 0)} left
         </span>
-        <Link to="/queue" className={buttonClasses('outline', 'sm')}>
+        <Link to="/queue" onClick={onLeave} className={buttonClasses('outline', 'sm')}>
           Job details
         </Link>
         <Button
@@ -117,7 +118,7 @@ function SheetHeader({ mode, onClose }: { mode: 'queue' | 'add'; onClose: () => 
   )
 }
 
-function SheetJobs() {
+function SheetJobs({ onLeave }: { onLeave: () => void }) {
   const { data: queue } = useQueue()
   const actions = useJobActions()
   const jobs = queue?.jobs ?? []
@@ -139,13 +140,18 @@ function SheetJobs() {
             line={jobLine(job, jobs, paused)}
             queuePaused={paused}
             onTogglePause={actions.togglePause}
+            onLeave={onLeave}
           />
         ))}
       </ul>
       {rest > 0 && (
         <p className="pt-3 text-small text-mute">
           {String(rest)} more {rest === 1 ? 'job' : 'jobs'}.{' '}
-          <Link to="/queue" className="text-ink underline decoration-mute underline-offset-3">
+          <Link
+            to="/queue"
+            onClick={onLeave}
+            className="text-ink underline decoration-mute underline-offset-3"
+          >
             Open the Queue page
           </Link>
         </p>
@@ -159,11 +165,12 @@ interface RowProps {
   line: string
   queuePaused: boolean
   onTogglePause: (job: Job) => Promise<void>
+  onLeave: () => void
 }
 
 // One job: name, band (not for queued jobs), state word with its line and
 // the category. The whole row opens the job; pause sits above that link.
-function SheetJobRow({ job, line, queuePaused, onTogglePause }: RowProps) {
+function SheetJobRow({ job, line, queuePaused, onTogglePause, onLeave }: RowProps) {
   const [kind, word] = jobStateWord(job, queuePaused)
   const isPaused = job.state === 'paused'
   return (
@@ -192,6 +199,7 @@ function SheetJobRow({ job, line, queuePaused, onTogglePause }: RowProps) {
       <Link
         to="/queue/$jobId"
         params={{ jobId: job.id }}
+        onClick={onLeave}
         aria-label={`Details for ${job.name}`}
         className="absolute inset-0 rounded-control focus-visible:outline-offset-[-2px]"
       />
