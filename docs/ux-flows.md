@@ -28,7 +28,7 @@ Downstream
 └── Login             (full screen when the browser has no valid session; no URL of its own)
 ```
 
-- **Top bar** (48 px, edge to edge): the wordmark, the four sections as a segmented control in the middle (Queue carries the number of running jobs, History the number of new failures), then the theme choice and "Add NZB". Narrower windows drop the section icons below 920 px. Free space and the connection state are not in the top bar: low disk space shows as a run bar warning, a lost connection as the offline banner.
+- **Top bar** (48 px, edge to edge): the wordmark, the four sections as a segmented control in the middle (Queue carries the number of running jobs, History the number of new failures), then the connection state (only while the event stream is not open: "Connecting", "Reconnecting" or "Offline"), the theme choice and "Add NZB". Narrower windows drop the section icons below 920 px. Free space is not in the top bar: low disk space shows as a run bar warning.
 - **Run bar**, floating over the bottom of every page, 16 px in from the edges. It shows what is running now: pause all, the state and its line, the current job's name over its depth band, the speed (with "limit X" when a limit is set, linking to Settings › Downloads), the queue summary and "Open queue". Below 1100 px the queue summary and the limit link go; on the phone only pause, the job with a one-line state and the opener stay. Server and disk warnings appear as a second row in the run bar.
 - **Queue sheet**: "Open queue" pulls the queue up out of the run bar as a sheet over the page. It lists the jobs, links each to its detail, has "Job details" and closes with the button, `Esc` or a route change. "Add NZB" (top bar, `a`, a dropped file or a pasted link) opens the same sheet in its Add NZB mode.
 - **Phone** (under 760 px): the sections move to a bottom tab bar, the theme choice moves to Settings › Appearance, side columns become a list/detail switch or a bottom sheet.
@@ -104,7 +104,7 @@ Each problem says what happened, what Downstream already did about it, and what 
 | **Disk low / disk full** | Run bar warning or error row | Downloads pause when writing fails or the disk is full; the message says how much is free and what the job needs, with "Resume". |
 | **Job paused by Downstream** (its folder vanished or its files changed) | Run bar row, the job's notice in the queue and its detail | "*name* was paused: its folder was removed from the disk." with "Open the job"; the detail has "Resume job". |
 | **Session ended** | Login page | Any 401 replaces the app with the login page; the event stream stops reconnecting. |
-| **Daemon offline** | Banner under the top bar, run bar | See "Offline" below. |
+| **Daemon offline** | Banner under the top bar, connection state, run bar | See "Offline" below. |
 
 ## Screen inventory and states
 
@@ -203,7 +203,7 @@ A section column (Servers, Indexers and Categories with counts; Paths, Downloads
 Welcome, News server, Indexer, Done (see flow 1). Each step: idle, testing, test passed, test failed (with reason), saving.
 
 ### Offline
-When the event stream has been lost for a few seconds, the UI goes offline. A banner under the top bar says "Can't reach Downstream. Retrying every few seconds. What you see is from HH:MM and stays read-only until it is back." The page is inert but not dimmed, running work loses its frost colour, the run bar shows "Last seen", and the queue sheet cannot open. Everything refreshes on its own when the daemon is back.
+When the event stream is lost the top bar says "Reconnecting"; after a few seconds without it, "Offline". A banner under the top bar says "Can't reach Downstream. Retrying every few seconds. What you see is from HH:MM and stays read-only until it is back." The page is inert but not dimmed, running work loses its frost colour, the run bar shows "Last seen", and the queue sheet cannot open. Everything refreshes on its own when the daemon is back.
 
 ### Global
 | Element | States |

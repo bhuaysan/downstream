@@ -3,13 +3,22 @@ import { Link } from '@tanstack/react-router'
 import type { ConnectionState } from '../../api/types'
 import { ThemeToggle } from '../ThemeToggle'
 import { Button } from '../ui/Button'
+import { State, type StateKind } from '../ui/State'
 import { SectionLinks, type SectionCounts } from './SectionLinks'
 import { useSheet } from './sheetContext'
 
+// Shown only while the event stream is not open: the bar stays quiet when
+// all is well, but stale data never looks live.
+const connection: Record<Exclude<ConnectionState, 'connected'>, [StateKind, string]> = {
+  connecting: ['idle', 'Connecting'],
+  reconnecting: ['waiting', 'Reconnecting'],
+  offline: ['failed', 'Offline'],
+}
+
 // 48 px, edge to edge: wordmark, the sections in the middle, then the
-// theme and Add NZB. Narrower windows drop the section icons; on the phone
-// the sections move to the tab bar and the theme choice to Settings
-// (Appearance). A lost connection shows in the offline banner and the run bar.
+// connection (only while it is not open), the theme and Add NZB. Narrower
+// windows drop the section icons; on the phone the sections move to the
+// tab bar and the theme choice to Settings (Appearance).
 export function TopBar({ counts, conn }: { counts: SectionCounts; conn: ConnectionState }) {
   const sheet = useSheet()
   return (
@@ -27,6 +36,11 @@ export function TopBar({ counts, conn }: { counts: SectionCounts; conn: Connecti
         <SectionLinks counts={counts} kind="bar" />
       </nav>
       <div className="flex items-center justify-end gap-5 max-[759px]:gap-1">
+        {conn !== 'connected' && (
+          <State state={connection[conn][0]} className="whitespace-nowrap max-[759px]:mr-2">
+            {connection[conn][1]}
+          </State>
+        )}
         <ThemeToggle className="max-[759px]:hidden" />
         <Button
           variant="outline"
