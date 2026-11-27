@@ -57,7 +57,13 @@ function CategoryNames() {
   const names = (query.data ?? []).map((c) => (c.isDefault ? '*' : c.name.toLowerCase()))
   return (
     <>
-      {names.length > 0 ? (
+      {query.isError && names.length === 0 ? (
+        <SectionError
+          what="categories"
+          message={query.error.message}
+          onRetry={() => void query.refetch()}
+        />
+      ) : names.length > 0 ? (
         <span className="flex flex-wrap gap-x-3 gap-y-1">
           {names.map((n) => (
             <Mono key={n}>{n}</Mono>
