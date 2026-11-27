@@ -12,7 +12,7 @@ Status: **M5 contract**, built. The daemon and the web UI both follow it. It was
 - IDs are opaque strings.
 - Errors: non-2xx status with `{"error": "<plain-language message>"}`. The UI shows the message as is, so it must say what went wrong and, where possible, what to do. Status codes: 200, 201 for a `POST` that creates a server, indexer or category, 204 for no body; 400 invalid input, 401 missing or wrong API key or session, 403 a write from another website (see Session below), 404 unknown id, 405 wrong method, 409 conflict (for example deleting the Default category), 413 body too large (1 MiB JSON, 100 MiB NZB upload), 415 `POST /api/nzb` with a body that is neither multipart nor JSON, 500 internal, 502 an indexer could not deliver (grab), 503 the daemon is starting or stopping. A connection test that runs and fails is still 200 (see Settings).
 - A 404 for an unknown id says what is gone ("This job is no longer in the queue.", "This server no longer exists."), not a bare "not found". A 500 says "Something went wrong in Downstream. The log has the details." The exact texts are in "Error texts" below.
-- Authentication: every route except `GET /api/health`, `POST /api/session` and `DELETE /api/session` needs either the API key in the `X-Api-Key` header (API clients such as Sonarr) or the browser session cookie `downstream_session`. A present `X-Api-Key` header decides alone: a wrong or empty one is 401 even when a valid cookie is also sent. Without the header, the cookie decides. The key is never accepted in a URL. Unknown routes need the same auth, so without it they answer 401, not 404. Writes from another website are refused with 403 before auth runs; see "Session" below and [ui-integration.md](ui-integration.md).
+- Authentication: every route except `GET /api/health`, `POST /api/session` and `DELETE /api/session` needs either the API key in the `X-Api-Key` header (API clients such as Sonarr) or the browser session cookie `downstream_session`. A present `X-Api-Key` header decides alone: a wrong or empty one is 401 even when a valid cookie is also sent. Without the header, the cookie decides. The key is never accepted in a URL. The one exception is the SABnzbd API at `/api` itself (see "SABnzbd API" below), which takes its own, separate key in the query string. Unknown routes need the same auth, so without it they answer 401, not 404. Writes from another website are refused with 403 before auth runs; see "Session" below and [ui-integration.md](ui-integration.md).
 - Secrets are write-only: server passwords and indexer API keys are never returned. Responses carry `hasPassword` / `hasApiKey` instead. Omitting the field on update keeps the stored value.
 
 ## Health and status
@@ -136,6 +136,8 @@ A repeated `POST /api/search` that reuses a live run recomputes `inQueue` and `a
 | PUT | `/api/settings/paths` | `PathsInput` | `Paths` |
 | GET | `/api/settings/downloads` | | `DownloadSettings` |
 | PUT | `/api/settings/downloads` | `DownloadSettings` | `DownloadSettings` |
+| GET | `/api/settings/sabnzbd` | | `SabnzbdSettings` |
+| POST | `/api/settings/sabnzbd/key` | | `SabnzbdSettings` with a new key |
 
 - `POST` on servers, indexers and categories answers 201 with the created item. `PUT` and `DELETE` of an unknown id are 404. Invalid input is 400 with a plain message (servers: empty name or host, port outside 1–65535, connections outside 1–100; indexers: a URL that is not `http`/`https`, carries a user name or password or has `;` in its query; categories: empty or duplicate name (409), a `folder` that is not a plain relative folder).
 - `PUT /api/settings/downloads` needs both fields (400 otherwise). `speedLimit` is bytes per second: null or 0 means no limit, and a negative number is 400. It is 503 while the engine is starting or stopping. The web UI shows the field as "Empty or 0 means no limit."
@@ -149,7 +151,19 @@ A repeated `POST /api/search` that reuses a live run recomputes `inQueue` and `a
 - A test that runs but fails is still `200` with `ok: false`, an `error` code and a plain `message` (`unreachable`, `tls`, `login-rejected`, `too-many-connections` for servers; `unreachable`, `key-rejected`, `not-newznab` for indexers). Non-2xx means the test itself could not run.
 - A test of a saved server that finds no free connection (the provider's 400 greeting, `too-many-connections`) is still `200` with `ok: false`, but the stored status and `lastTestedAt` stay as they were, and nothing is reloaded. The message is "The server allows no more connections right now. Downstream or another news reader is using them, so this test could not open its own." This happens when the engine already holds the provider's connections. An unsaved server gets the general message "The server has no free connection for this account. Close other news readers and try again." and nothing is stored.
 - `Server.status`: `ok`, `login-failed`, `unreachable`, `untested`, `disabled`. `Indexer.status`: `ok`, `key-rejected`, `unreachable`, `untested`, `disabled`.
+- `SabnzbdSettings` is `{"apiKey": string}`: the key Sonarr, Radarr and Prowlarr enter for the SABnzbd API. It is created on first use and stored in SQLite. Unlike server passwords and indexer keys it is returned, because the user has to copy it; it only opens the SABnzbd API. `POST /api/settings/sabnzbd/key` replaces it with a new random key (32 hex characters, like SABnzbd's) and the old one stops working at once. The UI asks before regenerating, because every connected app then needs the new key.
 - Indexer URLs are stored without the API key: an `apikey` query parameter is removed and becomes the key when `apiKey` is not given. An empty `apiKey` counts as not given (keeps the stored key). A URL with a user name or password is rejected (400). Logs never contain the key (CLAUDE.md).
+
+## SABnzbd API
+
+`GET` and `POST` on `/api` itself (no further path) answer the part of the SABnzbd API that Sonarr, Radarr, Lidarr and Prowlarr call, so they can add Downstream as a "SABnzbd" download client. The full reference is [specs/sabnzbd.md](specs/sabnzbd.md); this section only lists how it differs from the rest of this file.
+
+- **Auth:** only the `apikey` query (or form) parameter, compared with the SABnzbd key from `SabnzbdSettings`. The main API key, `X-Api-Key` and the session cookie do not work here, and the SABnzbd key works nowhere else. `mode=version` needs no key.
+- **Errors:** always HTTP 200 with `{"status": false, "error": "<text>"}`, because Sonarr shows the body of a 200 but not of a 4xx. Texts: `API Key Required`, `API Key Incorrect` (exactly these, Sonarr matches them), `not implemented` for an unknown `mode` or `name`, `Unknown category tv. Create it in Downstream under Settings, Categories.`, and the NZB texts of `AddNzbResult.items[].error`. A body over 100 MiB is the same `The upload is too large.` but with HTTP 200 and `status: false`. A failure inside Downstream gives `Something went wrong in Downstream. The log has the details.`
+- **Names and fields** follow SABnzbd (`nzo_id`, snake_case), not the camelCase of the REST API.
+- **History:** deleting through this API archives the entry. It disappears from this API's history list, but `GET /api/history` still lists it, and it can be retried or deleted there as usual.
+- **Logs:** the request log keeps only the path, so the key in the query string is never logged. A wrong key is logged at WARN, like a 401.
+- The origin check applies as on every `/api` route; the *arr apps send neither `Origin` nor `Sec-Fetch-Site`, so they pass.
 
 ## Events: `GET /api/events` (SSE)
 
@@ -236,6 +250,7 @@ The job texts for a job the engine paused are under Status (`job-paused`) and Qu
 - **Browser auth:** session cookie from a one-time key login, stateless HMAC value, same-origin check on writes. Reasons and the rejected options are in [ui-integration.md](ui-integration.md).
 - **Retry stage:** the daemon sends `retryStages`, so the UI no longer maps `failedStage` to a stage, and a retry that cannot help is not offered.
 
+- **SABnzbd API (M7):** served at `/api` so the *arr apps need no URL base; a separate key, because SABnzbd puts the key in the URL, where proxies log it; history delete archives instead of deleting; an unknown category is refused instead of falling back to Default. Details in [specs/sabnzbd.md](specs/sabnzbd.md).
 - **NZB by URL:** `POST /api/nzb` with a URL fetches from any host the daemon can reach, internal ones included. That is deliberate: the route needs the API key, and the daemon belongs to the person who has it. The daemon never forwards its own `X-Api-Key` upstream and never logs the query string; some indexers put their key in the path, so logs keep only scheme, host and path.
 
 ## Open points

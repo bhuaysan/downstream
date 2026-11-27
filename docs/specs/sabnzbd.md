@@ -18,6 +18,7 @@ Radarr, Lidarr and Readarr share Sonarr's client code; only setting names differ
 
 ## Transport
 - URL: `http(s)://host:port[/urlBase]/api`. Sonarr adds a leading `/` to the URL base and appends `api` (S `SabnzbdProxy.cs` L38-44, L160). Downstream serves it at `/api` itself, so the URL base stays empty.
+- Downstream dispatches on a `mode` parameter in the **query string** (`/api` and `/api/`); without one, `/api` stays an unknown REST route (401 without the main key, 404 with it). The *arr apps always put `mode` in the query.
 - Every parameter is in the **query string**, also on POST: `mode` first, then the call's own parameters, then `apikey=…&output=json` (S `SabnzbdProxy.cs` L162-178). Sonarr sends `ma_username`/`ma_password` only when no API key is set; SABnzbd 4.x ignores those (SAB `interface.py` L370-399), and so does Downstream.
 - `Accept: application/json`. Downstream always answers JSON, whatever `output` says.
 - Method: GET for everything except `addfile`, which is POST multipart. Prowlarr's `addurl` is POST with all parameters in the query and an empty body (P `SabnzbdProxy.cs` L64-79).
