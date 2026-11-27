@@ -6,7 +6,7 @@ import { useCategories, useQueue, useStatus } from '../api/queries'
 import type { Category, Job } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import { DeleteJobsDialog } from '../components/DeleteJobsDialog'
-import { currentJob, totals } from '../components/shell/jobView'
+import { activeSummary, currentJob, totals } from '../components/shell/jobView'
 import { useJobActions } from '../components/useJobActions'
 import { useQueuePause } from '../components/useQueuePause'
 import { cn } from '../lib/cn'
@@ -141,7 +141,7 @@ export function QueuePage(): JSX.Element {
           </h1>
           {jobs && (
             <span className="text-small text-mute">
-              {String(t.active)} active · {String(t.waiting)} waiting ·{' '}
+              {activeSummary(t)} ·{' '}
               {formatBytes(status.data?.queueLeftBytes ?? 0)} left
             </span>
           )}

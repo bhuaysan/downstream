@@ -14,7 +14,7 @@ import { buttonClasses } from '../ui/buttonClasses'
 import { Icon } from '../ui/Icon'
 import { State } from '../ui/State'
 import { Band } from './Band'
-import { bandValue, isRunning, jobLine, jobStateWord, totals } from './jobView'
+import { activeSummary, bandValue, isRunning, jobLine, jobStateWord, totals } from './jobView'
 import { useSheet } from './sheetContext'
 
 /** The sheet lists this many jobs; the Queue page has the rest. */
@@ -107,7 +107,7 @@ function SheetHeader(props: { mode: 'queue' | 'add'; onClose: () => void; onLeav
       </h2>
       <div className="flex items-center gap-2">
         <span className="mr-2 text-small text-mute max-[759px]:hidden">
-          {String(t.active)} active · {String(t.waiting)} waiting ·{' '}
+          {activeSummary(t)} ·{' '}
           {formatBytes(status?.queueLeftBytes ?? 0)} left
         </span>
         <Link to="/queue" onClick={onLeave} className={buttonClasses('outline', 'sm')}>

@@ -21,6 +21,11 @@ export interface Totals {
   waiting: number
 }
 
+/** "1/3 active": active jobs out of every job still to finish. */
+export function activeSummary(t: Totals): string {
+  return `${String(t.active)}/${String(t.active + t.waiting)} active`
+}
+
 export function totals(jobs: readonly Job[]): Totals {
   return {
     active: jobs.filter(isActive).length,
