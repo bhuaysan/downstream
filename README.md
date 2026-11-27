@@ -21,16 +21,16 @@ The image contains `par2`, `unrar` and `7z`. Build it and start the example comp
 ```sh
 make docker
 cp docker-compose.example.yml docker-compose.yml
-printf 'DOWNSTREAM_UID=%s\nDOWNSTREAM_GID=%s\n' "$(id -u)" "$(id -g)" > .env
+printf 'DOWNSTREAM_UID=%s\nDOWNSTREAM_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
 mkdir -p data downloads
 docker compose up -d
 ```
 
 Then open <http://localhost:8080>.
 
-- The container runs as the user and group in `.env`, so `./data` and `./downloads` stay owned by you and you can read the API key and finished downloads directly. Without `.env` it runs as `1000:1000`. `.env` is ignored by git.
+- The container runs as the user and group in `.env`, so `./data` and `./downloads` stay owned by you and you can read the API key and finished downloads directly. Without `.env` it runs as `1000:1000`. `.env` is ignored by git. The `printf` line appends to `.env`; if the file already sets `DOWNSTREAM_UID` or `DOWNSTREAM_GID`, edit those lines instead.
 - The volumes carry `:z` so that SELinux (Fedora, RHEL) lets the container write to them; on other systems the flag does nothing.
-- With rootless Docker or Podman, uids inside the container map to other uids on the host, so leave out `.env` and keep the default (with Podman, `--userns=keep-id` maps your own user).
+- The example targets rootful Docker. With rootless Docker or Podman, container uids map to subuids on the host, so set `DOWNSTREAM_UID`/`DOWNSTREAM_GID` to a uid that can write the folders there (for rootless Docker, `0:0` is your own host user). The Compose example has not been tested on rootless engines.
 - `/data` holds the database, the API key and, by default, the download folders. Read the key with `cat data/api_key` or `docker compose exec downstream cat /data/api_key`.
 - `/downloads` is there for finished downloads you want outside the data folder. Pick for example `/downloads/complete` as the completed folder in **Settings → Paths**.
 - To set your own API key instead of a generated one, add `DOWNSTREAM_API_KEY` (at least 16 characters) to the service's `environment`.
