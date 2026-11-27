@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
 
 import type { Job, StatusWarning, WarningKind } from '../../api/types'
 import { useAddNzbDialog } from '../../components/addNzbContext'
@@ -26,7 +27,7 @@ export function QueueSkeleton() {
 // The empty queue (proto.js initQueue, no jobs): a side column that says so
 // and a drop zone. Files dropped anywhere on the page are added by the
 // shell's drop overlay; the zone says where they can go.
-export function QueueEmpty({ disabled }: { disabled: boolean }) {
+export function QueueEmpty({ disabled, notices }: { disabled: boolean; notices: ReactNode }) {
   const addNzb = useAddNzbDialog()
   return (
     <div className="grid flex-1 grid-cols-[288px_minmax(0,1fr)] max-[759px]:grid-cols-1">
@@ -34,13 +35,14 @@ export function QueueEmpty({ disabled }: { disabled: boolean }) {
         aria-label="Queue"
         className="border-r border-hair px-8 pt-6 max-[759px]:border-r-0 max-[759px]:px-4 max-[759px]:pt-4"
       >
-        <h2 className="text-title text-ink">Queue</h2>
+        <h1 className="text-title text-ink">Queue</h1>
         <p className="mt-2 text-small text-mute">Nothing to download.</p>
       </aside>
       <section
         aria-label="Add something"
         className="px-8 pt-6 pb-(--shell-bottom) max-[759px]:px-4 max-[759px]:pt-4"
       >
+        {notices}
         <div className="grid min-h-60 place-items-center gap-3 rounded-surface border border-dashed border-hair p-8 text-center text-mute max-[759px]:p-5">
           <div>
             <h3 className="text-title text-ink">

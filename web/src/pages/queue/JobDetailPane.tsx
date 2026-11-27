@@ -14,6 +14,7 @@ import { breakName } from '../../lib/breakName'
 import { formatBytes } from '../../lib/format'
 import { canTogglePause, isFinished, isPostProcessing, percent } from '../../lib/jobState'
 import { DetailTabs, Facts, FilesPart, LogPart, ServersPart } from './detailParts'
+import { narrowQuery } from './narrow'
 import { placeInLine } from './placeInLine'
 import { StageRoute } from './StageRoute'
 
@@ -38,20 +39,13 @@ const sourceLabels = {
   watch: 'from the watch folder',
 } as const
 
-/** Below this the job detail replaces the list (proto.css, medium widths). */
-const narrow = '(max-width: 1099px)'
-
-function isNarrow(): boolean {
-  return window.matchMedia(narrow).matches
-}
-
 // The detail column (proto.js jobDetail): heading and actions, the
 // engine-paused notice, the stage route, four facts, articles by server,
 // then Files and Log as tabs.
 export function JobDetailPane(props: Props) {
   const { jobId, queueJob } = props
   const query = useJob(jobId)
-  useLiveFiles(query.data, queueJob, query.refetch)
+  useLiveFiles(queueJob, query.refetch)
 
   return (
     <section aria-labelledby={detailTitleId} className="min-w-0">
@@ -95,30 +89,27 @@ export function JobDetailPane(props: Props) {
  * the download fetches the detail again, at most every 5 s. No timer runs:
  * nothing is fetched while no event arrives.
  */
-function useLiveFiles(
-  detail: JobDetail | undefined,
-  job: Job | undefined,
-  refetch: () => Promise<unknown>,
-) {
-  const last = useRef(0)
+function useLiveFiles(job: Job | undefined, refetch: () => Promise<unknown>) {
+  // When the detail was last fetched; null until the first event after mount,
+  // which only starts the clock (the mount itself just fetched).
+  const last = useRef<number | null>(null)
   const done = job?.doneBytes
-  const shown = detail?.job.doneBytes
+  const downloading = job?.state === 'downloading'
   useEffect(() => {
-    if (
-      done === undefined ||
-      shown === undefined ||
-      done === shown ||
-      job?.state !== 'downloading'
-    ) {
+    if (done === undefined || !downloading) {
       return
     }
     const now = Date.now()
+    if (last.current === null) {
+      last.current = now
+      return
+    }
     if (now - last.current < 5000) {
       return
     }
     last.current = now
     void refetch()
-  }, [done, shown, job?.state, refetch])
+  }, [done, downloading, refetch])
 }
 
 function Gone({ onRetry, message }: { onRetry?: () => void; message?: string }) {
@@ -170,8 +161,9 @@ function DetailBody(props: Props & { detail: JobDetail; job: Job }) {
   const finished = isFinished(job.state)
 
   // On a narrow screen the detail replaces the list, so focus moves to it.
+  // The page mounts the pane there only while a job is open (useNarrow).
   useEffect(() => {
-    if (isNarrow()) {
+    if (window.matchMedia(narrowQuery).matches) {
       heading.current?.focus({ preventScroll: true })
       window.scrollTo(0, 0)
     }
@@ -285,6 +277,8 @@ function DetailBody(props: Props & { detail: JobDetail; job: Job }) {
               void actions.remove([job], files).then((removed) => {
                 if (removed) {
                   props.onDeleted()
+                } else {
+                  focusById(`${ids}-delete`)
                 }
               })
             }}

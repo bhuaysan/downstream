@@ -162,7 +162,7 @@ function fileState(file: JobFile, job: Job, running: boolean): [StateKind, strin
     ]
   }
   if (file.doneBytes > 0) {
-    const pct = percent(file.doneBytes / file.sizeBytes)
+    const pct = percent(file.sizeBytes === 0 ? 1 : file.doneBytes / file.sizeBytes)
     if (running) {
       return ['running', `Downloading ${pct}`]
     }

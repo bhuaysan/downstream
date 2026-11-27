@@ -22,6 +22,7 @@ import {
   QueueSkeleton,
   WarningNotices,
 } from './queue/QueueStates'
+import { useNarrow } from './queue/narrow'
 import { useRowHandlers } from './queue/useRowHandlers'
 import { useStateFlash } from './queue/useStateFlash'
 
@@ -48,6 +49,9 @@ export function QueuePage(): JSX.Element {
   const pause = useQueuePause()
   const actions = useJobActions()
   const offline = useConnection() === 'offline'
+  // Narrow screens mount the detail only while a job is open, so a hidden
+  // detail never moves focus or scrolls the list.
+  const narrow = useNarrow()
 
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [focusRequest, setFocusRequest] = useState<string | null>(null)
@@ -60,6 +64,8 @@ export function QueuePage(): JSX.Element {
   const paused = queue.data?.paused ?? false
   const checked = new Set((jobs ?? []).filter((j) => checkedIds.has(j.id)).map((j) => j.id))
   const selected = (jobs ?? []).filter((j) => checked.has(j.id))
+  // Jobs that finished while the delete dialog was open are no longer asked about.
+  const toDelete = deleting.filter((d) => jobs?.some((j) => j.id === d.id))
   const warnings = status.data?.warnings ?? []
   const stopped = (jobs ?? []).filter((j) => j.state === 'paused' && j.pausedReason !== null)
   const shownId = openId ?? currentJob(queue.data)?.id ?? jobs?.[0]?.id ?? null
@@ -91,15 +97,31 @@ export function QueuePage(): JSX.Element {
   }, [])
 
   const backToList = (id: string | null) => {
-    void navigate({ to: '/queue' })
+    // The router would scroll to the top after the row scrolled into view.
+    void navigate({ to: '/queue', resetScroll: false })
     if (id !== null) {
       setFocusedId(id)
       setFocusRequest(id)
     }
   }
 
+  const notices = (
+    <div className="flex flex-col gap-2 [&:not(:empty)]:mb-3">
+      <WarningNotices warnings={warnings} />
+      {paused && <PausedNotice onResume={resume} disabled={offline} />}
+      {stopped.map((job) => (
+        <EnginePausedNotice
+          key={job.id}
+          job={job}
+          disabled={offline}
+          onResume={() => void actions.setPaused([job], false)}
+        />
+      ))}
+    </div>
+  )
+
   if (jobs?.length === 0) {
-    return <QueueEmpty disabled={offline} />
+    return <QueueEmpty disabled={offline} notices={notices} />
   }
 
   const t = totals(jobs ?? [])
@@ -124,18 +146,7 @@ export function QueuePage(): JSX.Element {
             </span>
           )}
         </div>
-        <div className="flex flex-col gap-2 [&:not(:empty)]:mb-3">
-          <WarningNotices warnings={warnings} />
-          {paused && <PausedNotice onResume={resume} disabled={offline} />}
-          {stopped.map((job) => (
-            <EnginePausedNotice
-              key={job.id}
-              job={job}
-              disabled={offline}
-              onResume={() => void actions.setPaused([job], false)}
-            />
-          ))}
-        </div>
+        {notices}
 
         {jobs === undefined ? (
           queue.isError ? (
@@ -169,7 +180,7 @@ export function QueuePage(): JSX.Element {
             <JobList
               jobs={jobs}
               focusedId={focusedId}
-              focusRequest={focusRequest}
+              focusRequest={openId === null ? focusRequest : null}
               onFocused={onFocused}
               openId={shownId}
               openMark={openId !== null ? 'always' : 'wide'}
@@ -195,7 +206,7 @@ export function QueuePage(): JSX.Element {
           openId === null && 'max-[1099px]:hidden',
         )}
       >
-        {shownId !== null && jobs && (
+        {shownId !== null && jobs && (!narrow || openId !== null) && (
           <JobDetailPane
             jobId={shownId}
             queueJob={jobs.find((j) => j.id === shownId)}
@@ -216,12 +227,12 @@ export function QueuePage(): JSX.Element {
       </div>
 
       <DeleteJobsDialog
-        jobs={offline ? [] : deleting}
+        jobs={offline ? [] : toDelete}
         onClose={() => {
           setDeleting([])
         }}
         onConfirm={(deleteFiles) => {
-          const targets = deleting
+          const targets = toDelete
           setDeleting([])
           setCheckedIds(new Set())
           void actions.remove(targets, deleteFiles)

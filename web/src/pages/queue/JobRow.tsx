@@ -60,8 +60,17 @@ export const JobRow = memo(function JobRow(props: Props) {
   const { focusRequested, onFocused } = props
   useEffect(() => {
     if (focusRequested) {
-      document.getElementById(rowLinkId(job.id))?.focus({ preventScroll: true })
-      onFocused()
+      const link = document.getElementById(rowLinkId(job.id))
+      link?.focus({ preventScroll: true })
+      // Back from the detail the list shows at the top: bring the row into view.
+      const row = link?.parentElement?.getBoundingClientRect()
+      if (row && (row.top < 0 || row.bottom > window.innerHeight)) {
+        link?.parentElement?.scrollIntoView({ block: 'center' })
+      }
+      // A hidden list cannot take focus: keep the request until it shows.
+      if (link !== null && document.activeElement === link) {
+        onFocused()
+      }
     }
   }, [focusRequested, onFocused, job.id])
   const [kind, word] = jobStateWord(job, props.queuePaused)
