@@ -1,24 +1,21 @@
-import { useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 
 import { Button } from '../../components/ui/Button'
+import { buttonClasses } from '../../components/ui/buttonClasses'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { Icon } from '../../components/ui/Icon'
+import { Notice } from '../../components/ui/Notice'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { describeFilters, type HistoryFilters } from './historyParams'
 
 export function HistorySkeleton() {
   return (
-    <div
-      className="flex flex-col gap-3 rounded-surface border border-hair p-3"
-      aria-busy="true"
-      aria-label="Loading the history"
-    >
+    <div aria-busy="true" aria-label="Loading the history" className="flex flex-col">
       {Array.from({ length: 8 }, (_, i) => (
-        <div key={i} className="flex items-center gap-4">
+        <div key={i} className="flex h-14 items-center gap-4 border-t border-rise">
           <Skeleton className="h-3.5 flex-1" />
-          <Skeleton className="hidden h-3.5 w-20 sm:block" />
-          <Skeleton className="hidden h-3.5 w-16 sm:block" />
-          <Skeleton className="hidden h-3.5 w-10 md:block" />
+          <Skeleton className="h-3.5 w-20 max-[759px]:hidden" />
+          <Skeleton className="h-3.5 w-14 max-[759px]:hidden" />
+          <Skeleton className="h-3.5 w-24" />
         </div>
       ))}
     </div>
@@ -26,23 +23,16 @@ export function HistorySkeleton() {
 }
 
 export function HistoryEmpty() {
-  const navigate = useNavigate()
   return (
     <EmptyState
-      icon="check"
-      title="Nothing in History yet"
+      title="Finished downloads show up here"
       actions={
-        <Button
-          icon="search"
-          onClick={() => {
-            void navigate({ to: '/' })
-          }}
-        >
-          Go to search
-        </Button>
+        <Link to="/" className={buttonClasses('secondary', 'md')}>
+          Go to Search
+        </Link>
       }
     >
-      Finished downloads show up here. Search for something to get started.
+      Nothing has finished yet.
     </EmptyState>
   )
 }
@@ -50,15 +40,10 @@ export function HistoryEmpty() {
 export function HistoryNoMatches(props: { filters: HistoryFilters; onClear: () => void }) {
   return (
     <EmptyState
-      icon="search"
       title="No entries match"
-      actions={
-        <Button icon="close" onClick={props.onClear}>
-          Clear filters
-        </Button>
-      }
+      actions={<Button onClick={props.onClear}>Show all entries</Button>}
     >
-      Nothing in History has {describeFilters(props.filters)}. Clear the filters to see everything.
+      Nothing in History has {describeFilters(props.filters)}.
     </EmptyState>
   )
 }
@@ -73,23 +58,25 @@ interface ErrorProps {
 
 export function HistoryError({ message, onRetry, onClear }: ErrorProps) {
   return (
-    <div
+    <Notice
       role="alert"
-      className="flex flex-wrap items-center gap-3 rounded-surface border border-fail/40 bg-fail/10 px-4 py-2.5 text-small"
-    >
-      <Icon name="alert" size={14} className="shrink-0 text-fail" />
-      <p className="min-w-0 flex-1">{message}</p>
-      <span className="flex gap-2">
-        {onClear && (
-          <Button size="sm" icon="close" onClick={onClear}>
-            Clear filters
+      state="failed"
+      title="Could not load the history"
+      actions={
+        <>
+          {onClear && (
+            <Button size="sm" variant="outline" onClick={onClear}>
+              Clear filters
+            </Button>
+          )}
+          <Button size="sm" onClick={onRetry}>
+            Try again
           </Button>
-        )}
-        <Button size="sm" icon="retry" onClick={onRetry}>
-          Try again
-        </Button>
-      </span>
-    </div>
+        </>
+      }
+    >
+      {message}
+    </Notice>
   )
 }
 
@@ -99,16 +86,18 @@ export function HistoryMoreError(props: {
   loading: boolean
   onRetry: () => void
 }) {
-  const { message, loading, onRetry } = props
   return (
-    <div role="alert" className="flex flex-wrap items-center justify-center gap-3 text-small">
-      <span className="flex items-center gap-1.5 text-fail">
-        <Icon name="alert" size={14} className="shrink-0" />
-        Older entries could not be loaded: {message}
-      </span>
-      <Button size="sm" icon="retry" loading={loading} onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
+    <Notice
+      role="alert"
+      state="failed"
+      title="Older entries could not be loaded"
+      actions={
+        <Button size="sm" loading={props.loading} onClick={props.onRetry}>
+          Try again
+        </Button>
+      }
+    >
+      {props.message}
+    </Notice>
   )
 }
