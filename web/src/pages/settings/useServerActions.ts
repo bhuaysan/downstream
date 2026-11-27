@@ -1,13 +1,12 @@
-import { useTestServer, useUpdateServer } from '../../api/settingsMutations'
+import { useUpdateServer } from '../../api/settingsMutations'
 import type { Server } from '../../api/types'
 import { useToast } from '../../components/ui/toastContext'
-import { inputFromServer, isPartial } from './serverForm'
+import { inputFromServer } from './serverForm'
 
-/** Actions on saved servers that do not need the form. `servers` is in priority order. */
+/** Reordering saved servers without the form. `servers` is in priority order. */
 export function useServerActions(servers: Server[]) {
   const toast = useToast()
   const update = useUpdateServer()
-  const test = useTestServer()
 
   /** Swaps a server with its neighbour by renumbering priorities to 0..n-1. */
   const move = async (server: Server, delta: -1 | 1) => {
@@ -38,26 +37,5 @@ export function useServerActions(servers: Server[]) {
     }
   }
 
-  const runTest = async (server: Server) => {
-    try {
-      const r = await test.mutateAsync({ id: server.id })
-      toast.show(
-        r.ok
-          ? {
-              tone: isPartial(r, server.connections) ? 'info' : 'success',
-              title: `${server.name} works`,
-              detail: r.message,
-            }
-          : { tone: 'error', title: `${server.name} failed the test`, detail: r.message },
-      )
-    } catch (e) {
-      toast.show({
-        tone: 'error',
-        title: 'The test could not run',
-        detail: e instanceof Error ? e.message : undefined,
-      })
-    }
-  }
-
-  return { move, runTest, testing: test.isPending }
+  return { move }
 }

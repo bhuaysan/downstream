@@ -1,33 +1,37 @@
 import type { ReactNode } from 'react'
 
 import { Button } from '../../components/ui/Button'
-import { Icon } from '../../components/ui/Icon'
+import { Notice } from '../../components/ui/Notice'
 import { Skeleton } from '../../components/ui/Skeleton'
 
-export function SectionHeader(props: { title: string; description: string; actions?: ReactNode }) {
+/** Title, the one action of the section and a short lead under it. */
+export function SectionHead(props: {
+  id: string
+  title: string
+  lead?: ReactNode
+  action?: ReactNode
+}) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div className="flex max-w-[60ch] flex-col gap-1">
-        <h2 className="text-title font-medium">{props.title}</h2>
-        <p className="text-small text-mute">{props.description}</p>
+    <>
+      <div className="mb-1 flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 id={props.id} className="text-title font-medium text-ink">
+          {props.title}
+        </h2>
+        {props.action}
       </div>
-      {props.actions}
-    </header>
+      {props.lead && <p className="mb-4 max-w-[72ch] text-small text-mute">{props.lead}</p>}
+    </>
   )
 }
 
 export function SectionSkeleton({ label }: { label: string }) {
   return (
-    <div
-      className="flex flex-col gap-3 rounded-surface border border-hair p-3"
-      aria-busy="true"
-      aria-label={`Loading ${label}`}
-    >
-      {Array.from({ length: 4 }, (_, i) => (
-        <div key={i} className="flex items-center gap-4">
-          <Skeleton className="h-3.5 flex-1" />
-          <Skeleton className="hidden h-3.5 w-24 sm:block" />
-          <Skeleton className="hidden h-3.5 w-16 md:block" />
+    <div aria-busy="true" aria-label={`Loading ${label}`} className="flex flex-col">
+      {Array.from({ length: 3 }, (_, i) => (
+        <div key={i} className="flex h-16 items-center gap-6 border-t border-rise">
+          <Skeleton className="h-3.5 w-48" />
+          <Skeleton className="h-3.5 w-24 max-[759px]:hidden" />
+          <Skeleton className="ml-auto h-3.5 w-16" />
         </div>
       ))}
     </div>
@@ -36,16 +40,18 @@ export function SectionSkeleton({ label }: { label: string }) {
 
 export function SectionError(props: { what: string; message: string; onRetry: () => void }) {
   return (
-    <div
+    <Notice
       role="alert"
-      className="flex flex-wrap items-center gap-3 rounded-surface border border-fail/40 bg-fail/10 px-4 py-3 text-small"
+      state="failed"
+      title={`Could not load the ${props.what}`}
+      actions={
+        <Button size="sm" icon="retry" onClick={props.onRetry}>
+          Try again
+        </Button>
+      }
     >
-      <Icon name="alert" size={14} className="text-fail" />
-      The {props.what} could not be loaded: {props.message}
-      <Button size="sm" icon="retry" onClick={props.onRetry}>
-        Try again
-      </Button>
-    </div>
+      {props.message}
+    </Notice>
   )
 }
 
@@ -55,12 +61,8 @@ export function FormError({ message }: { message: string | null }) {
     return null
   }
   return (
-    <div
-      role="alert"
-      className="flex items-start gap-2 rounded-surface border border-fail/40 bg-fail/10 px-3 py-2.5 text-small"
-    >
-      <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-fail" />
-      <span>Could not save: {message}</span>
-    </div>
+    <Notice role="alert" state="failed" title="Not saved">
+      {message}
+    </Notice>
   )
 }

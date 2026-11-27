@@ -7,25 +7,27 @@ import { useConnection } from '../../api/useConnection'
 import { Button } from '../../components/ui/Button'
 import { useToast } from '../../components/ui/toastContext'
 import { ConfirmDialog } from './ConfirmDialog'
-import { SectionError, SectionHeader, SectionSkeleton } from './SettingsStates'
+import { SectionError, SectionHead, SectionSkeleton } from './SettingsStates'
 
 /** The port the apps need: the one in the address bar, or the scheme's default. */
 function pagePort(loc: Location): string {
   return loc.port !== '' ? loc.port : loc.protocol === 'https:' ? '443' : '80'
 }
 
+// One value per row, as the apps ask for it: label, value, copy.
 function Row(props: { label: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3">
-      <dt className="w-28 shrink-0 text-small text-mute">{props.label}</dt>
-      <dd className="min-w-0 flex-1 text-small">{props.children}</dd>
-      {props.action}
+    <div className="grid min-h-14 grid-cols-[120px_minmax(0,1fr)_auto] items-center gap-x-4 border-t border-rise py-2 max-[759px]:grid-cols-[minmax(0,1fr)_auto] max-[759px]:gap-y-0.5">
+      <dt className="text-small text-mute max-[759px]:col-span-2">{props.label}</dt>
+      <dd className="min-w-0 text-ink-2">{props.children}</dd>
+      {props.action ?? <span />}
     </div>
   )
 }
 
-function Mono({ children }: { children: ReactNode }) {
-  return <code className="text-small break-all">{children}</code>
+/** A value to type into the app exactly as shown. */
+function Value({ children }: { children: ReactNode }) {
+  return <span className="break-all text-ink">{children}</span>
 }
 
 function useCopy() {
@@ -66,20 +68,20 @@ function CategoryNames() {
       ) : names.length > 0 ? (
         <span className="flex flex-wrap gap-x-3 gap-y-1">
           {names.map((n) => (
-            <Mono key={n}>{n}</Mono>
+            <Value key={n}>{n}</Value>
           ))}
         </span>
       ) : (
         <span className="text-mute">Loading</span>
       )}
-      <p className="mt-1.5 text-label text-mute">
-        Type the category exactly like this in the app. <Mono>*</Mono> is the Default category. A
-        category the app uses must exist here, so add one such as <Mono>tv</Mono> or{' '}
-        <Mono>movies</Mono> under{' '}
+      <p className="mt-1 text-small text-mute">
+        Type the category exactly like this in the app. <Value>*</Value> is the Default category. A
+        category the app uses must exist here, so add one such as <Value>tv</Value> or{' '}
+        <Value>movies</Value> under{' '}
         <Link
           to="/settings/$section"
           params={{ section: 'categories' }}
-          className="text-frost hover:underline"
+          className="text-ink underline decoration-mute underline-offset-3 hover:decoration-current"
         >
           Categories
         </Link>
@@ -111,10 +113,11 @@ export function AppsSection() {
   }
 
   return (
-    <section className="flex flex-1 flex-col gap-4" aria-label="Apps">
-      <SectionHeader
-        title="Sonarr, Radarr and more"
-        description="Sonarr, Radarr, Lidarr and Prowlarr can send releases to Downstream. Add Downstream there as a download client of type SABnzbd, with these values."
+    <section aria-labelledby="apps-h" className="max-w-[1088px]">
+      <SectionHead
+        id="apps-h"
+        title="Apps"
+        lead="Sonarr, Radarr, Lidarr and Prowlarr can send releases to Downstream. Add Downstream there as a download client of type SABnzbd, with these values."
       />
       {query.data === undefined ? (
         query.isError ? (
@@ -128,12 +131,12 @@ export function AppsSection() {
         )
       ) : (
         <>
-          <dl className="divide-y divide-hair rounded-surface border border-hair">
+          <dl className="max-w-[760px]">
             <Row label="Host">
-              <Mono>{window.location.hostname}</Mono>
+              <Value>{window.location.hostname}</Value>
             </Row>
             <Row label="Port">
-              <Mono>{pagePort(window.location)}</Mono>
+              <Value>{pagePort(window.location)}</Value>
             </Row>
             <Row label="Use SSL">{secure ? 'On' : 'Off'}</Row>
             <Row label="URL Base">Leave empty</Row>
@@ -151,20 +154,19 @@ export function AppsSection() {
                 </Button>
               }
             >
-              <Mono>{query.data.apiKey}</Mono>
+              <Value>{query.data.apiKey}</Value>
             </Row>
             <Row label="Category">
               <CategoryNames />
             </Row>
           </dl>
-          <p className="max-w-[60ch] text-small text-mute">
+          <p className="mt-4 max-w-[72ch] text-small text-mute">
             Downstream&apos;s main API key does not work in these apps. This key only opens the
             SABnzbd API and nothing else.
           </p>
-          <div>
+          <div className="mt-4">
             <Button
               variant="danger"
-              icon="retry"
               disabled={offline}
               loading={regenerate.isPending}
               onClick={() => {

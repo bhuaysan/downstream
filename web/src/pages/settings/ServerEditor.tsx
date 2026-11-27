@@ -4,9 +4,12 @@ import { ApiError } from '../../api/client'
 import { useCreateServer, useTestServer, useUpdateServer } from '../../api/settingsMutations'
 import type { Server, ServerTestResult } from '../../api/types'
 import { Button } from '../../components/ui/Button'
+import { Notice } from '../../components/ui/Notice'
 import { useToast } from '../../components/ui/toastContext'
 import { ConfirmDialog } from './ConfirmDialog'
-import { DrawerShell } from './DrawerShell'
+import { EditorForm } from './EditorForm'
+import { OfflineNote } from './OfflineNote'
+import { SaveBar } from './SaveBar'
 import { ServerFields } from './ServerFields'
 import {
   connectionKey,
@@ -16,7 +19,9 @@ import {
   validateServer,
 } from './serverForm'
 import { FormError } from './SettingsStates'
+import { serverProblems, serverStates } from './states'
 import { ServerTestOutcome, TestRunError } from './TestOutcomes'
+import type { InlineEditor } from './useInlineEditor'
 import { useShownErrors } from './useShownErrors'
 import { useTested } from './useTested'
 
@@ -25,13 +30,12 @@ interface Props {
   server: Server | null
   /** Priority for a new server: after all the others. */
   nextPriority: number
-  /** True when this is the first server: priority is hidden then. */
-  first: boolean
   offline: boolean
-  onClose: () => void
+  editor: InlineEditor
+  onDelete: (server: Server) => void
 }
 
-export function ServerDrawer({ server, nextPriority, first, offline, onClose }: Props) {
+export function ServerEditor({ server, nextPriority, offline, editor, onDelete }: Props) {
   const toast = useToast()
   const [initial] = useState(() =>
     server ? draftFromServer(server) : newServerDraft(nextPriority),
@@ -52,6 +56,8 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
   const passes = result?.ok === true || (server?.status === 'ok' && unchanged)
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const saving = create.isPending || update.isPending
+  const target = server?.id ?? 'new'
+  const problem = server ? serverProblems[server.status] : undefined
 
   // The stored password is only used when the saved server is tested by id,
   // so changed details need the password typed again (docs/api.md, open points).
@@ -80,21 +86,26 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
     const done = {
       onSuccess: () => {
         toast.show({ tone: 'success', title: `Saved ${draft.name.trim()}` })
-        onClose()
+        editor.done()
       },
       onError: (e: Error) => {
         setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
       },
     }
     if (server) {
-      update.mutate({ id: server.id, input: serverInput(draft) }, done)
+      // The order is changed with the row's arrows while the editor is open,
+      // so the draft's priority from when it opened may be out of date.
+      update.mutate(
+        { id: server.id, input: { ...serverInput(draft), priority: server.priority } },
+        done,
+      )
     } else {
       create.mutate(serverInput(draft), done)
     }
   }
 
   const submit = () => {
-    if (!shown.submit()) {
+    if (offline || !shown.submit()) {
       return
     }
     if (passes) {
@@ -106,66 +117,69 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
 
   return (
     <>
-      <DrawerShell
-        title={server ? `Edit ${server.name}` : 'Add a server'}
+      <EditorForm
+        id={editor.editorId(target)}
+        label={server ? `Edit ${server.name}` : 'New server'}
         dirty={dirty}
-        offline={offline}
-        onClose={onClose}
-        footer={(close) => (
-          <>
-            <Button onClick={close}>Cancel</Button>
-            <Button
-              variant="primary"
-              type="submit"
-              form="server-form"
-              loading={saving}
-              disabled={offline}
-            >
-              Save
-            </Button>
-          </>
-        )}
+        onDirtyChange={editor.setDirty}
+        onClose={() => {
+          editor.request(null)
+        }}
+        onSubmit={submit}
       >
-        <form
-          id="server-form"
-          noValidate
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            submit()
+        <FormError message={failure} />
+        {server && problem && (
+          <Notice state="failed" title={serverStates[server.status][0]}>
+            {problem}
+          </Notice>
+        )}
+        <ServerFields
+          draft={draft}
+          hasPassword={server?.hasPassword ?? false}
+          showPriority={false}
+          savedConnections={server?.connections}
+          error={shown.error}
+          touch={shown.touch}
+          onChange={setDraft}
+        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <Button loading={test.isPending} disabled={offline || test.isPending} onClick={runTest}>
+            Test connection
+          </Button>
+          {needsPassword && !result && tested.error === null && (
+            <span className="text-small text-mute">
+              Type the password again to test the changed details.
+            </span>
+          )}
+          {tested.error !== null && <TestRunError message={tested.error} />}
+          {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
+        </div>
+        {offline && <OfflineNote />}
+        <SaveBar
+          dirty={dirty}
+          saving={saving}
+          disabled={offline}
+          saveWhenClean={server === null}
+          saveLabel={server ? 'Save server' : 'Add server'}
+          onDiscard={() => {
+            setDraft(initial)
+            setFailure(null)
           }}
-        >
-          <FormError message={failure} />
-          <ServerFields
-            draft={draft}
-            hasPassword={server?.hasPassword ?? false}
-            showPriority={!first}
-            error={shown.error}
-            touch={shown.touch}
-            onChange={setDraft}
-          />
-          <div className="flex flex-col gap-2 border-t border-hair pt-4">
-            <div>
+          start={
+            server && (
               <Button
-                icon="retry"
-                loading={test.isPending}
-                disabled={offline || test.isPending}
-                onClick={runTest}
+                variant="danger"
+                disabled={offline}
+                onClick={() => {
+                  onDelete(server)
+                }}
               >
-                Test connection
+                Delete server
               </Button>
-            </div>
-            {needsPassword && !result && (
-              <p className="text-label text-mute">
-                Type the password again to test the changed details. The stored password is only
-                used for the saved details.
-              </p>
-            )}
-            {tested.error !== null && <TestRunError message={tested.error} />}
-            {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
-          </div>
-        </form>
-      </DrawerShell>
+            )
+          }
+        />
+      </EditorForm>
       <ConfirmDialog
         open={asking}
         title="Save without a working test?"

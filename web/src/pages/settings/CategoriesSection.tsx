@@ -1,31 +1,39 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 
 import { useCategories } from '../../api/queries'
 import { useDeleteCategory } from '../../api/settingsMutations'
 import type { Category } from '../../api/types'
 import { useConnection } from '../../api/useConnection'
-import { Badge } from '../../components/ui/Badge'
-import { Button } from '../../components/ui/Button'
+import { State } from '../../components/ui/State'
 import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { useToast } from '../../components/ui/toastContext'
-import { CategoryDrawer } from './CategoryDrawer'
+import { idGroup } from './categoryForm'
+import { CategoryEditor } from './CategoryEditor'
 import { ConfirmDialog } from './ConfirmDialog'
-import { RowActions } from './RowActions'
-import { SectionError, SectionHeader, SectionSkeleton } from './SettingsStates'
+import { AddButton, EditorRow, EditToggle } from './EditorRow'
+import { NewItemHead } from './NewItemHead'
+import { SectionError, SectionHead, SectionSkeleton } from './SettingsStates'
+import { useInlineEditor } from './useInlineEditor'
 
-type Editing = Category | 'new' | null
+const columns = 5
 
 /** An empty folder puts finished jobs straight into the completed folder. */
-const folderLabel = (c: Category): string => (c.folder === '' ? '(top level)' : c.folder)
+const folderLabel = (c: Category): string => (c.folder === '' ? 'Completed folder' : `${c.folder}/`)
+
+/** "TV" or "Movies, TV": the top-level groups of the mapped ids. */
+function groups(ids: number[]): string {
+  return [...new Set(ids.map(idGroup).filter(Boolean))].join(', ')
+}
 
 export function CategoriesSection() {
   const query = useCategories()
   const toast = useToast()
   const offline = useConnection() === 'offline'
   const remove = useDeleteCategory()
-  const [editing, setEditing] = useState<Editing>(null)
+  const editor = useInlineEditor('categories')
   const [deleting, setDeleting] = useState<Category | null>(null)
   const categories = query.data ?? []
+  const adding = editor.open === 'new'
 
   const confirmDelete = () => {
     const target = deleting
@@ -35,7 +43,9 @@ export function CategoriesSection() {
     }
     remove.mutate(target.id, {
       onSuccess: () => {
-        setEditing(null)
+        if (editor.open === target.id) {
+          editor.done()
+        }
         toast.show({ tone: 'success', title: `Deleted ${target.name}` })
       },
       onError: (e) => {
@@ -45,23 +55,34 @@ export function CategoriesSection() {
   }
 
   return (
-    <section className="flex flex-1 flex-col gap-4" aria-label="Categories">
-      <SectionHeader
+    <section aria-labelledby="categories-h" className="max-w-[1088px]">
+      <SectionHead
+        id="categories-h"
         title="Categories"
-        description="A category picks the folder a finished job moves to and which indexer categories belong to it."
-        actions={
-          <Button
-            variant="primary"
-            icon="plus"
-            disabled={offline || query.data === undefined}
-            onClick={() => {
-              setEditing('new')
-            }}
-          >
+        action={
+          <AddButton editor={editor} disabled={offline || query.data === undefined}>
             Add category
-          </Button>
+          </AddButton>
         }
+        lead="A grab picks its category from the indexer's category. Each category has its own folder under the completed folder."
       />
+      {adding && (
+        <>
+          <NewItemHead
+            label="New category"
+            onClose={() => {
+              editor.request(null)
+            }}
+          />
+          <CategoryEditor
+            key="new"
+            category={null}
+            offline={offline}
+            editor={editor}
+            onDelete={setDeleting}
+          />
+        </>
+      )}
       {query.data === undefined ? (
         query.isError ? (
           <SectionError
@@ -73,89 +94,71 @@ export function CategoriesSection() {
           <SectionSkeleton label="categories" />
         )
       ) : (
-        <Table className={offline ? 'opacity-60' : undefined}>
+        <Table>
           <THead>
             <tr>
-              <Th className="w-full">Name</Th>
-              <Th className="hidden sm:table-cell">Folder</Th>
-              <Th className="hidden md:table-cell">Indexer categories</Th>
-              <Th className="hidden sm:table-cell">Repair and unpack</Th>
-              <Th>
+              <Th className="w-full pl-0">Category</Th>
+              <Th className="max-[759px]:hidden">Folder</Th>
+              <Th className="max-[1099px]:hidden">Indexer categories</Th>
+              <Th className="max-[759px]:hidden">Post-processing</Th>
+              <Th className="pr-0">
                 <span className="sr-only">Actions</span>
               </Th>
             </tr>
           </THead>
           <tbody>
             {categories.map((c) => (
-              <Tr key={c.id}>
-                <Td wrap className="max-w-0 py-2">
-                  <span className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditing(c)
-                      }}
-                      className="truncate text-left font-medium hover:underline"
-                    >
-                      {c.name}
-                    </button>
-                    {c.isDefault && <Badge>Default</Badge>}
-                  </span>
-                  <p className="mt-0.5 truncate text-label text-mute sm:hidden">
-                    {folderLabel(c)} · post-process {c.postProcess ? 'on' : 'off'}
-                  </p>
-                </Td>
-                <Td muted className="hidden sm:table-cell">
-                  {folderLabel(c)}
-                </Td>
-                <Td muted className="hidden md:table-cell">
-                  {c.indexerCategories.length > 0 ? c.indexerCategories.join(', ') : 'None'}
-                </Td>
-                <Td className="hidden sm:table-cell">
-                  <span className={c.postProcess ? undefined : 'text-mute'}>
-                    {c.postProcess ? 'On' : 'Off'}
-                  </span>
-                </Td>
-                <Td className="text-right">
-                  <RowActions
-                    label={`Actions for ${c.name}`}
-                    disabled={offline}
-                    items={[
-                      {
-                        label: 'Edit',
-                        onSelect: () => {
-                          setEditing(c)
-                        },
-                      },
-                      ...(c.isDefault
-                        ? []
-                        : [
-                            {
-                              label: 'Delete…',
-                              onSelect: () => {
-                                setDeleting(c)
-                              },
-                            },
-                          ]),
-                    ]}
-                  />
-                </Td>
-              </Tr>
+              <Fragment key={c.id}>
+                <Tr className="hover:bg-transparent">
+                  <Td wrap className="max-w-0 pl-0">
+                    <span className="block truncate text-ink">{c.name}</span>
+                    {c.isDefault && (
+                      <span className="block text-small text-mute">
+                        Always there; gets anything not matched
+                      </span>
+                    )}
+                    <span className="block truncate text-small text-mute min-[760px]:hidden">
+                      {folderLabel(c)} · {c.postProcess ? 'repair and unpack' : 'kept as downloaded'}
+                    </span>
+                  </Td>
+                  <Td className="text-ink-2 max-[759px]:hidden">{folderLabel(c)}</Td>
+                  <Td wrap className="min-w-52 text-ink-2 max-[1099px]:hidden">
+                    {c.indexerCategories.length > 0 ? (
+                      <>
+                        {c.indexerCategories.join(', ')}
+                        <span className="block text-small text-mute">
+                          {groups(c.indexerCategories)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-mute">None</span>
+                    )}
+                  </Td>
+                  <Td className="max-[759px]:hidden">
+                    <State state={c.postProcess ? 'ok' : 'idle'}>
+                      {c.postProcess ? 'Repair and unpack' : 'Kept as downloaded'}
+                    </State>
+                  </Td>
+                  <Td className="pr-0 text-right">
+                    <EditToggle editor={editor} id={c.id} name={c.name} />
+                  </Td>
+                </Tr>
+                {editor.open === c.id && (
+                  <EditorRow columns={columns}>
+                    <CategoryEditor
+                      category={c}
+                      offline={offline}
+                      editor={editor}
+                      onDelete={setDeleting}
+                    />
+                  </EditorRow>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </Table>
       )}
-      {editing !== null && (
-        <CategoryDrawer
-          key={editing === 'new' ? 'new' : editing.id}
-          category={editing === 'new' ? null : editing}
-          offline={offline}
-          onDelete={setDeleting}
-          onClose={() => {
-            setEditing(null)
-          }}
-        />
-      )}
+      {editor.dialogs}
       <ConfirmDialog
         open={deleting !== null && !offline}
         title={`Delete ${deleting?.name ?? 'this category'}?`}

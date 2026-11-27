@@ -95,12 +95,6 @@ export function categoryCount(caps: IndexerCaps): number {
   return caps.categories.reduce((n, c) => n + 1 + c.subcategories.length, 0)
 }
 
-export const searchTypeLabels = {
-  search: 'Search',
-  'tv-search': 'TV search',
-  'movie-search': 'Movie search',
-} as const
-
 /** "Supports TV and movie search, 42 categories" */
 export function capsSummary(caps: IndexerCaps): string {
   const kinds = [

@@ -1,18 +1,24 @@
 export const sections = [
-  { id: 'servers', label: 'Servers', blurb: 'Where articles are downloaded from' },
-  { id: 'indexers', label: 'Indexers', blurb: 'Where search looks for releases' },
-  { id: 'categories', label: 'Categories', blurb: 'Folders and indexer category mapping' },
-  { id: 'paths', label: 'Paths', blurb: 'Download, completed and watch folders' },
-  { id: 'downloads', label: 'Downloads', blurb: 'Speed limit, cleanup and appearance' },
-  { id: 'apps', label: 'Apps', blurb: 'Connect Sonarr, Radarr, Lidarr and Prowlarr' },
-  { id: 'tools', label: 'Tools', blurb: 'par2, unrar and 7z for repair and unpack' },
+  { id: 'servers', label: 'Servers' },
+  { id: 'indexers', label: 'Indexers' },
+  { id: 'categories', label: 'Categories' },
+  { id: 'paths', label: 'Paths' },
+  { id: 'downloads', label: 'Downloads' },
+  { id: 'apps', label: 'Apps' },
 ] as const
 
 export type SectionId = (typeof sections)[number]['id']
 
-/** The section in /settings/<id>. `explicit` is false on /settings, which shows Servers. */
+/**
+ * The section in /settings/<id>. `explicit` is false on /settings, which
+ * shows Servers on wide screens and the section list on the phone. The tools
+ * live inside Downloads; /settings/tools still leads there.
+ */
 export function sectionFromPath(pathname: string): { id: SectionId; explicit: boolean } {
   const segment = /^\/settings\/([^/]+)/.exec(pathname)?.[1]
+  if (segment === 'tools') {
+    return { id: 'downloads', explicit: true }
+  }
   const found = sections.find((s) => s.id === segment)
   return found ? { id: found.id, explicit: true } : { id: 'servers', explicit: false }
 }
