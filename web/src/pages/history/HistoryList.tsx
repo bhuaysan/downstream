@@ -15,6 +15,8 @@ interface Props {
   disabled: boolean
   /** The entry whose delete confirmation is open. */
   confirmFor: string | null
+  /** The entry a retry (with its stage) or a delete (null stage) is running for. */
+  acting: { id: string; stage: RetryStage | null } | null
   onToggle: (item: HistoryItem) => void
   onConfirmChange: (item: HistoryItem, open: boolean) => void
   onRetry: (item: HistoryItem, stage: RetryStage) => Promise<void>
@@ -34,7 +36,7 @@ export function HistoryList(props: Props) {
   const { items, openId, disabled } = props
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof HTMLElement)) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !(e.target instanceof HTMLElement)) {
       return
     }
     const rowId = e.target.dataset.rowbtn
@@ -71,11 +73,11 @@ export function HistoryList(props: Props) {
       props.onToggle(item)
     } else if (e.key === 'r') {
       const stage = primaryRetry(item.retryStages)
-      if (stage && !disabled) {
+      if (stage && !disabled && props.acting === null) {
         e.preventDefault()
         void props.onRetry(item, stage)
       }
-    } else if (e.key === 'Delete' && !disabled) {
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && !disabled) {
       e.preventDefault()
       if (openId !== item.id) {
         props.onToggle(item)
@@ -124,6 +126,7 @@ export function HistoryList(props: Props) {
                   item={item}
                   disabled={disabled}
                   confirming={props.confirmFor === item.id}
+                  busy={props.acting?.id === item.id ? props.acting : null}
                   onConfirmChange={(next) => {
                     props.onConfirmChange(item, next)
                   }}

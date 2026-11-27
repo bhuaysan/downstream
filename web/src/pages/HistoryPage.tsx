@@ -45,6 +45,21 @@ export function HistoryPage(): JSX.Element {
   const offline = useConnection() === 'offline'
 
   const [confirmFor, setConfirmFor] = useState<string | null>(null)
+  // The entry a retry or delete is running for. Its row or deep link must
+  // not show the queued job the daemon reports while the lists refetch.
+  const [acting, setActing] = useState<{ id: string; stage: RetryStage | null } | null>(null)
+  // Set while a retry or delete runs, before the re-render that shows it.
+  const actingRef = useRef(false)
+  // The open entry that just left the history; its panel stays hidden until
+  // the page has closed it.
+  const [left, setLeft] = useState<string | null>(null)
+  // Back, Forward or a link to another entry closes an open delete question.
+  const [shownId, setShownId] = useState(openId)
+  if (shownId !== openId) {
+    setShownId(openId)
+    setConfirmFor(null)
+    setLeft(null)
+  }
   const headingRef = useRef<HTMLHeadingElement>(null)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
@@ -102,30 +117,40 @@ export function HistoryPage(): JSX.Element {
   const open = (id: string | null) => {
     setConfirmFor(null)
     if (id === null) {
-      void navigate({ to: '/history', search: historySearch(filters) })
+      void navigate({ to: '/history', search: historySearch(filters), resetScroll: false })
     } else {
       void navigate({
         to: '/history/$jobId',
         params: { jobId: id },
         search: historySearch(filters),
+        resetScroll: false,
       })
     }
   }
-  // The entry left the history: close it and put focus somewhere that stays.
-  const gone = () => {
+  // Close the open entry and put focus somewhere that stays.
+  const close = () => {
     open(null)
     headingRef.current?.focus()
   }
-  const retry = async (item: HistoryItem, stage: RetryStage) => {
-    if (await actions.retry(item, stage)) {
-      gone()
+  // One retry or delete at a time; a held key or a double click sends nothing more.
+  const act = async (item: HistoryItem, stage: RetryStage | null, run: () => Promise<boolean>) => {
+    if (actingRef.current) {
+      return
+    }
+    actingRef.current = true
+    setActing({ id: item.id, stage })
+    const done = await run()
+    actingRef.current = false
+    setActing(null)
+    if (done && item.id === openId) {
+      setLeft(item.id)
+      close()
     }
   }
-  const remove = async (item: HistoryItem, deleteFiles: boolean) => {
-    if (await actions.remove([item], deleteFiles)) {
-      gone()
-    }
-  }
+  const retry = (item: HistoryItem, stage: RetryStage) =>
+    act(item, stage, () => actions.retry(item, stage))
+  const remove = (item: HistoryItem, deleteFiles: boolean) =>
+    act(item, null, () => actions.remove([item], deleteFiles))
 
   const nothingYet = items?.length === 0 && !hasFilters(filters)
   const filterProps = {
@@ -162,22 +187,24 @@ export function HistoryPage(): JSX.Element {
         ) : (
           <>
             <StatusChips {...filterProps} />
-            {openId !== null && items !== undefined && !openLoaded && (
-              <HistoryDeepLink
-                key={openId}
-                jobId={openId}
-                disabled={offline}
-                confirming={confirmFor === openId}
-                onConfirmChange={(next) => {
-                  setConfirmFor(next ? openId : null)
-                }}
-                onClose={() => {
-                  open(null)
-                }}
-                onRetry={retry}
-                onDelete={remove}
-              />
-            )}
+            {openId !== null &&
+              items !== undefined &&
+              !openLoaded &&
+              acting?.id !== openId &&
+              left !== openId && (
+                <HistoryDeepLink
+                  key={openId}
+                  jobId={openId}
+                  disabled={offline}
+                  confirming={confirmFor === openId}
+                  onConfirmChange={(next) => {
+                    setConfirmFor(next ? openId : null)
+                  }}
+                  onClose={close}
+                  onRetry={retry}
+                  onDelete={remove}
+                />
+              )}
             {items === undefined ? (
               history.isError ? (
                 <HistoryError
@@ -206,6 +233,7 @@ export function HistoryPage(): JSX.Element {
                   flashing={flashing}
                   disabled={offline}
                   confirmFor={confirmFor}
+                  acting={acting}
                   onToggle={(item) => {
                     open(item.id === openId ? null : item.id)
                   }}

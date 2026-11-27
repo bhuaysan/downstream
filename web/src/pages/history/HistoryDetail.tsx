@@ -18,6 +18,8 @@ interface Props {
   disabled: boolean
   /** The inline delete confirmation is open. */
   confirming: boolean
+  /** A retry (its stage) or a delete (null stage) is running for this entry. */
+  busy: { stage: RetryStage | null } | null
   onConfirmChange: (open: boolean) => void
   onRetry: (stage: RetryStage) => Promise<void>
   onDelete: (deleteFiles: boolean) => Promise<void>
@@ -58,7 +60,9 @@ function averageSpeed(item: HistoryItem, detail: JobDetail | undefined): string 
 
 /** The inline detail under an opened history row. */
 export function HistoryDetail(props: Props) {
-  const { item, disabled } = props
+  const { item, busy } = props
+  // Offline, or a retry or delete already running: nothing else may start.
+  const disabled = props.disabled || busy !== null
   const detail = useJob(item.id).data
   const failed = item.status === 'failed'
   // Holds the "Delete entry…" button, so Cancel can give it focus back.
@@ -96,12 +100,13 @@ export function HistoryDetail(props: Props) {
 
   return (
     <div className="pt-1 pb-7">
-      <StageRoute failedStage={failed ? item.failedStage : null} stages={detail?.stages} />
+      <StageRoute failed={failed} failedStage={item.failedStage} stages={detail?.stages} />
       {failed && (
         <FailureBox
           item={item}
           output={detail?.failureOutput ?? null}
           disabled={disabled}
+          busyStage={busy?.stage ?? null}
           onRetry={props.onRetry}
           deleteButton={deleteButton('md')}
         />
@@ -123,6 +128,7 @@ export function HistoryDetail(props: Props) {
       {props.confirming && (
         <DeleteConfirm
           disabled={disabled}
+          deleting={busy !== null && busy.stage === null}
           onCancel={() => {
             props.onConfirmChange(false)
             deleteRef.current?.querySelector('button')?.focus()
@@ -138,18 +144,12 @@ function FailureBox(props: {
   item: HistoryItem
   output: string | null
   disabled: boolean
+  busyStage: RetryStage | null
   onRetry: (stage: RetryStage) => Promise<void>
   deleteButton: ReactNode
 }) {
   const { item, output, disabled } = props
   const { word, text } = splitReason(item)
-  const [busy, setBusy] = useState<RetryStage | null>(null)
-  const retry = (stage: RetryStage) => {
-    setBusy(stage)
-    void props.onRetry(stage).finally(() => {
-      setBusy(null)
-    })
-  }
   return (
     <div className="mb-5 surface-rise rounded-surface px-5 py-4 max-[759px]:px-4">
       <State state="failed" className="mb-1.5 text-body font-medium text-ink">
@@ -163,10 +163,10 @@ function FailureBox(props: {
         {item.retryStages.map((stage) => (
           <Button
             key={stage}
-            loading={busy === stage}
-            disabled={disabled || busy !== null}
+            loading={props.busyStage === stage}
+            disabled={disabled}
             onClick={() => {
-              retry(stage)
+              void props.onRetry(stage)
             }}
           >
             {retryLabels[stage]}
@@ -184,7 +184,11 @@ function FailureBox(props: {
           <summary className="w-max cursor-pointer rounded-part text-mute hover:text-ink">
             Tool output
           </summary>
-          <pre className="mt-2 max-h-72 overflow-auto rounded-control bg-deep px-3.5 py-3 font-sans text-small text-ink-2 [overflow-wrap:anywhere] whitespace-pre-wrap">
+          <pre
+            tabIndex={0}
+            aria-label="Tool output"
+            className="mt-2 max-h-72 overflow-auto rounded-control bg-deep px-3.5 py-3 font-sans text-small text-ink-2 [overflow-wrap:anywhere] whitespace-pre-wrap"
+          >
             {output}
           </pre>
         </details>
@@ -241,11 +245,11 @@ function CopyPath({ path }: { path: string }) {
 
 function DeleteConfirm(props: {
   disabled: boolean
+  deleting: boolean
   onCancel: () => void
   onDelete: (deleteFiles: boolean) => Promise<void>
 }) {
   const [withFiles, setWithFiles] = useState(false)
-  const [busy, setBusy] = useState(false)
   const cancelRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     cancelRef.current?.focus()
@@ -273,13 +277,10 @@ function DeleteConfirm(props: {
       <Button
         size="sm"
         variant="danger"
-        loading={busy}
+        loading={props.deleting}
         disabled={props.disabled}
         onClick={() => {
-          setBusy(true)
-          void props.onDelete(withFiles).finally(() => {
-            setBusy(false)
-          })
+          void props.onDelete(withFiles)
         }}
       >
         Delete entry

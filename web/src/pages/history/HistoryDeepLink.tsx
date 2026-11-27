@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 
+import { ApiError } from '../../api/client'
 import { useJob } from '../../api/queries'
 import type { HistoryItem, JobDetail, RetryStage } from '../../api/types'
 import { Button } from '../../components/ui/Button'
@@ -24,7 +25,9 @@ function itemFromDetail(detail: JobDetail): HistoryItem {
     status: failed ? 'failed' : 'completed',
     sizeBytes: job.sizeBytes,
     finishedAt: last?.startedAt ?? job.addedAt,
-    durationSeconds: stages.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0),
+    // Only the stages that worked: a retried job's closed "failed" stage
+    // lasts as long as it sat in the history.
+    durationSeconds: work.reduce((sum, s) => sum + (s.durationSeconds ?? 0), 0),
     outputPath: detail.outputPath,
     failureReason: detail.failureReason,
     failedStage: failed ? (work.at(-1)?.stage ?? null) : null,
@@ -62,30 +65,56 @@ export function HistoryDeepLink(props: Props) {
       Close
     </Button>
   )
-  if (job.isError || !isFinished(job.data.job.state)) {
-    const inQueue = job.data !== undefined
+  if (job.isError) {
+    const gone = job.error instanceof ApiError && job.error.status === 404
     return (
       <div className="mb-6">
         <Notice
           role="alert"
-          state={inQueue ? 'running' : 'failed'}
-          title={inQueue ? 'Still in the queue' : 'Not in the history'}
+          state="failed"
+          title={gone ? 'Not in the history' : 'Could not load the entry'}
           actions={
             <>
-              {inQueue && (
-                <Link
-                  to="/queue/$jobId"
-                  params={{ jobId: props.jobId }}
-                  className={buttonClasses('secondary', 'sm')}
+              {!gone && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    void job.refetch()
+                  }}
                 >
-                  Open in Queue
-                </Link>
+                  Try again
+                </Button>
               )}
               {close}
             </>
           }
         >
-          {inQueue ? 'This job has not finished yet.' : job.error.message}
+          {job.error.message}
+        </Notice>
+      </div>
+    )
+  }
+  if (!isFinished(job.data.job.state)) {
+    return (
+      <div className="mb-6">
+        <Notice
+          role="status"
+          state="running"
+          title="Still in the queue"
+          actions={
+            <>
+              <Link
+                to="/queue/$jobId"
+                params={{ jobId: props.jobId }}
+                className={buttonClasses('secondary', 'sm')}
+              >
+                Open in Queue
+              </Link>
+              {close}
+            </>
+          }
+        >
+          This job has not finished yet.
         </Notice>
       </div>
     )
@@ -108,6 +137,8 @@ export function HistoryDeepLink(props: Props) {
         item={item}
         disabled={props.disabled}
         confirming={props.confirming}
+        // The page hides this panel while a retry or delete runs for it.
+        busy={null}
         onConfirmChange={props.onConfirmChange}
         onRetry={(stage) => props.onRetry(item, stage)}
         onDelete={(files) => props.onDelete(item, files)}

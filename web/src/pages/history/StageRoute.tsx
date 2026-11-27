@@ -15,7 +15,8 @@ const route: JobState[] = [
 ]
 
 interface Props {
-  /** The stage the job failed in; null for a completed job. */
+  failed: boolean
+  /** The stage a failed job failed in; null when none was recorded. */
   failedStage: JobState | null
   /** Stage times from the job detail; undefined while it loads. */
   stages: StageTiming[] | undefined
@@ -44,10 +45,12 @@ function noteFor(times: Map<JobState, number> | undefined, stage: JobState): str
  * the first depth step with their times, the stage it failed in red, the
  * rest as plain track. On the phone only the failed stage keeps its words.
  */
-export function StageRoute({ failedStage, stages }: Props) {
+export function StageRoute({ failed: jobFailed, failedStage, stages }: Props) {
   const times = stages ? timeByStage(stages) : undefined
-  const failedAt = failedStage ? route.indexOf(failedStage) : -1
-  const end = failedAt >= 0 ? failedAt : route.length
+  const failedAt = jobFailed && failedStage ? route.indexOf(failedStage) : -1
+  // A failure in a stage the route does not show (none recorded, or paused)
+  // marks no stage as passed, so the bar never claims the job completed.
+  const end = failedAt >= 0 ? failedAt : jobFailed ? 0 : route.length
   return (
     <ol aria-label="Stages" className="mt-3 mb-5 grid grid-cols-7 gap-[3px] max-[759px]:gap-0.5">
       {route.map((stage, i) => {

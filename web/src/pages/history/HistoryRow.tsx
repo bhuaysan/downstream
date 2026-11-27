@@ -17,7 +17,7 @@ interface Props {
   onToggle: () => void
 }
 
-const exactTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const exactTime = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 
 export function HistoryRow({ item, open, flash, detailId, onToggle }: Props) {
   const failed = item.status === 'failed'
