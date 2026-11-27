@@ -8,7 +8,7 @@ import { finishedLabel } from './finishedLabel'
 /** The column grid shared by the header and the rows. Below 1100 px the category moves
  *  under the name, so the table fits beside the filter column; one column on the phone. */
 export const rowGrid =
-  'grid grid-cols-[minmax(0,1fr)_96px_72px_132px_120px] items-center gap-x-4 max-[1099px]:grid-cols-[minmax(0,1fr)_72px_112px_112px] max-[759px]:grid-cols-[minmax(0,1fr)_auto] max-[759px]:gap-x-3'
+  'grid grid-cols-[minmax(0,1fr)_96px_72px_132px_120px] items-center gap-x-4 max-[1099px]:grid-cols-[minmax(0,1fr)_72px_132px_120px] max-[759px]:grid-cols-[minmax(0,1fr)_auto] max-[759px]:gap-x-3'
 
 interface Props {
   item: HistoryItem
