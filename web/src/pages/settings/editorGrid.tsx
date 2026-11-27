@@ -1,6 +1,7 @@
 import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
 
 import { Input } from '../../components/ui/Field'
+import { Icon } from '../../components/ui/Icon'
 
 // The editor grid from the prototype: six columns where the form is wide,
 // two where it is narrow (phone, first-run steps). A container query, so the
@@ -35,32 +36,9 @@ export function SecretInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, '
           }}
           className="absolute top-1 right-1 inline-flex size-8 items-center justify-center rounded-control text-mute transition-colors hover:text-ink"
         >
-          <EyeIcon crossed={shown} />
+          <Icon name={shown ? 'eyeOff' : 'eye'} />
         </button>
       )}
     </span>
-  )
-}
-
-// The eye from the prototype. Not in the shared icon set (components/ui is
-// another task's area in this wave), so it lives with its only user.
-function EyeIcon({ crossed }: { crossed: boolean }) {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z" />
-      <circle cx="8" cy="8" r="1.75" />
-      {crossed && <path d="M2.5 13.5l11-11" />}
-    </svg>
   )
 }

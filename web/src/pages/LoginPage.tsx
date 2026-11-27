@@ -6,6 +6,7 @@ import { useAuthStore } from '../api/auth'
 import { useApi } from '../api/useApi'
 import { Button } from '../components/ui/Button'
 import { Field, Input } from '../components/ui/Field'
+import { Icon } from '../components/ui/Icon'
 import { SoloHeading, SoloLayout } from './onboarding/SoloLayout'
 
 function loginError(err: unknown): string {
@@ -106,7 +107,7 @@ export function LoginPage() {
                 }}
                 className="absolute top-1 right-1 inline-flex size-8 items-center justify-center rounded-control text-mute transition-colors hover:text-ink pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-10"
               >
-                <EyeIcon />
+                <Icon name="eye" />
               </button>
             </div>
           )}
@@ -122,26 +123,5 @@ export function LoginPage() {
         </div>
       </form>
     </SoloLayout>
-  )
-}
-
-// The eye of the prototype's show-key button; the label and aria-pressed say
-// which way it toggles.
-function EyeIcon() {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
-      <circle cx="12" cy="12" r="2.5" />
-    </svg>
   )
 }

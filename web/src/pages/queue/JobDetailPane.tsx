@@ -1,12 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 
 import { useJob, useServers } from '../../api/queries'
 import type { Job, JobDetail } from '../../api/types'
 import { isRunning, runLine } from '../../components/shell/jobView'
 import { Button } from '../../components/ui/Button'
 import { Checkbox } from '../../components/ui/Choice'
-import { Icon } from '../../components/ui/Icon'
 import { Notice } from '../../components/ui/Notice'
 import { Skeleton } from '../../components/ui/Skeleton'
 import { useJobActions } from '../../components/useJobActions'
@@ -52,11 +51,10 @@ export function JobDetailPane(props: Props) {
       <Button
         size="sm"
         variant="outline"
+        icon="back"
         onClick={props.onBack}
         className="mb-3 min-[1100px]:hidden"
       >
-        {/* ui/Icon has no back arrow yet: a turned chevron stands in. */}
-        <Icon name="chevronRight" size={14} className="rotate-180" />
         Back to queue
       </Button>
       {query.data && (queueJob || isFinished(query.data.job.state)) ? (
@@ -150,10 +148,11 @@ function DetailBody(props: Props & { detail: JobDetail; job: Job }) {
   const [confirming, setConfirming] = useState(false)
   const [withFiles, setWithFiles] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
-  // ui/Button takes no ref: the two confirm buttons are found by id to move focus.
-  const ids = useId()
-  const focusById = (id: string) => {
-    requestAnimationFrame(() => document.getElementById(id)?.focus())
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  // The confirm group mounts or unmounts with this render: focus moves after it.
+  const focusLater = (button: RefObject<HTMLButtonElement | null>) => {
+    requestAnimationFrame(() => button.current?.focus())
   }
   const running = isRunning(job, queuePaused)
   const place = placeInLine(job, props.jobs)
@@ -189,7 +188,7 @@ function DetailBody(props: Props & { detail: JobDetail; job: Job }) {
   const closeConfirm = () => {
     setConfirming(false)
     setWithFiles(false)
-    focusById(`${ids}-delete`)
+    focusLater(deleteButton)
   }
 
   return (
@@ -229,14 +228,14 @@ function DetailBody(props: Props & { detail: JobDetail; job: Job }) {
               Move to top
             </Button>
             <Button
-              id={`${ids}-delete`}
+              ref={deleteButton}
               size="sm"
               variant="outline"
               disabled={disabled}
               aria-expanded={confirming}
               onClick={() => {
                 setConfirming(true)
-                focusById(`${ids}-cancel`)
+                focusLater(cancelButton)
               }}
             >
               Delete…
@@ -278,14 +277,14 @@ function DetailBody(props: Props & { detail: JobDetail; job: Job }) {
                 if (removed) {
                   props.onDeleted()
                 } else {
-                  focusById(`${ids}-delete`)
+                  focusLater(deleteButton)
                 }
               })
             }}
           >
             Delete job
           </Button>
-          <Button id={`${ids}-cancel`} size="sm" variant="ghost" onClick={closeConfirm}>
+          <Button ref={cancelButton} size="sm" variant="ghost" onClick={closeConfirm}>
             Cancel
           </Button>
         </div>

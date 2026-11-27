@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 
 import { cn } from '../../lib/cn'
 import { buttonClasses, type Size, type Variant } from './buttonClasses'
@@ -6,6 +6,8 @@ import { Icon, type IconName } from './Icon'
 import { Kbd } from './Kbd'
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
+  /** React 19 passes ref as a prop; it lands on the <button>. */
+  ref?: Ref<HTMLButtonElement>
   variant?: Variant
   size?: Size
   icon?: IconName
