@@ -2,56 +2,138 @@
 
 Downstream is a self-hosted Usenet downloader: one Go binary with the web UI built in.
 
-You add your news servers (for example Eweka) and Newznab indexers in the UI. Downstream searches every indexer at once, downloads the NZB, decodes yEnc, repairs with par2 and unpacks rar/7z archives.
+You add your news servers (for example Eweka) and Newznab indexers in the UI. Downstream searches every indexer at once, downloads the NZB you pick, decodes yEnc, repairs with par2 and unpacks rar/7z archives into a folder per category.
 
-> **Status:** early development. Only the scaffold (milestone M0) exists: the daemon starts, serves an empty UI shell and answers `GET /api/health`. See [ROADMAP.md](ROADMAP.md) for what comes next.
+## Features
 
-## Requirements
+- **Search across all indexers** with one query language: `the expanse s02 res:1080p -hevc`. Results stream in per indexer, duplicates are merged, and facets narrow them down. If one indexer fails or times out, you still get the others' results. Syntax: [docs/search-syntax.md](docs/search-syntax.md).
+- **Several news servers with failover.** Servers are tried by priority. An article missing on one server (NNTP 430) is fetched from the next, so a backup block account fills the gaps.
+- **Resume.** Progress is saved every 2 seconds. After a normal stop nothing is downloaded twice.
+- **Smart par2.** Recovery volumes are held back and fetched only when a repair needs them, and only as many as it needs.
+- **Post-processing** with `par2`, `unrar` and `7z`: verify, repair, extract (nested archives too), clean up, move.
+- **Categories and folders**, a watch folder for NZB files, a speed limit, a history with retry.
+- **Live UI.** Queue, history and search update over server-sent events. Works on desktop and phone, light and dark.
 
-- Go (version in `go.mod`)
+## Quick start with Docker
+
+The image contains `par2`, `unrar` and `7z`. Build it and start the example compose file:
+
+```sh
+make docker
+cp docker-compose.example.yml docker-compose.yml
+mkdir -p data downloads
+sudo chown 1000:1000 data downloads
+docker compose up -d
+```
+
+Then open <http://localhost:8080>.
+
+- The container runs as uid/gid `1000:1000`, so the host folders `./data` and `./downloads` must be writable for uid 1000. That is what the `chown` above is for; skip it if your own user already has uid 1000.
+- `/data` holds the database, the API key and, by default, the download folders.
+- `/downloads` is there for finished downloads you want outside the data folder. Pick for example `/downloads/complete` as the completed folder in **Settings → Paths**.
+- To set your own API key instead of a generated one, add `DOWNSTREAM_API_KEY` (at least 16 characters) to the service's `environment`.
+
+`make docker` tags the image as `downstream:<git version>` and `downstream:latest`.
+
+## Quick start from source
+
+You need:
+
+- Go (the version in [go.mod](go.mod))
 - Node.js and pnpm, to build the web UI
-- `par2`, `unrar` and `7z` on `PATH` (needed from milestone M3 on)
-
-## Build and run
+- `par2`, `unrar` and `7z` on `PATH`. Without them Downstream still downloads, but the stage that needs a missing tool cannot run.
 
 ```sh
 make build
 ./bin/downstream
 ```
 
-Then open <http://localhost:8080>.
+Then open <http://localhost:8080>. Downstream creates `./data` in the working directory.
 
-On the first start Downstream creates `./data` and writes a random API key to `data/api_key`. API clients send it in the `X-Api-Key` header. `/api/health` works without a key.
+## First run
+
+1. **Log in.** The browser asks for the API key once. On the first start Downstream writes a random key to `data/api_key` (in Docker: `./data/api_key` on the host), unless you set one with `DOWNSTREAM_API_KEY` or `api_key` in `config.yaml`:
+
+   ```sh
+   cat data/api_key
+   ```
+
+   The browser then keeps a session cookie for 30 days. Changing the API key logs out every browser.
+
+2. **Add a news server.** With no server configured, the UI opens the setup screens. Enter host, port, TLS, user name, password and the number of connections, and press "Test connection".
+3. **Add an indexer.** Name, URL and API key. If you paste a URL that contains `apikey=`, the key is moved into its own field. "Test" shows which search types and categories the indexer supports. You can skip this step and add NZB files by hand.
+
+Further servers go into **Settings → Servers**. Give a backup or block account a higher priority number than your main server: lower numbers are tried first.
+
+API clients (scripts, other tools) send the key in the `X-Api-Key` header instead of logging in. `GET /api/health` works without a key. The REST and SSE API is described in [docs/api.md](docs/api.md).
+
+## Where downloads go
+
+| Folder | Default | What is in it |
+| --- | --- | --- |
+| Incomplete | `<data dir>/incomplete` | Jobs while they download and post-process, and failed jobs (kept for retry) |
+| Completed | `<data dir>/complete` | Finished jobs, in `<category folder>/<job name>` |
+| Watch | off | NZB files dropped here are added to the queue |
+
+Change them in **Settings → Paths**. Paths must be absolute. The incomplete folder can only be moved while the queue is empty.
 
 ## Configuration
 
-Startup settings come from `config.yaml` in the working directory, if it exists. Copy [config.example.yaml](config.example.yaml) to start. Every setting can also be set through an environment variable:
+Servers, indexers, categories and download folders are stored in the database (`data/downstream.db`) and edited in the UI. Only startup settings live in `config.yaml`, which Downstream reads from the working directory if it exists. Copy [config.example.yaml](config.example.yaml) to start.
 
-| Setting     | Environment variable   | Default  |
-| ----------- | ---------------------- | -------- |
-| `listen`    | `DOWNSTREAM_LISTEN`    | `:8080`  |
-| `data_dir`  | `DOWNSTREAM_DATA_DIR`  | `./data` |
-| `api_key`   | `DOWNSTREAM_API_KEY`   | generated |
-| `log_level` | `DOWNSTREAM_LOG_LEVEL` | `info`   |
+| Setting | Environment variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `listen` | `DOWNSTREAM_LISTEN` | `:8080` | Address of the web UI and API |
+| `data_dir` | `DOWNSTREAM_DATA_DIR` | `./data` | Database, API key, default download folders |
+| `api_key` | `DOWNSTREAM_API_KEY` | generated in `<data dir>/api_key` | At least 16 characters, no whitespace |
+| `log_level` | `DOWNSTREAM_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `tools.par2` | `DOWNSTREAM_PAR2` | `par2` on `PATH` | Path of par2 |
+| `tools.unrar` | `DOWNSTREAM_UNRAR` | `unrar` on `PATH` | Path of unrar |
+| `tools.sevenzip` | `DOWNSTREAM_7Z` | `7z`, then `7zz` on `PATH` | Path of 7-Zip |
 
-Environment variables win over the file. The flags `--config <path>` and `--data-dir <dir>` win over both.
+- Environment variables win over the file. An empty variable is ignored, so an unset `${VAR}` in a compose file does not wipe a value.
+- The flags `--config <path>` and `--data-dir <dir>` win over both. A file given with `--config` must exist; the default `config.yaml` is optional.
+- Unknown keys in `config.yaml` are an error, so a typo does not go unnoticed.
+- Tools are looked up once at startup. **Settings → Tools** shows what was found. After installing a tool, restart Downstream.
 
-Servers, indexers, categories and paths are not in `config.yaml`. They are stored in the database and edited in the UI.
+`downstream --version` prints `downstream <version>` and exits. `make build` takes the version from `git describe`.
+
+## Behind a reverse proxy
+
+Downstream does not terminate TLS. If you put nginx or Caddy in front of it:
+
+- Pass the original `Host` header (`proxy_set_header Host $host;` in nginx; Caddy's `reverse_proxy` does it by default). Downstream blocks writes from other websites by comparing the browser's `Origin` with `Host`; with a rewritten `Host`, every save in the UI fails with 403.
+- Live updates use server-sent events on `/api/events`. Downstream sends `X-Accel-Buffering: no`, so nginx does not buffer them; with another proxy, make sure it does not buffer that path either.
+- Downstream does not read `X-Forwarded-Proto`, so the session cookie is not marked `Secure`. The browser only sends it over the proxy's HTTPS anyway.
 
 ## Development
 
-First set up the git hooks once per clone (see [CLAUDE.md](CLAUDE.md)):
+Set up the git hooks once per clone (details in [CLAUDE.md](CLAUDE.md)):
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
-| Command      | What it does                                                |
-| ------------ | ----------------------------------------------------------- |
-| `make dev`   | Go server with live reload plus the Vite dev server on :5173 |
-| `make build` | Web build, then `go build` to `bin/downstream`               |
-| `make test`  | `go test -race ./...`                                        |
-| `make lint`  | `go vet`, golangci-lint, TypeScript check and ESLint          |
-| `make web`   | Web build only                                               |
+| Command | What it does |
+| --- | --- |
+| `make dev` | Go server with live reload plus the Vite dev server on :5173 |
+| `make build` | Web build, then `go build` to `bin/downstream` |
+| `make test` | `go test -race ./...` |
+| `make lint` | `go vet`, golangci-lint, TypeScript check and ESLint |
+| `make web` | Web build only |
+| `make docker` | Build the Docker image |
+| `make e2e` | End-to-end test against the container (needs Docker and the image from `make docker`) |
 
-During `make dev`, open the Vite server at <http://localhost:5173>. It proxies `/api` to the daemon on :8080.
+During `make dev`, open the Vite server at <http://localhost:5173>. It proxies `/api` to the daemon on :8080. `pnpm -C web dev:mock` runs the UI on mock data at <http://localhost:5181>, without a daemon.
+
+Tests never touch the real network: NNTP is faked with `internal/nntp/nntptest`, Newznab with `httptest`. Tests that need `par2`, `unrar` or `7z` are skipped when the tool is not installed.
+
+## Docs
+
+- [docs/architecture.md](docs/architecture.md): packages, the life of a job, search, API and auth
+- [docs/search-syntax.md](docs/search-syntax.md): the query language
+- [docs/api.md](docs/api.md): REST and SSE contract
+- [docs/postproc.md](docs/postproc.md): verify, repair, extract, clean up, move
+- [docs/search.md](docs/search.md): indexers, fan-out, dedupe, ranking
+- [DESIGN.md](DESIGN.md): the UI design system
+- [ROADMAP.md](ROADMAP.md): what is done and what is next

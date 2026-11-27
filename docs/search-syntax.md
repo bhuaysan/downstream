@@ -27,7 +27,7 @@ How a parsed query is turned into Newznab requests, and how results are matched 
 | `imdb:` | `imdb:tt3230854` | IMDb id |
 | `year:` | `year:2017` | Release year |
 
-`source:`, `hdr:` and `audio:` are not in the M4 roadmap list but the D1 UI already offers them (operator completion and facets), so the parser supports them.
+`source:`, `hdr:` and `audio:` go beyond the operator list in the roadmap. The UI offers them in operator completion and facets, so the parser supports them too.
 
 All parts combine with AND. Several **positive** values of the same value operator (`res`, `source`, `codec`, `hdr`, `audio`, `group`, `cat`, `indexer`) combine with OR, whether they are written as a list (`res:1080p,2160p`) or repeated (`res:1080p res:2160p`): picking two facet values of one kind adds two operators, and the user means "either".
 
@@ -101,7 +101,7 @@ age:<N   age:<=N   age:>N   age:>=N   age:N-M
 
 - `N` is a whole number followed by a unit: `h` (hour), `d` (day), `w` (7 days), `m` (30 days), `y` (365 days). `age:<7d` means posted less than 7 days ago; `age:>30d` means older than 30 days.
 - Problems mirror `size:`: `age: needs a number with a unit, like 7d.`, `age: needs <, > or a range, like age:<7d or age:1d-7d.`, `age: the first number must be the smaller one.` Repeats narrow each other like `size:`.
-- Mapping: an upper age limit (`<`, `<=`, the end of a range) is sent as Newznab `maxage` in whole days, rounded up, and also filtered locally to the hour. A lower limit is local only. `Query.Age` is in seconds; the local filter compares to the second. Age is measured from the result's post date (search.md, "Dedupe": the earliest post date of the sources).
+- Mapping: an upper age limit (`<`, `<=`, the end of a range) is sent as Newznab `maxage` in whole days, rounded up, and also filtered locally. A lower limit is local only. `Query.Age` is in seconds; the local filter compares whole seconds. Age is measured from the result's post date (search.md, "Dedupe": the earliest post date of the sources).
 
 ### `cat:`
 
@@ -229,11 +229,11 @@ Decisions for cases the rules above leave open. Tests pin them.
 - **Order of checks** for an operator token: unknown name (free text) → empty value (dropped) → negation not allowed (excluded word) → the value itself. So `-size:` gets only the empty-value problem and `-size:abc` only the negation problem.
 - **Operator names in messages** are lowercased (`RES:` → `res: needs a value, like res:1080p.`). The example in an empty-value message is the first example of that operator in the overview table (`size:>2gb`, `age:<7d`, `cat:tv`, `res:1080p`, `source:bluray`, `codec:x265`, `hdr:dv`, `audio:atmos`, `group:NTb`, `indexer:kestrel`, `season:2`, `ep:5`, `imdb:tt3230854`, `year:2017`).
 - **Values in messages** are quoted as typed (case kept, without the surrounding quotes of a quoted value): `res:999P` → `"999P" is not a resolution. …`. A negated marker is named as typed: `-S02E05` → `S02E05 cannot be negated.`
-- **Operator form:** the name is everything before the first `:`. `a:b:c` is the operator `a` with the value `b:c`; `12:30` (name not letters) is a word. A `"` is special only at the start of a token or of an operator value; inside a word (`foo"bar`) it is an ordinary character.
+- **Operator form:** the name is everything before the first `:`. `a:b:c` is the operator `a` with the value `b:c`; `12:30` (name not letters) is a word. The value of an unknown operator is never read as quoted: its token ends at the next whitespace, so `foo:"a b"` is the free text `foo:"a` (problem on that span) followed by the word `b"`. A `"` is special only at the start of a token or of an operator value; inside a word (`foo"bar`) it is an ordinary character.
 - **Lists:** only an unquoted value of a list operator (`res`, `source`, `codec`, `hdr`, `audio`, `group`, `cat`, `indexer`) is split at `,`. Empty items (`res:1080p,`, `res:1080p,,720p`) are skipped without a problem; a value with no non-empty item (`res:,`) is an empty value. A quoted value is one item (`group:"A, B"`). Other operators do not split (`size:1gb,2gb` is not a number).
 - **Duplicates:** values are kept once per include and exclude list, in first-seen order (`res:1080p res:1080` is one `1080p`; `res:sd` adds `480p` then `576p`). `cat:` values are one `CategoryValue` per written value (`cat:uhd,5040` is two), and equal ones are kept once. Free-text terms are not deduplicated. The same value in the include and the exclude list is not a problem.
-- **Quotes:** an empty phrase (`""`, `-""`) is dropped without a problem. An unterminated quote (`"`, `res:"`) reports `Missing closing quote.` with a span to the end of the query (trailing whitespace included); if the value is then empty, the empty-value problem is reported as well, on the same span.
-- **`group:`** with a value whose `opnorm` is empty (`group:---`) is an empty value.
+- **Quotes:** an empty phrase (`""`, `-""`) is dropped without a problem. A quoted operator value with only whitespace (`size:" "`) is an empty value. An unterminated quote (`"`, `res:"`) reports `Missing closing quote.` with a span to the end of the query (trailing whitespace included); if the value is then empty, the empty-value problem is reported as well, on the same span.
+- **`group:`** with a value whose `opnorm` is empty (`group:---`) is an empty value. In a list, such an item is skipped like an empty one (`group:ntb,---` is `ntb`, no problem).
 - **`size:`** numbers are `digits` or `digits.digits` with a unit right after (`2gb`, `1.5GB`; not `.5gb`, `2.gb`, `2 gb`). Both ends of a range need a unit (`size:1-4gb` is not a number); the range is split at the first `-`. Arithmetic is exact: a lower bound is the byte value rounded down (`>N` then adds one), an upper bound is rounded up (`<N` then subtracts one); `size:>1.1k` is min 1127, `size:<1.1k` max 1126. The start-above-end check compares the exact values. A value above the int64 range is not a number.
 - **`age:`** units are case-insensitive (`7D`). `<N` is max `N−1` seconds, `>N` is min `N+1`. Values above the int64 range are not a number.
 - **`season:` and `ep:`** take 1–4 digits (0–9999), like the marker. A marker is applied whole or not at all: when its season or episode conflicts, the marker is dropped with the season message (or the episode message when only the episode conflicts). Conflict messages print plain numbers (`season: is already set to 2.`), `imdb` as `tt` + digits, `year` as four digits.
@@ -251,6 +251,15 @@ Decisions for cases the rules above leave open. Tests pin them.
 
 - The positive words and phrases are sent as `q`, joined by spaces, in query order (phrases without quotes). Excluded words are never sent; Newznab has no standard exclude syntax.
 - Locally, the title is normalized like the query (rule 6) into a token list. Every positive word must be one of the tokens; every phrase (and every multi-token word like `spider-man`) must appear as consecutive tokens; no excluded word or phrase may appear.
+
+## Results with missing values
+
+A result whose title or attributes do not give a value is treated as "unknown", and unknown never satisfies a filter that asks for a value:
+
+- `size:` fails for a result without a size; `age:` fails for a result without a post date. A post date in the future counts as age 0.
+- `res:`, `source:`, `codec:`, `hdr:`, `audio:` and `group:`: a result without a parsed value fails a positive filter and passes a negated one.
+- `season:`, `ep:` and `year:` fail when the release name has no such value.
+- `imdb:` is the exception: a result whose sources carry no `imdb` attribute passes (see `imdb:` above).
 
 ## Examples
 
