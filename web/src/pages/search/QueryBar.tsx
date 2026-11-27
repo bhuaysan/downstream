@@ -132,7 +132,7 @@ export function QueryBar(props: Props) {
         e.preventDefault()
         onSubmit()
       }}
-      className="flex h-16 items-center gap-4 rounded-surface border border-hair bg-deep [--btn-hover:color-mix(in_srgb,var(--hair)_70%,var(--ink))] [--btn:var(--hair)] pr-3 pl-5 text-mute transition-colors focus-within:border-mute max-[759px]:h-14 max-[759px]:gap-2.5 max-[759px]:pr-1.5 max-[759px]:pl-3.5"
+      className="flex h-16 items-center gap-4 rounded-surface border border-hair bg-deep [--btn-hover:color-mix(in_srgb,var(--hair)_70%,var(--ink))] [--btn:var(--hair)] pr-3 pl-5 text-mute transition-colors focus-within:border-mute has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-ink max-[759px]:h-14 max-[759px]:gap-2.5 max-[759px]:pr-1.5 max-[759px]:pl-3.5"
     >
       <Icon name="search" size={24} className="shrink-0 max-[759px]:size-5" />
       <div className="relative h-full min-w-0 flex-1">

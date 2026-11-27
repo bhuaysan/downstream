@@ -4,12 +4,12 @@ import { Input } from '../../components/ui/Field'
 import { Icon } from '../../components/ui/Icon'
 
 // The editor grid from the prototype: six columns where the form is wide,
-// two where it is narrow (phone, first-run steps). A container query, so the
-// same fields fit the settings editor and the narrower first-run form.
+// two where it is narrow (phone). A container query, so the
+// same fields fit the settings editor and the first-run form.
 export function FieldGrid({ children }: { children: ReactNode }) {
   return (
     <div className="@container">
-      <div className="grid grid-cols-2 gap-x-5 gap-y-4 @min-[42rem]:grid-cols-6">{children}</div>
+      <div className="grid grid-cols-2 gap-x-5 gap-y-4 @min-[40rem]:grid-cols-6">{children}</div>
     </div>
   )
 }

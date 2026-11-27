@@ -200,7 +200,7 @@ type GrabCellProps = Props & {
 }
 
 // Grab states: hidden until the row is hovered, focused or selected (on a
-// fine pointer; touch always shows it), "Grabbing" while the NZB is
+// fine pointer; touch, or no pointer at all, always shows it), "Grabbing" while the NZB is
 // fetched, then "Queued". A release downloaded before says so and offers
 // Grab again on hover.
 function GrabCell(props: GrabCellProps) {
@@ -239,7 +239,7 @@ function GrabCell(props: GrabCellProps) {
         <State
           state="ok"
           className={cn(
-            'transition-opacity max-[759px]:hidden pointer-fine:group-focus-within:opacity-0 pointer-fine:group-hover:opacity-0 pointer-coarse:hidden',
+            'transition-opacity max-[759px]:hidden pointer-fine:group-focus-within:opacity-0 pointer-fine:group-hover:opacity-0 not-pointer-fine:hidden',
             shown && 'opacity-0',
           )}
         >
@@ -262,7 +262,11 @@ function GrabCell(props: GrabCellProps) {
             e.stopPropagation()
             onGrab(result)
           }}
-          className="max-[759px]:h-11 max-[759px]:border-(--btn-edge) max-[759px]:bg-transparent max-[759px]:text-ink"
+          className={cn(
+            'max-[759px]:h-11 max-[759px]:border-(--btn-edge) max-[759px]:bg-transparent max-[759px]:text-ink',
+            // Without hover every row shows Grab; frost stays on the focused row only.
+            !shown && 'not-pointer-fine:border-(--btn-edge) not-pointer-fine:bg-transparent not-pointer-fine:text-ink',
+          )}
         >
           {busy ? 'Grabbing' : 'Grab'}
         </Button>

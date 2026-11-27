@@ -18,7 +18,8 @@ const connection: Record<ConnectionState, [StateKind, string]> = {
 
 // 48 px, edge to edge: wordmark, the sections in the middle, then free
 // space, the connection, the theme and Add NZB. Narrower windows drop the
-// free space, then the connection word (the shape stays), then the section
+// free space, then the connection word between 760 and 999 px (the shape
+// stays; the phone bar has room for it again), then the section
 // icons; on the phone the sections move to the tab bar and the theme
 // choice to Settings (Appearance).
 export function TopBar({ counts, conn }: { counts: SectionCounts; conn: ConnectionState }) {
@@ -46,7 +47,7 @@ export function TopBar({ counts, conn }: { counts: SectionCounts; conn: Connecti
           </span>
         )}
         <State state={kind} className="max-[759px]:mr-2">
-          <span className="max-[999px]:sr-only">{word}</span>
+          <span className="min-[760px]:max-[999px]:sr-only">{word}</span>
         </State>
         <ThemeToggle className="max-[759px]:hidden" />
         <Button

@@ -81,11 +81,11 @@ export const JobRow = memo(function JobRow(props: Props) {
       className={cn(
         'group/row relative -mx-3 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-control border-t border-rise px-3 py-3.5 transition-colors',
         'hover:border-transparent hover:bg-rise [&:hover+li]:border-transparent',
-        // The open job: raised, plus a bar at its left edge so it does not rest on colour alone.
+        // The open job: raised, plus a 1 px edge all round so it does not rest on colour alone.
         open === 'always' &&
-          'border-transparent bg-rise before:absolute before:inset-y-3 before:left-0 before:w-[3px] before:rounded-r-part before:bg-ink-2 [&+li]:border-transparent',
+          'border-transparent bg-rise outline-1 -outline-offset-1 outline-edge [&+li]:border-transparent',
         open === 'wide' &&
-          'min-[1100px]:border-transparent min-[1100px]:bg-rise min-[1100px]:before:absolute min-[1100px]:before:inset-y-3 min-[1100px]:before:left-0 min-[1100px]:before:w-[3px] min-[1100px]:before:rounded-r-part min-[1100px]:before:bg-ink-2 min-[1100px]:[&+li]:border-transparent',
+          'min-[1100px]:border-transparent min-[1100px]:bg-rise min-[1100px]:outline-1 min-[1100px]:-outline-offset-1 min-[1100px]:outline-edge min-[1100px]:[&+li]:border-transparent',
         props.flash && 'animate-flash',
       )}
     >

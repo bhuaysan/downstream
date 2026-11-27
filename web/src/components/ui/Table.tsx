@@ -66,7 +66,7 @@ export function Tr({ selected = false, flash = false, className, ...rest }: TrPr
         'border-t border-rise transition-colors hover:bg-rise',
         'hover:[--btn-edge:color-mix(in_srgb,var(--hair)_60%,var(--mute))] hover:[--btn-hover:color-mix(in_srgb,var(--hair)_70%,var(--ink))] hover:[--btn:var(--hair)] hover:[--tag-edge:var(--edge)]',
         selected &&
-          'bg-rise [--btn-edge:color-mix(in_srgb,var(--hair)_60%,var(--mute))] [--btn-hover:color-mix(in_srgb,var(--hair)_70%,var(--ink))] [--btn:var(--hair)] [--tag-edge:var(--edge)] [&>td:first-child]:shadow-[inset_3px_0_0_var(--ink-2)]',
+          'bg-rise [--btn-edge:color-mix(in_srgb,var(--hair)_60%,var(--mute))] [--btn-hover:color-mix(in_srgb,var(--hair)_70%,var(--ink))] [--btn:var(--hair)] [--tag-edge:var(--edge)] outline-1 -outline-offset-1 outline-edge',
         flash && 'animate-flash',
         className,
       )}

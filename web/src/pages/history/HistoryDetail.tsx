@@ -8,6 +8,8 @@ import { Button } from '../../components/ui/Button'
 import { buttonClasses } from '../../components/ui/buttonClasses'
 import { Checkbox } from '../../components/ui/Choice'
 import { State } from '../../components/ui/State'
+import { breakName } from '../../lib/breakName'
+import { cn } from '../../lib/cn'
 import { formatBytes, formatDuration, formatSpeed } from '../../lib/format'
 import { stateLabels } from '../../lib/jobState'
 import { StageRoute } from './StageRoute'
@@ -113,9 +115,12 @@ export function HistoryDetail(props: Props) {
       )}
       <dl className="mb-5 grid grid-cols-4 gap-x-6 gap-y-3 border-y border-rise py-4 max-[759px]:grid-cols-2">
         {facts.map(([label, value]) => (
-          <div key={label} className="min-w-0">
+          // The path gets a row of its own, so it breaks at its slashes, not every few letters.
+          <div key={label} className={cn('min-w-0', label === 'Final path' && 'col-span-full')}>
             <dt className="text-label font-medium text-mute">{label}</dt>
-            <dd className="mt-0.5 text-body text-ink [overflow-wrap:anywhere]">{value}</dd>
+            <dd className="mt-0.5 text-body text-ink [overflow-wrap:anywhere]">
+              {label === 'Final path' ? breakName(value) : value}
+            </dd>
           </div>
         ))}
       </dl>
