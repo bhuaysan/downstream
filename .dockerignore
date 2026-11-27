@@ -1,0 +1,20 @@
+# Keep local state, build output and secrets out of the build context.
+.git
+.claude
+bin/
+tmp/
+**/data/
+**/api_key
+downloads/
+web/node_modules
+web/dist/*
+!web/dist/.gitkeep
+web/*.tsbuildinfo
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/config.yaml
+# Includes web/.env*, which Vite would bake into the bundle.
+**/.env
+**/.env.*

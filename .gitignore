@@ -9,6 +9,7 @@
 # Local config, data and secrets
 /config.yaml
 /data/
+/downloads/
 *.db
 *.db-journal
 *.db-wal
