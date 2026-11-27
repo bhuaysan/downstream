@@ -3,8 +3,10 @@ import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttribu
 import { cn } from '../../lib/cn'
 import { Icon } from './Icon'
 
+// Fields sit sunken (deep) with an edge that keeps 3:1 against the page and
+// raised surfaces. Focus draws the ink ring from the base layer.
 const control =
-  'h-9 w-full rounded-md border border-control bg-surface px-3 text-base text-fg transition-colors placeholder:text-subtle hover:border-muted focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger aria-invalid:focus-visible:ring-danger/25'
+  'h-10 w-full rounded-control border border-edge bg-deep px-3 text-body text-ink transition-colors placeholder:text-mute focus-visible:outline-offset-1 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-fail'
 
 interface FieldProps {
   label: string
@@ -19,13 +21,17 @@ export function Field({ label, hint, error, children }: FieldProps) {
   const noteId = `${id}-note`
   const note = error ?? hint
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium text-fg">
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={id} className="text-label font-medium text-mute">
         {label}
       </label>
       {children({ id, describedBy: note ? noteId : undefined, invalid: Boolean(error) })}
       {note && (
-        <p id={noteId} className={cn('text-xs', error ? 'text-danger' : 'text-muted')}>
+        <p
+          id={noteId}
+          className={cn('flex items-start gap-2 text-small', error ? 'text-fail' : 'text-mute')}
+        >
+          {error && <Icon name="alert" size={14} className="mt-[3px]" />}
           {note}
         </p>
       )}
@@ -33,24 +39,20 @@ export function Field({ label, hint, error, children }: FieldProps) {
   )
 }
 
-interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
-  mono?: boolean
-}
-
-export function Input({ mono = false, className, ...rest }: InputProps) {
-  return <input className={cn(control, mono && 'font-mono text-sm', className)} {...rest} />
+export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={cn(control, className)} {...rest} />
 }
 
 export function Select({ className, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <div className="relative">
-      <select className={cn(control, 'appearance-none pr-8', className)} {...rest}>
+      <select className={cn(control, 'appearance-none pr-9', className)} {...rest}>
         {children}
       </select>
       <Icon
         name="chevronDown"
         size={14}
-        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-muted"
+        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-mute"
       />
     </div>
   )

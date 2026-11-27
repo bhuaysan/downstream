@@ -2,41 +2,43 @@ import { cn } from '../../lib/cn'
 
 type Tone = 'info' | 'warn' | 'ok' | 'danger' | 'muted'
 
-const fills: Record<Tone, string> = {
-  info: 'bg-info',
-  warn: 'bg-warn',
-  ok: 'bg-ok',
-  danger: 'bg-danger',
-  muted: 'bg-muted',
-}
-
 interface Props {
-  /** 0 to 1. Omit for an indeterminate bar. */
+  /** 0 to 1. Omit for an indeterminate band. */
   value?: number
+  /** "info" means running now: the band ends in frost. Every other tone is not running. */
   tone?: Tone
   label: string
   className?: string
 }
 
+// The depth band, Downstream's signature: the done part is drawn as stepped
+// depth tints over the hairline track. Running work steps far → mid → frost;
+// work that is not running stops at mid, so frost always means "running now".
 export function ProgressBar({ value, tone = 'info', label, className }: Props) {
-  const pct = value === undefined ? undefined : Math.round(Math.min(Math.max(value, 0), 1) * 100)
+  const running = tone === 'info'
+  const pct = value === undefined ? undefined : Math.min(Math.max(value, 0), 1) * 100
+  const steps = running ? ['bg-far', 'bg-mid', 'bg-frost'] : ['bg-far', 'bg-mid']
+  const width = (pct ?? 33) / steps.length
   return (
     <div
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-valuenow={pct}
-      className={cn('h-1.5 w-full overflow-hidden rounded-full bg-raised', className)}
+      aria-valuenow={pct === undefined ? undefined : Math.round(pct)}
+      className={cn('flex h-2 w-full overflow-hidden rounded-part bg-hair', className)}
     >
-      {pct === undefined ? (
-        <div className={cn('h-full w-1/3 animate-pulse rounded-full', fills[tone])} />
-      ) : (
-        <div
-          className={cn('h-full rounded-full transition-[width] duration-500', fills[tone])}
-          style={{ width: `${String(pct)}%` }}
+      {steps.map((step) => (
+        <i
+          key={step}
+          className={cn(
+            'block h-full transition-[width] duration-(--motion-slow)',
+            step,
+            pct === undefined && 'animate-breathe',
+          )}
+          style={{ width: `${String(width)}%` }}
         />
-      )}
+      ))}
     </div>
   )
 }

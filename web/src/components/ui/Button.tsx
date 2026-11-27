@@ -4,7 +4,7 @@ import { cn } from '../../lib/cn'
 import { Icon, type IconName } from './Icon'
 import { Kbd } from './Kbd'
 
-type Variant = 'primary' | 'secondary' | 'ghost' | 'danger'
+type Variant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
 type Size = 'sm' | 'md'
 
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -17,16 +17,23 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   children?: ReactNode
 }
 
+// primary: frost, the one main action of a view (Grab, Save, Add).
+// secondary: a tonal fill one step above its surface.
+// outline: a hairline, for the second action next to a secondary one.
+// ghost: no fill until hovered, for icon buttons and quiet actions.
+// danger: an outline with the failed colour, for deleting.
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-on-accent hover:brightness-110 border-transparent',
-  secondary: 'bg-surface text-fg border-line-strong hover:bg-raised',
-  ghost: 'bg-transparent text-muted border-transparent hover:bg-raised hover:text-fg',
-  danger: 'bg-transparent text-danger border-danger/50 hover:bg-danger/10',
+  primary:
+    'border-transparent bg-frost font-semibold text-on-frost hover:bg-[color-mix(in_srgb,var(--frost)_86%,var(--ink))]',
+  secondary: 'border-transparent bg-(--btn) text-ink hover:bg-(--btn-hover)',
+  outline: 'border-(--btn-edge) bg-transparent text-ink hover:bg-(--btn)',
+  ghost: 'border-transparent bg-transparent text-mute hover:bg-(--btn) hover:text-ink',
+  danger: 'border-(--btn-edge) bg-transparent text-fail hover:bg-(--btn)',
 }
 
 const sizes: Record<Size, string> = {
-  sm: 'h-7 gap-1.5 px-2.5 text-sm',
-  md: 'h-9 gap-2 px-3.5 text-base',
+  sm: 'h-7.5 gap-1.5 px-3 pointer-coarse:h-11',
+  md: 'h-9 gap-2 px-3.5 pointer-coarse:h-11',
 }
 
 export function Button({
@@ -47,7 +54,7 @@ export function Button({
       disabled={disabled ?? loading}
       aria-busy={loading || undefined}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-md border font-medium whitespace-nowrap transition-[background-color,color,filter] select-none disabled:cursor-not-allowed disabled:opacity-45',
+        'inline-flex shrink-0 items-center justify-center rounded-control border text-small font-medium whitespace-nowrap transition-[background-color,color,opacity] select-none disabled:cursor-not-allowed disabled:opacity-50 aria-busy:opacity-70',
         variants[variant],
         sizes[size],
         className,
@@ -60,7 +67,7 @@ export function Button({
         <Kbd
           className={cn(
             '-mr-1 ml-0.5',
-            variant === 'primary' && 'border-on-accent/40 text-on-accent/80',
+            variant === 'primary' && 'border-on-frost/40 text-on-frost/80',
           )}
         >
           {shortcut}

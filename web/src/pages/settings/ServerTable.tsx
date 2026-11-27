@@ -72,7 +72,7 @@ export function ServerTable({ servers, focusedId, disabled, handlers }: Props) {
       aria-activedescendant={current ? `server-${current.id}` : undefined}
       onKeyDown={onKeyDown}
       aria-label="Servers in the order they are tried. j and k move, Shift with the arrow keys changes the order, Enter edits, Delete removes."
-      className="rounded-lg focus-visible:outline-offset-4"
+      className="rounded-surface focus-visible:outline-offset-4"
     >
       <Table className="overflow-visible!">
         <THead>

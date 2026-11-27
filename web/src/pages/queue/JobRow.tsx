@@ -1,7 +1,7 @@
 import { memo, useCallback } from 'react'
 
 import type { Category, Job } from '../../api/types'
-import { StatusDot } from '../../components/ui/Badge'
+import { StatusDot } from '../../components/ui/State'
 import { Icon } from '../../components/ui/Icon'
 import { Kbd } from '../../components/ui/Kbd'
 import { ProgressBar } from '../../components/ui/ProgressBar'
@@ -73,10 +73,10 @@ export const JobRow = memo(function JobRow(props: Props) {
             handlers.onCheck(job.id)
           }}
           aria-label={`Select ${job.name}`}
-          className="size-3.5 accent-accent"
+          className="size-3.5 accent-ink-2"
         />
       </Td>
-      <Td mono muted className="hidden w-8 px-1 text-right sm:table-cell">
+      <Td muted className="hidden w-8 px-1 text-right sm:table-cell">
         {job.position + 1}
       </Td>
       <Td wrap className="w-full max-w-0 py-2">
@@ -87,29 +87,29 @@ export const JobRow = memo(function JobRow(props: Props) {
           }}
           title={job.name}
           className={cn(
-            'block max-w-full text-left font-mono text-xs [overflow-wrap:anywhere] hover:underline lg:truncate lg:whitespace-nowrap lg:[&_wbr]:hidden',
-            muted && 'text-muted',
+            'block max-w-full text-left text-label [overflow-wrap:anywhere] hover:underline lg:truncate lg:whitespace-nowrap lg:[&_wbr]:hidden',
+            muted && 'text-mute',
           )}
         >
           {breakName(job.name)}
         </button>
         {stopped && (
-          <p className="mt-0.5 flex items-center gap-1 text-xs text-warn">
+          <p className="mt-0.5 flex items-center gap-1 text-label text-wait">
             <Icon name="alert" size={12} />
             {job.pausedReason}
           </p>
         )}
         {missing && (
-          <p className="mt-0.5 flex items-center gap-1 text-xs text-warn">
+          <p className="mt-0.5 flex items-center gap-1 text-label text-wait">
             <Icon name="alert" size={12} />
             {missing}
           </p>
         )}
-        <div className="mt-1.5 flex items-center gap-2 text-xs xl:hidden">
+        <div className="mt-1.5 flex items-center gap-2 text-label xl:hidden">
           <span
             className={cn(
               'inline-flex shrink-0 items-center gap-1.5 lg:hidden',
-              stopped && 'text-warn',
+              stopped && 'text-wait',
             )}
           >
             <StatusDot state={dot} />
@@ -121,7 +121,7 @@ export const JobRow = memo(function JobRow(props: Props) {
             label={`${job.name} progress`}
             className="flex-1"
           />
-          <span className="font-mono text-2xs text-muted">{percent(progress.value)}</span>
+          <span className="text-label text-mute">{percent(progress.value)}</span>
         </div>
       </Td>
       <Td muted className="hidden xl:table-cell">
@@ -130,7 +130,7 @@ export const JobRow = memo(function JobRow(props: Props) {
       <Td className="hidden lg:table-cell">
         <span className="inline-flex items-center gap-2">
           <StatusDot state={dot} />
-          <span className={stopped ? 'text-warn' : muted ? 'text-muted' : undefined}>{label}</span>
+          <span className={stopped ? 'text-wait' : muted ? 'text-mute' : undefined}>{label}</span>
         </span>
       </Td>
       <Td className="hidden w-36 xl:table-cell">
@@ -141,17 +141,15 @@ export const JobRow = memo(function JobRow(props: Props) {
             label={`${job.name} progress`}
             className="flex-1"
           />
-          <span className="w-9 text-right font-mono text-2xs text-muted">
-            {percent(progress.value)}
-          </span>
+          <span className="w-9 text-right text-label text-mute">{percent(progress.value)}</span>
         </span>
       </Td>
-      <Td mono muted className="hidden text-right sm:table-cell">
+      <Td muted className="hidden text-right sm:table-cell">
         <span className="block">
           {isPostProcessing(job.state) ? formatBytes(job.sizeBytes) : sizeLabel(job)}
         </span>
         {job.state === 'downloading' && job.speed > 0 && (
-          <span className="block text-2xs">
+          <span className="block text-label">
             {formatSpeed(job.speed)}
             {job.etaSeconds !== null && ` · ${formatDuration(job.etaSeconds)}`}
           </span>
@@ -168,7 +166,7 @@ export const JobRow = memo(function JobRow(props: Props) {
             {focused && (
               <span
                 aria-hidden="true"
-                className="hidden items-center gap-1 text-xs text-muted 2xl:inline-flex"
+                className="hidden items-center gap-1 text-label text-mute 2xl:inline-flex"
               >
                 open <Kbd>⏎</Kbd>
               </span>
@@ -182,7 +180,7 @@ export const JobRow = memo(function JobRow(props: Props) {
                   e.stopPropagation()
                   handlers.onTogglePause(job)
                 }}
-                className="inline-flex size-7 items-center justify-center rounded-md border border-line-strong text-fg hover:bg-raised disabled:opacity-45"
+                className="inline-flex size-7 items-center justify-center rounded-control border border-hair text-ink hover:bg-rise disabled:opacity-45"
               >
                 <Icon name={job.state === 'paused' ? 'play' : 'pause'} size={14} />
               </button>

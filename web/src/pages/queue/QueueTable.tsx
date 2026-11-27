@@ -87,7 +87,7 @@ export function QueueTable(props: Props) {
       aria-activedescendant={current ? `job-${current.id}` : undefined}
       onKeyDown={onKeyDown}
       aria-label="Queue. j and k move, Space pauses, Enter opens details, x selects, Delete removes."
-      className="rounded-lg focus-visible:outline-offset-4"
+      className="rounded-surface focus-visible:outline-offset-4"
     >
       <Table className="overflow-visible!">
         <THead>

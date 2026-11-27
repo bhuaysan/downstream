@@ -10,7 +10,7 @@ import { Skeleton } from '../../components/ui/Skeleton'
 export function QueueSkeleton() {
   return (
     <div
-      className="flex flex-col gap-3 rounded-lg border border-line p-3"
+      className="flex flex-col gap-3 rounded-surface border border-hair p-3"
       aria-busy="true"
       aria-label="Loading the queue"
     >
@@ -73,12 +73,12 @@ export function QueueError(props: {
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
+      className="flex flex-wrap items-center gap-3 rounded-surface border border-fail/40 bg-fail/10 px-4 py-3 text-small"
     >
-      <Icon name="alert" size={14} className="text-danger" />
+      <Icon name="alert" size={14} className="text-fail" />
       {unreachable ? (
         <span>
-          {message} <span className="text-muted">The queue loads once the connection is back.</span>
+          {message} <span className="text-mute">The queue loads once the connection is back.</span>
         </span>
       ) : (
         <span>The queue could not be loaded: {message}</span>
@@ -94,9 +94,9 @@ export function PausedBanner({ onResume, disabled }: { onResume: () => void; dis
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm"
+      className="flex flex-wrap items-center gap-3 rounded-surface border border-wait/40 bg-wait/10 px-4 py-2.5 text-small"
     >
-      <Icon name="pause" size={14} className="text-warn" />
+      <Icon name="pause" size={14} className="text-wait" />
       <span>All downloads paused. Jobs keep their own state until you resume.</span>
       <Button size="sm" icon="play" shortcut="p" disabled={disabled} onClick={onResume}>
         Resume
@@ -157,22 +157,22 @@ export function WarningBanners(props: {
           w.kind === 'job-paused' && w.subjectId !== null && props.jobIds?.includes(w.subjectId)
             ? w.subjectId
             : null
-        const tone = info.severe ? 'border-danger/40 bg-danger/10' : 'border-warn/40 bg-warn/10'
+        const tone = info.severe ? 'border-fail/40 bg-fail/10' : 'border-wait/40 bg-wait/10'
         return (
           <div
             key={`${w.kind}-${w.subjectId ?? ''}`}
             role={info.severe ? 'alert' : 'status'}
-            className={`flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border px-4 py-2.5 text-sm ${tone}`}
+            className={`flex flex-wrap items-start gap-x-3 gap-y-2 rounded-surface border px-4 py-2.5 text-small ${tone}`}
           >
             <Icon
               name="alert"
               size={14}
-              className={`mt-[3px] shrink-0 ${info.severe ? 'text-danger' : 'text-warn'}`}
+              className={`mt-[3px] shrink-0 ${info.severe ? 'text-fail' : 'text-wait'}`}
             />
             {/* Release names have no spaces: let them break anywhere, and push
                 the buttons onto their own line on narrow screens. */}
             <span className="min-w-0 flex-1 basis-56 wrap-anywhere">
-              {w.message} <span className="text-muted">{info.text}</span>
+              {w.message} <span className="text-mute">{info.text}</span>
             </span>
             {w.kind === 'disk-full' && props.paused && (
               <Button

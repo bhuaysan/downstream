@@ -1,5 +1,5 @@
 import type { IndexerSearchStatus } from '../../api/types'
-import { StatusDot } from '../../components/ui/Badge'
+import { StatusDot } from '../../components/ui/State'
 
 interface Props {
   indexers: IndexerSearchStatus[]
@@ -16,7 +16,7 @@ export function IndexerStrip({ indexers, shown, total, onRetry, disabled }: Prop
   const someAnswered = indexers.some((ix) => ix.state !== 'searching')
   return (
     <div
-      className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-muted"
+      className="flex flex-wrap items-center gap-x-5 gap-y-1 text-small text-mute"
       aria-live="polite"
     >
       {indexers.map((ix) => (
@@ -25,17 +25,17 @@ export function IndexerStrip({ indexers, shown, total, onRetry, disabled }: Prop
             state={ix.state === 'done' ? 'ok' : ix.state === 'searching' ? 'waiting' : 'failed'}
           />
           <span
-            className={ix.state === 'failed' || ix.state === 'timeout' ? 'text-danger' : undefined}
+            className={ix.state === 'failed' || ix.state === 'timeout' ? 'text-fail' : undefined}
           >
             {ix.indexerName.toLowerCase()}
           </span>
-          {ix.state === 'done' && <span className="font-mono text-xs">{ix.resultCount}</span>}
+          {ix.state === 'done' && <span className="text-label">{ix.resultCount}</span>}
           {ix.state === 'searching' && (
-            <span className="text-xs">{someAnswered ? 'still searching' : 'searching'}</span>
+            <span className="text-label">{someAnswered ? 'still searching' : 'searching'}</span>
           )}
           {(ix.state === 'failed' || ix.state === 'timeout') && (
             <>
-              <span className="text-xs text-danger">
+              <span className="text-label text-fail">
                 {ix.state === 'timeout' ? 'timed out' : 'failed'}
               </span>
               <button
@@ -44,7 +44,7 @@ export function IndexerStrip({ indexers, shown, total, onRetry, disabled }: Prop
                 onClick={() => {
                   onRetry(ix.indexerId)
                 }}
-                className="text-xs text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg disabled:opacity-45"
+                className="text-label text-ink underline decoration-hair underline-offset-2 hover:decoration-ink disabled:opacity-45"
               >
                 retry
               </button>
@@ -53,7 +53,7 @@ export function IndexerStrip({ indexers, shown, total, onRetry, disabled }: Prop
         </span>
       ))}
       {total > 0 && (
-        <span className="ml-auto font-mono text-xs">
+        <span className="ml-auto text-label">
           {shown === total
             ? `${String(total)} results`
             : `${String(shown)} of ${String(total)} results`}

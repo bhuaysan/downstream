@@ -1,4 +1,4 @@
-import { StatusDot } from '../../components/ui/Badge'
+import { StatusDot } from '../../components/ui/State'
 
 type Dot = 'ok' | 'waiting' | 'failed' | 'idle'
 
@@ -19,7 +19,7 @@ export function StatusCell({ status }: { status: SettingsStatus }) {
   return (
     <span className="inline-flex items-center gap-2">
       <StatusDot state={dot} />
-      <span className={status === 'disabled' || status === 'untested' ? 'text-muted' : undefined}>
+      <span className={status === 'disabled' || status === 'untested' ? 'text-mute' : undefined}>
         {label}
       </span>
     </span>

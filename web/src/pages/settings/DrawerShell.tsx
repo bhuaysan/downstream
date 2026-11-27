@@ -48,7 +48,7 @@ export function DrawerShell({ title, dirty, offline, onClose, children, footer }
         footer={
           <>
             {offline && (
-              <p className="mr-auto self-center text-xs text-muted">
+              <p className="mr-auto self-center text-label text-mute">
                 Saving and testing are paused while Downstream is offline.
               </p>
             )}

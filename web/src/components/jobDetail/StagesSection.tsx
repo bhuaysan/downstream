@@ -7,9 +7,9 @@ import { Section } from './Section'
 import { elapsedSeconds, isIdle, liveProgress, runningStage, workStages } from './stageTiming'
 
 const levelStyle: Record<StageLogEntry['level'], string> = {
-  info: 'text-subtle',
-  warn: 'text-warn',
-  error: 'text-danger',
+  info: 'text-mute',
+  warn: 'text-wait',
+  error: 'text-fail',
 }
 
 interface Props {
@@ -35,25 +35,22 @@ export function StagesSection({ job, stages: allStages, now }: Props) {
             <li
               key={`${String(i)}-${s.stage}`}
               aria-current={current ? 'step' : undefined}
-              className="grid grid-cols-[6rem_minmax(0,1fr)_4.5rem] items-center gap-3 text-xs"
+              className="grid grid-cols-[6rem_minmax(0,1fr)_4.5rem] items-center gap-3 text-label"
             >
-              <span className={current ? 'font-medium text-fg' : 'text-muted'}>
+              <span className={current ? 'font-medium text-ink' : 'text-mute'}>
                 {stateLabels[s.stage]}
               </span>
               {current ? (
                 <CurrentStage job={job} stage={s} now={now} />
               ) : (
                 <>
-                  <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-raised">
+                  <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-rise">
                     <span
-                      className={cn(
-                        'block h-full rounded-full',
-                        failed ? 'bg-danger' : 'bg-subtle',
-                      )}
+                      className={cn('block h-full rounded-full', failed ? 'bg-fail' : 'bg-mute')}
                       style={{ width: `${String(barWidth(s.durationSeconds, longest))}%` }}
                     />
                   </span>
-                  <span className="text-right font-mono text-muted">
+                  <span className="text-right text-mute">
                     {failed
                       ? 'failed'
                       : s.durationSeconds === null
@@ -89,7 +86,7 @@ function CurrentStage({ job, stage, now }: { job: Job; stage: StageTiming; now: 
         tone={idle ? 'muted' : 'info'}
         label={`${stateLabels[stage.stage]} progress`}
       />
-      <span className="text-right font-mono text-muted">
+      <span className="text-right text-mute">
         {idle ? stateLabels[job.state].toLowerCase() : formatDuration(elapsedSeconds(stage, now))}
       </span>
     </>
@@ -102,18 +99,18 @@ function timeOf(iso: string): string {
 
 export function LogSection({ log }: { log: StageLogEntry[] }) {
   return (
-    <details className="group rounded-lg border border-line">
-      <summary className="cursor-pointer px-3 py-2 text-sm text-muted hover:text-fg">
+    <details className="group rounded-surface border border-hair">
+      <summary className="cursor-pointer px-3 py-2 text-small text-mute hover:text-ink">
         Stage log ({log.length})
       </summary>
       {log.length === 0 ? (
-        <p className="border-t border-line px-3 py-2 text-xs text-subtle">Nothing logged yet.</p>
+        <p className="border-t border-hair px-3 py-2 text-label text-mute">Nothing logged yet.</p>
       ) : (
-        <ul className="max-h-64 overflow-y-auto border-t border-line px-3 py-2">
+        <ul className="max-h-64 overflow-y-auto border-t border-hair px-3 py-2">
           {log.map((l, i) => (
-            <li key={i} className="flex gap-3 py-0.5 text-xs">
-              <span className="shrink-0 font-mono text-subtle">{timeOf(l.at)}</span>
-              <span className={cn('w-10 shrink-0 font-mono', levelStyle[l.level])}>{l.level}</span>
+            <li key={i} className="flex gap-3 py-0.5 text-label">
+              <span className="shrink-0 text-mute">{timeOf(l.at)}</span>
+              <span className={cn('w-10 shrink-0', levelStyle[l.level])}>{l.level}</span>
               <span className="min-w-0 break-words">{l.message}</span>
             </li>
           ))}

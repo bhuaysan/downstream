@@ -114,7 +114,7 @@ export function IndexerStep({ offline, onBack, onNext }: Props) {
         {result && <IndexerTestOutcome result={result} />}
       </div>
       {offline && <OfflineNote />}
-      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5">
+      <div className="flex flex-wrap items-center gap-3 border-t border-hair pt-5">
         <Button onClick={onBack}>Back</Button>
         <Button variant="primary" type="submit" loading={create.isPending} disabled={offline}>
           Continue

@@ -135,7 +135,7 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
           {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
         </div>
         {offline && <OfflineNote />}
-        <div className="flex items-center gap-3 border-t border-line pt-5">
+        <div className="flex items-center gap-3 border-t border-hair pt-5">
           <Button onClick={onBack}>Back</Button>
           <Button variant="primary" type="submit" loading={create.isPending} disabled={offline}>
             Continue

@@ -21,10 +21,10 @@ export function SyntaxHelp({
 }) {
   return (
     <Dialog open={open} onClose={onClose} title="Search syntax">
-      <p className="mb-4 text-sm text-muted">
+      <p className="mb-4 text-small text-mute">
         Everything goes in the one search field. Click an example to add it to your search.
       </p>
-      <dl className="grid grid-cols-[minmax(9rem,auto)_1fr] gap-x-4 gap-y-1.5 text-sm">
+      <dl className="grid grid-cols-[minmax(9rem,auto)_1fr] gap-x-4 gap-y-1.5 text-small">
         {[...basics, ...operators.map((o): [string, string] => [o.example, o.description])].map(
           ([example, text]) => (
             <div key={example} className="contents">
@@ -35,12 +35,12 @@ export function SyntaxHelp({
                     onInsert(example)
                     onClose()
                   }}
-                  className="rounded-sm font-mono text-xs text-warn hover:underline"
+                  className="rounded-part text-label text-wait hover:underline"
                 >
                   {example}
                 </button>
               </dt>
-              <dd className="text-muted">{text}</dd>
+              <dd className="text-mute">{text}</dd>
             </div>
           ),
         )}

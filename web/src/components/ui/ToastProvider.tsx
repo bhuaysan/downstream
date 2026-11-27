@@ -67,18 +67,18 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
   return (
     <div
       role={tone === 'error' ? 'alert' : undefined}
-      className="pointer-events-auto flex items-start gap-3 rounded-lg border border-line-strong bg-surface p-3 shadow-[0_8px_24px_-8px_rgb(0_0_0/0.35)]"
+      className="pointer-events-auto flex surface-rise items-start gap-3 rounded-surface border border-hair p-3 transition-[opacity,translate] duration-(--motion-slow) starting:translate-y-2 starting:opacity-0"
     >
       <Icon
         name={icon}
         className={cn(
           'mt-0.5 shrink-0',
-          tone === 'error' ? 'text-danger' : tone === 'success' ? 'text-ok' : 'text-info',
+          tone === 'error' ? 'text-fail' : tone === 'success' ? 'text-done' : 'text-mute',
         )}
       />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium break-words text-fg">{toast.title}</p>
-        {toast.detail && <p className="mt-0.5 text-xs break-words text-muted">{toast.detail}</p>}
+        <p className="text-small font-medium break-words text-ink">{toast.title}</p>
+        {toast.detail && <p className="mt-0.5 text-small break-words text-mute">{toast.detail}</p>}
         {toast.action && (
           <button
             type="button"
@@ -86,7 +86,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
               toast.action?.onClick()
               onDismiss(id)
             }}
-            className="mt-2 text-xs font-medium text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
+            className="mt-2 rounded-part text-small font-medium text-ink underline decoration-mute underline-offset-3 hover:decoration-current"
           >
             {toast.action.label}
           </button>
@@ -98,7 +98,7 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number)
         onClick={() => {
           onDismiss(id)
         }}
-        className="-m-1 rounded-sm p-1 text-subtle hover:text-fg"
+        className="-m-1 inline-flex size-7 items-center justify-center rounded-control text-mute transition-colors hover:bg-hair hover:text-ink pointer-coarse:size-11"
       >
         <Icon name="close" size={14} />
       </button>

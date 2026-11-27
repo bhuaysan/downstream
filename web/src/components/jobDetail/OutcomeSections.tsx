@@ -12,23 +12,23 @@ export function FailureSection({ detail }: { detail: JobDetail }) {
   const stage = workStages(detail.stages).at(-1)?.stage
   return (
     <Section title="What went wrong">
-      <div role="alert" className="rounded-lg border border-danger/40 bg-danger/10 px-4 py-3">
+      <div role="alert" className="rounded-surface border border-fail/40 bg-fail/10 px-4 py-3">
         {stage && (
-          <p className="mb-1 flex items-center gap-1.5 text-xs text-muted">
-            <Icon name="alert" size={12} className="text-danger" />
+          <p className="mb-1 flex items-center gap-1.5 text-label text-mute">
+            <Icon name="alert" size={12} className="text-fail" />
             Failed while {stateLabels[stage].toLowerCase()}
           </p>
         )}
-        <p className="text-sm">
+        <p className="text-small">
           {detail.failureReason ?? 'No reason was recorded for this failure.'}
         </p>
       </div>
       {detail.failureOutput && (
-        <details className="mt-2 rounded-lg border border-line">
-          <summary className="cursor-pointer px-3 py-2 text-sm text-muted hover:text-fg">
+        <details className="mt-2 rounded-surface border border-hair">
+          <summary className="cursor-pointer px-3 py-2 text-small text-mute hover:text-ink">
             Raw tool output
           </summary>
-          <pre className="max-h-64 overflow-auto border-t border-line px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap">
+          <pre className="max-h-64 overflow-auto border-t border-hair px-3 py-2 text-label break-all whitespace-pre-wrap">
             {detail.failureOutput}
           </pre>
         </details>
@@ -66,7 +66,7 @@ export function OutputSection({ detail }: { detail: JobDetail }) {
     <Section title="Output">
       {outputPath && (
         <div className="flex items-start gap-2">
-          <code className="min-w-0 flex-1 rounded-md border border-line bg-bg px-2 py-1.5 font-mono text-xs break-all">
+          <code className="min-w-0 flex-1 rounded-control border border-hair bg-page px-2 py-1.5 text-label break-all">
             {outputPath}
           </code>
           <Button
@@ -80,7 +80,7 @@ export function OutputSection({ detail }: { detail: JobDetail }) {
           </Button>
         </div>
       )}
-      <dl className="mt-3 grid grid-cols-3 gap-3 text-xs">
+      <dl className="mt-3 grid grid-cols-3 gap-3 text-label">
         <Stat label="Size" value={formatBytes(job.sizeBytes)} />
         <Stat label="Took" value={timed ? formatDuration(total) : '–'} />
         <Stat
@@ -95,8 +95,8 @@ export function OutputSection({ detail }: { detail: JobDetail }) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-muted">{label}</dt>
-      <dd className="font-mono text-sm">{value}</dd>
+      <dt className="text-mute">{label}</dt>
+      <dd className="text-small">{value}</dd>
     </div>
   )
 }

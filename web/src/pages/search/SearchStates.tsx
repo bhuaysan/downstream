@@ -60,15 +60,15 @@ export function SearchIdle({
         items={(saved.data ?? []).map((s) => ({ query: s.query, meta: s.name }))}
         onRun={onRun}
       />
-      <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted md:col-span-2">
+      <p className="flex flex-wrap items-center gap-1.5 text-small text-mute md:col-span-2">
         Press <Kbd>/</Kbd> to search. Narrow it down with operators like
-        <code className="font-mono text-xs text-warn">res:1080p</code>,
-        <code className="font-mono text-xs text-warn">size:&gt;2gb</code> or
-        <code className="font-mono text-xs text-danger">-hevc</code>.
+        <code className="text-label text-wait">res:1080p</code>,
+        <code className="text-label text-wait">size:&gt;2gb</code> or
+        <code className="text-label text-fail">-hevc</code>.
         <button
           type="button"
           onClick={onHelp}
-          className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
+          className="text-ink underline decoration-hair underline-offset-2 hover:decoration-ink"
         >
           All operators
         </button>
@@ -86,14 +86,14 @@ function QueryList(props: {
 }) {
   return (
     <section>
-      <h2 className="mb-2 text-xs font-medium text-muted">{props.title}</h2>
+      <h2 className="mb-2 text-label font-medium text-mute">{props.title}</h2>
       {props.loading ? (
         <div className="flex flex-col gap-2">
           <Skeleton className="h-4 w-3/4" />
           <Skeleton className="h-4 w-1/2" />
         </div>
       ) : props.items.length === 0 ? (
-        <p className="text-sm text-subtle">{props.empty}</p>
+        <p className="text-small text-mute">{props.empty}</p>
       ) : (
         <ul className="flex flex-col">
           {props.items.map((item) => (
@@ -103,10 +103,10 @@ function QueryList(props: {
                 onClick={() => {
                   props.onRun(item.query)
                 }}
-                className="flex w-full items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left hover:bg-raised"
+                className="flex w-full items-center justify-between gap-4 rounded-control px-2 py-1.5 text-left hover:bg-rise"
               >
-                <span className="truncate font-mono text-sm">{item.query}</span>
-                <span className="shrink-0 text-xs text-subtle">{item.meta}</span>
+                <span className="truncate text-small">{item.query}</span>
+                <span className="shrink-0 text-label text-mute">{item.meta}</span>
               </button>
             </li>
           ))}
@@ -119,7 +119,7 @@ function QueryList(props: {
 export function ResultsSkeleton() {
   return (
     <div
-      className="flex flex-col gap-3 rounded-lg border border-line p-3"
+      className="flex flex-col gap-3 rounded-surface border border-hair p-3"
       aria-busy="true"
       aria-label="Searching"
     >
@@ -156,7 +156,7 @@ export function NoResults({
                 onClick={() => {
                   onRemove(f)
                 }}
-                className="inline-flex items-center gap-1.5 rounded-sm border border-line-strong px-2 py-0.5 font-mono text-xs text-fg hover:border-danger hover:text-danger"
+                className="inline-flex items-center gap-1.5 rounded-part border border-hair px-2 py-0.5 text-label text-ink hover:border-fail hover:text-fail"
               >
                 {f}
                 <Icon name="close" size={10} />
@@ -187,11 +187,11 @@ export function FailedIndexers({
   return (
     <div
       role="status"
-      className="flex flex-col gap-1 rounded-lg border border-danger/40 bg-danger/10 px-4 py-2.5 text-sm"
+      className="flex flex-col gap-1 rounded-surface border border-fail/40 bg-fail/10 px-4 py-2.5 text-small"
     >
       {indexers.map((ix) => (
         <p key={ix.indexerId} className="flex flex-wrap items-center gap-x-2">
-          <Icon name="alert" size={14} className="shrink-0 text-danger" />
+          <Icon name="alert" size={14} className="shrink-0 text-fail" />
           <span>{ix.error ?? `${ix.indexerName} did not answer.`}</span>
           <button
             type="button"
@@ -199,14 +199,14 @@ export function FailedIndexers({
             onClick={() => {
               onRetry(ix.indexerId)
             }}
-            className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg disabled:opacity-45"
+            className="text-ink underline decoration-hair underline-offset-2 hover:decoration-ink disabled:opacity-45"
           >
             Try {ix.indexerName} again
           </button>
         </p>
       ))}
       {answered > 0 && (
-        <p className="pl-[22px] text-muted">
+        <p className="pl-[22px] text-mute">
           Results from the other {answered} {answered === 1 ? 'indexer are' : 'indexers are'} shown.
         </p>
       )}
@@ -234,7 +234,7 @@ export function AllFailed({
       <ul className="flex flex-col gap-1 text-left">
         {indexers.map((ix) => (
           <li key={ix.indexerId}>
-            <span className="text-fg">{ix.indexerName}:</span> {ix.error ?? 'no answer'}
+            <span className="text-ink">{ix.indexerName}:</span> {ix.error ?? 'no answer'}
           </li>
         ))}
       </ul>
@@ -256,12 +256,12 @@ export function SearchExpired({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-2.5 text-sm"
+      className="flex flex-wrap items-center gap-3 rounded-surface border border-wait/40 bg-wait/10 px-4 py-2.5 text-small"
     >
-      <Icon name="info" size={14} className="shrink-0 text-warn" />
+      <Icon name="info" size={14} className="shrink-0 text-wait" />
       <span>
         {message}
-        {kept && <span className="text-muted"> What you see below is from before.</span>}
+        {kept && <span className="text-mute"> What you see below is from before.</span>}
       </span>
       <Button size="sm" icon="retry" onClick={onRun}>
         Run it again

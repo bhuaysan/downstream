@@ -18,30 +18,30 @@ export function CapsPreview({ caps }: { caps: IndexerCaps }) {
           </Badge>
         ))}
       </div>
-      <p className="text-muted">{capsSummary(caps)}</p>
+      <p className="text-mute">{capsSummary(caps)}</p>
       <button
         type="button"
         aria-expanded={open}
         onClick={() => {
           setOpen(!open)
         }}
-        className="inline-flex items-center gap-1 self-start text-xs text-muted hover:text-fg"
+        className="inline-flex items-center gap-1 self-start text-label text-mute hover:text-ink"
       >
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
         {open ? 'Hide categories' : 'Show categories'}
       </button>
       {open && (
-        <ul className="max-h-56 overflow-y-auto rounded-md border border-line px-3 py-2 text-xs">
+        <ul className="max-h-56 overflow-y-auto rounded-control border border-hair px-3 py-2 text-label">
           {caps.categories.map((c) => (
             <li key={c.id} className="py-1">
-              <span className="font-medium text-fg">
-                <span className="font-mono text-muted">{c.id}</span> {c.name}
+              <span className="font-medium text-ink">
+                <span className="text-mute">{c.id}</span> {c.name}
               </span>
               {c.subcategories.length > 0 && (
-                <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-muted">
+                <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-mute">
                   {c.subcategories.map((s) => (
                     <span key={s.id}>
-                      <span className="font-mono">{s.id}</span> {s.name}
+                      <span className="">{s.id}</span> {s.name}
                     </span>
                   ))}
                 </span>

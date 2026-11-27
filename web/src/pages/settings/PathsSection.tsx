@@ -74,19 +74,19 @@ function PathStatus({ info, current }: { info: PathInfo | null; current: string 
   }
   return (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className="text-muted">
-        <span className="font-mono">
+      <span className="text-mute">
+        <span className="">
           {info.freeBytes === null ? 'Unknown' : formatBytes(info.freeBytes)}
         </span>{' '}
         free
       </span>
       {info.writable ? (
-        <span className="inline-flex items-center gap-1 text-muted">
-          <Icon name="check" size={12} className="text-ok" />
+        <span className="inline-flex items-center gap-1 text-mute">
+          <Icon name="check" size={12} className="text-done" />
           Writable
         </span>
       ) : (
-        <span className="inline-flex items-center gap-1 text-danger">
+        <span className="inline-flex items-center gap-1 text-fail">
           <Icon name="alert" size={12} />
           Downstream can't write to this folder
         </span>
@@ -167,7 +167,6 @@ export function PathsSection() {
               {(f) => (
                 <Input
                   id={f.id}
-                  mono
                   aria-invalid={f.invalid}
                   aria-describedby={f.describedBy}
                   value={draft[key]}

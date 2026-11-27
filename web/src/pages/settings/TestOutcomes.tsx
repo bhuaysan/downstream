@@ -20,7 +20,7 @@ export function ServerTestOutcome({
     <TestResult tone={result.ok ? (partial ? 'warn' : 'ok') : 'failed'}>
       <p>{result.message}</p>
       {partial && (
-        <p className="text-muted">
+        <p className="text-mute">
           Downloads still work. Lower Connections to what your provider's plan allows.
         </p>
       )}

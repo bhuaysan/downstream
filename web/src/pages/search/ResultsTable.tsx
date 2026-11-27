@@ -103,7 +103,7 @@ export function ResultsTable(props: Props) {
       role="group"
       aria-activedescendant={current ? `result-${current.id}` : undefined}
       aria-label="Search results. j and k move, Enter grabs, o shows sources."
-      className="rounded-lg focus-visible:outline-offset-4"
+      className="rounded-surface focus-visible:outline-offset-4"
     >
       <Table>
         <THead>
@@ -130,7 +130,6 @@ export function ResultsTable(props: Props) {
                 className="group cursor-default"
               >
                 <Td
-                  mono
                   wrap
                   className="w-full max-w-0 py-2 [overflow-wrap:anywhere] sm:truncate sm:py-0 sm:whitespace-nowrap sm:[&_wbr]:hidden"
                   title={r.title}
@@ -142,7 +141,7 @@ export function ResultsTable(props: Props) {
                     onClick={() => {
                       onExpand(expandedId === r.id ? null : r.id)
                     }}
-                    className="mr-1.5 inline-flex align-middle text-subtle hover:text-fg"
+                    className="mr-1.5 inline-flex align-middle text-mute hover:text-ink"
                   >
                     <Icon
                       name="chevronRight"
@@ -155,13 +154,13 @@ export function ResultsTable(props: Props) {
                 <Td className="hidden xl:table-cell">
                   <Tags result={r} />
                 </Td>
-                <Td mono muted className="text-right">
+                <Td muted className="text-right">
                   {formatBytes(r.sizeBytes)}
                 </Td>
-                <Td mono muted className="hidden text-right sm:table-cell">
+                <Td muted className="hidden text-right sm:table-cell">
                   {r.publishedAt === null ? '–' : formatAge(r.publishedAt)}
                 </Td>
-                <Td mono muted className="hidden text-right 2xl:table-cell">
+                <Td muted className="hidden text-right 2xl:table-cell">
                   {r.sources.length}/{indexerCount}
                 </Td>
                 <Td className="text-right">
@@ -209,7 +208,7 @@ type GrabCellProps = Pick<Props, 'menuFor' | 'onMenu' | 'categories' | 'grabbing
 function GrabCell(props: GrabCellProps) {
   const { result, isFocused, menuFor, onMenu, categories, grabbing, onGrab } = props
   if (result.inQueue) {
-    return <span className="text-xs text-info">Queued</span>
+    return <span className="text-label text-frost">Queued</span>
   }
   const busy = grabbing.has(result.id)
   const items = [
@@ -235,7 +234,7 @@ function GrabCell(props: GrabCellProps) {
       {isFocused && (
         <span
           aria-hidden="true"
-          className="hidden items-center gap-1 text-xs text-muted md:inline-flex"
+          className="hidden items-center gap-1 text-label text-mute md:inline-flex"
         >
           grab <Kbd>⏎</Kbd>
         </span>
@@ -255,8 +254,8 @@ function GrabCell(props: GrabCellProps) {
             onGrab(result)
           }}
           className={cn(
-            'h-7 rounded-l-md border px-2.5 text-sm font-medium transition-colors disabled:opacity-50',
-            'border-line-strong text-fg hover:bg-raised',
+            'h-7 rounded-l-control border px-2.5 text-small font-medium transition-colors disabled:opacity-50',
+            'border-hair text-ink hover:bg-rise',
           )}
         >
           {busy ? 'Grabbing' : 'Grab'}
@@ -274,8 +273,8 @@ function GrabCell(props: GrabCellProps) {
               aria-label="Grab into another category"
               {...t}
               className={cn(
-                'h-7 rounded-r-md border border-l-0 px-1.5 transition-colors',
-                'border-line-strong text-muted hover:bg-raised hover:text-fg',
+                'h-7 rounded-r-control border border-l-0 px-1.5 transition-colors',
+                'border-hair text-mute hover:bg-rise hover:text-ink',
               )}
             >
               <Icon name="chevronDown" size={12} />
@@ -289,28 +288,28 @@ function GrabCell(props: GrabCellProps) {
 
 function SourcesRow({ result }: { result: SearchResult }) {
   return (
-    <tr className="border-b border-line bg-surface">
+    <tr className="border-b border-hair bg-page">
       <td colSpan={6} className="px-3 py-3 pl-9">
-        <p className="mb-2 font-mono text-xs break-all text-fg">{result.title}</p>
-        <table className="text-xs">
+        <p className="mb-2 text-label break-all text-ink">{result.title}</p>
+        <table className="text-label">
           <tbody>
             {result.sources.map((s) => (
               <tr key={s.indexerId}>
-                <td className="py-0.5 pr-6 text-fg">{s.indexerName}</td>
-                <td className="py-0.5 pr-6 font-mono text-muted">
+                <td className="py-0.5 pr-6 text-ink">{s.indexerName}</td>
+                <td className="py-0.5 pr-6 text-mute">
                   {s.publishedAt === null ? '–' : formatAge(s.publishedAt)}
                 </td>
-                <td className="py-0.5 pr-6 font-mono text-muted">
+                <td className="py-0.5 pr-6 text-mute">
                   {s.grabs === null ? '–' : `${String(s.grabs)} grabs`}
                 </td>
-                <td className="py-0.5 pr-6 text-muted">{s.category}</td>
+                <td className="py-0.5 pr-6 text-mute">{s.category}</td>
                 <td className="py-0.5">
                   {isWebLink(s.detailsUrl) && (
                     <a
                       href={s.detailsUrl}
                       target="_blank"
                       rel="noreferrer noopener"
-                      className="text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg"
+                      className="text-ink underline decoration-hair underline-offset-2 hover:decoration-ink"
                     >
                       details
                     </a>

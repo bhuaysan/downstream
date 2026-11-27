@@ -4,12 +4,15 @@ import { cn } from '../../lib/cn'
 
 export type Tone = 'neutral' | 'info' | 'warn' | 'danger' | 'ok'
 
+// A quiet tag: a tonal fill and the label size, never a coloured pill.
+// Only warn, danger and ok colour the word; info stays neutral because
+// frost is reserved for running work.
 const tones: Record<Tone, string> = {
-  neutral: 'text-muted border-line-strong',
-  info: 'text-info border-info/40',
-  warn: 'text-warn border-warn/40',
-  danger: 'text-danger border-danger/40',
-  ok: 'text-ok border-ok/40',
+  neutral: 'text-ink-2',
+  info: 'text-ink-2',
+  warn: 'text-wait',
+  danger: 'text-fail',
+  ok: 'text-done',
 }
 
 interface Props {
@@ -18,13 +21,11 @@ interface Props {
   className?: string
 }
 
-// Outlined tag for release attributes and states. Colour never carries the
-// meaning alone: the label always says it.
 export function Badge({ tone = 'neutral', children, className }: Props) {
   return (
     <span
       className={cn(
-        'inline-flex h-5 items-center rounded-sm border px-1.5 text-2xs font-medium whitespace-nowrap',
+        'inline-flex h-5 items-center rounded-part bg-rise px-1.5 text-label font-medium whitespace-nowrap',
         tones[tone],
         className,
       )}
@@ -32,16 +33,4 @@ export function Badge({ tone = 'neutral', children, className }: Props) {
       {children}
     </span>
   )
-}
-
-/** Small status dot. Waiting is dashed, failed is a filled square, so it reads without colour. */
-export function StatusDot({ state }: { state: 'ok' | 'running' | 'waiting' | 'failed' | 'idle' }) {
-  const shape = {
-    ok: 'rounded-full bg-ok',
-    running: 'rounded-full bg-info',
-    waiting: 'rounded-full border-[1.5px] border-dashed border-warn',
-    failed: 'rounded-[2px] bg-danger',
-    idle: 'rounded-full border-[1.5px] border-line-strong',
-  }[state]
-  return <span aria-hidden="true" className={cn('inline-block size-2 shrink-0', shape)} />
 }

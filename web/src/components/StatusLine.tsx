@@ -29,12 +29,12 @@ export function StatusLine() {
   const stage = status?.currentStage ? stageLabel[status.currentStage] : undefined
 
   return (
-    <footer className="flex h-[34px] shrink-0 items-center gap-5 overflow-hidden border-t border-line bg-bg px-4 font-mono text-xs whitespace-nowrap text-muted md:px-6">
+    <footer className="flex h-[34px] shrink-0 items-center gap-5 overflow-hidden border-t border-hair bg-page px-4 text-label whitespace-nowrap text-mute md:px-6">
       <ConnectionDot state={connection} />
       {status ? (
         <>
           <span className="flex items-center gap-2">
-            <span className="text-fg">↓ {formatSpeed(status.paused ? 0 : status.speed)}</span>
+            <span className="text-ink">↓ {formatSpeed(status.paused ? 0 : status.speed)}</span>
             <SpeedSparkline
               samples={status.speedHistory}
               limit={status.speedLimit}
@@ -42,9 +42,9 @@ export function StatusLine() {
             />
           </span>
           {status.paused ? (
-            <span className="text-warn">paused</span>
+            <span className="text-wait">paused</span>
           ) : (
-            stage && <span className="text-info">{stage}</span>
+            stage && <span className="text-frost">{stage}</span>
           )}
           <span className="hidden sm:inline">
             {status.jobsActive} active · {formatBytes(status.queueLeftBytes)} left
@@ -55,7 +55,7 @@ export function StatusLine() {
               to="/settings/$section"
               params={{ section: 'downloads' }}
               title="Change the speed limit"
-              className="hidden underline decoration-line-strong underline-offset-2 hover:text-fg md:inline"
+              className="hidden underline decoration-hair underline-offset-2 hover:text-ink md:inline"
             >
               limit {formatSpeed(status.speedLimit)}
             </Link>
@@ -66,25 +66,25 @@ export function StatusLine() {
             onClick={() => {
               pause.setPaused(!status.paused)
             }}
-            className="inline-flex items-center gap-1.5 rounded-sm px-1 hover:text-fg disabled:opacity-45 disabled:hover:text-muted"
+            className="inline-flex items-center gap-1.5 rounded-part px-1 hover:text-ink disabled:opacity-45 disabled:hover:text-mute"
           >
             <Icon name={status.paused ? 'play' : 'pause'} size={12} />
             {status.paused ? 'resume' : 'pause'}
-            <Kbd className="h-4 min-w-4 text-[10px]">p</Kbd>
+            <Kbd className="h-4 min-w-4 text-label">p</Kbd>
           </button>
           <span className="ml-auto flex items-center gap-5">
             {warning && (
               <span
                 className={cn(
                   'flex items-center gap-1.5',
-                  warning.kind === 'disk-full' ? 'text-danger' : 'text-warn',
+                  warning.kind === 'disk-full' ? 'text-fail' : 'text-wait',
                 )}
               >
                 <Icon name="alert" size={12} />
                 {warning.kind === 'no-server' ? (
                   <Link
                     to="/welcome"
-                    className="max-w-[40ch] truncate font-sans underline underline-offset-2 hover:text-fg"
+                    className="max-w-[40ch] truncate font-sans underline underline-offset-2 hover:text-ink"
                   >
                     {warning.message}
                   </Link>
@@ -92,7 +92,7 @@ export function StatusLine() {
                   <Link
                     to="/queue/$jobId"
                     params={{ jobId: warning.subjectId }}
-                    className="max-w-[40ch] truncate font-sans underline underline-offset-2 hover:text-fg"
+                    className="max-w-[40ch] truncate font-sans underline underline-offset-2 hover:text-ink"
                   >
                     {warning.message}
                   </Link>
@@ -127,10 +127,10 @@ function ConnectionDot({ state }: { state: ReturnType<typeof useConnection> }) {
       title={label}
       className={cn(
         'size-2 shrink-0 rounded-full',
-        state === 'connected' && 'bg-ok',
-        state === 'connecting' && 'border-[1.5px] border-line-strong',
-        state === 'reconnecting' && 'border-[1.5px] border-dashed border-warn',
-        state === 'offline' && 'rounded-[2px] bg-danger',
+        state === 'connected' && 'bg-done',
+        state === 'connecting' && 'border-[1.5px] border-hair',
+        state === 'reconnecting' && 'border-[1.5px] border-dashed border-wait',
+        state === 'offline' && 'rounded-[2px] bg-fail',
       )}
     />
   )

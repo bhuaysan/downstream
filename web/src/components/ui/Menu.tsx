@@ -87,7 +87,7 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
               close()
             }
           }}
-          className="absolute top-full right-0 z-30 mt-1 min-w-48 rounded-lg border border-line-strong bg-surface p-1 shadow-[0_12px_32px_-12px_rgb(0_0_0/0.45)]"
+          className="absolute top-full right-0 z-30 mt-1 min-w-48 surface-rise rounded-surface border border-hair p-1"
         >
           {items.map((item) => (
             <button
@@ -99,12 +99,12 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
                 item.onSelect()
               }}
               className={cn(
-                'flex w-full items-center justify-between gap-6 rounded-md px-2.5 py-1.5 text-left text-sm text-fg',
-                'hover:bg-raised focus-visible:bg-raised focus-visible:outline-none',
+                'flex min-h-8 w-full items-center justify-between gap-6 rounded-control px-2.5 text-left text-small text-ink pointer-coarse:min-h-11',
+                'hover:bg-hair focus-visible:bg-hair focus-visible:outline-none',
               )}
             >
               {item.label}
-              {item.hint && <span className="font-mono text-2xs text-subtle">{item.hint}</span>}
+              {item.hint && <span className="text-label text-mute">{item.hint}</span>}
             </button>
           ))}
         </div>

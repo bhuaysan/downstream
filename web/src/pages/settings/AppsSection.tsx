@@ -17,15 +17,15 @@ function pagePort(loc: Location): string {
 function Row(props: { label: string; children: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-3">
-      <dt className="w-28 shrink-0 text-sm text-muted">{props.label}</dt>
-      <dd className="min-w-0 flex-1 text-sm">{props.children}</dd>
+      <dt className="w-28 shrink-0 text-small text-mute">{props.label}</dt>
+      <dd className="min-w-0 flex-1 text-small">{props.children}</dd>
       {props.action}
     </div>
   )
 }
 
 function Mono({ children }: { children: ReactNode }) {
-  return <code className="font-mono text-sm break-all">{children}</code>
+  return <code className="text-small break-all">{children}</code>
 }
 
 function useCopy() {
@@ -70,16 +70,16 @@ function CategoryNames() {
           ))}
         </span>
       ) : (
-        <span className="text-muted">Loading</span>
+        <span className="text-mute">Loading</span>
       )}
-      <p className="mt-1.5 text-xs text-muted">
+      <p className="mt-1.5 text-label text-mute">
         Type the category exactly like this in the app. <Mono>*</Mono> is the Default category. A
         category the app uses must exist here, so add one such as <Mono>tv</Mono> or{' '}
         <Mono>movies</Mono> under{' '}
         <Link
           to="/settings/$section"
           params={{ section: 'categories' }}
-          className="text-accent hover:underline"
+          className="text-frost hover:underline"
         >
           Categories
         </Link>
@@ -128,7 +128,7 @@ export function AppsSection() {
         )
       ) : (
         <>
-          <dl className="divide-y divide-line rounded-lg border border-line">
+          <dl className="divide-y divide-hair rounded-surface border border-hair">
             <Row label="Host">
               <Mono>{window.location.hostname}</Mono>
             </Row>
@@ -157,7 +157,7 @@ export function AppsSection() {
               <CategoryNames />
             </Row>
           </dl>
-          <p className="max-w-[60ch] text-sm text-muted">
+          <p className="max-w-[60ch] text-small text-mute">
             Downstream&apos;s main API key does not work in these apps. This key only opens the
             SABnzbd API and nothing else.
           </p>

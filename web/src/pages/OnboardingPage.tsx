@@ -20,11 +20,11 @@ export function OnboardingPage() {
   const ready = servers !== undefined && indexers !== undefined
 
   return (
-    <div className="min-h-dvh bg-bg text-fg">
+    <div className="min-h-dvh bg-page text-ink">
       <div className="mx-auto flex w-full max-w-[36rem] flex-col gap-8 px-5 py-8 md:py-14">
         <header className="flex items-center justify-between">
-          <div className="font-mono text-[15px] font-medium">
-            <span className="text-accent">~/</span>downstream
+          <div className="text-body font-medium">
+            <span className="text-frost">~/</span>downstream
           </div>
           <ThemeToggle />
         </header>

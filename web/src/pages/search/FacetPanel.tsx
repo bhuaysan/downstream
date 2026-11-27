@@ -39,7 +39,7 @@ function FacetGroup({
   const values = expanded ? facet.values : facet.values.slice(0, collapsedCount)
   return (
     <section>
-      <h3 className="mb-1 px-2 text-xs font-medium text-muted">{facet.label}</h3>
+      <h3 className="mb-1 px-2 text-label font-medium text-mute">{facet.label}</h3>
       <ul className="flex flex-col">
         {values.map((v) => {
           const active = hasOperator(query, v.operator)
@@ -53,12 +53,12 @@ function FacetGroup({
                   onToggle(v.operator)
                 }}
                 className={cn(
-                  'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1 text-left text-sm transition-colors',
-                  active ? 'bg-raised text-fg' : 'text-muted hover:bg-raised/60 hover:text-fg',
+                  'flex w-full items-center justify-between gap-2 rounded-control px-2 py-1 text-left text-small transition-colors',
+                  active ? 'bg-rise text-ink' : 'text-mute hover:bg-rise/60 hover:text-ink',
                 )}
               >
                 <span className="truncate">{v.value}</span>
-                <span className="font-mono text-xs text-subtle">{v.count}</span>
+                <span className="text-label text-mute">{v.count}</span>
               </button>
             </li>
           )
@@ -70,7 +70,7 @@ function FacetGroup({
           onClick={() => {
             setExpanded(!expanded)
           }}
-          className="mt-0.5 px-2 text-xs text-subtle hover:text-fg"
+          className="mt-0.5 px-2 text-label text-mute hover:text-ink"
         >
           {expanded ? 'Show fewer' : `Show all ${String(facet.values.length)}`}
         </button>

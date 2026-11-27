@@ -112,7 +112,7 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
           touch={shown.touch}
           onChange={setDraft}
         />
-        <div className="flex flex-col gap-2 border-t border-line pt-4">
+        <div className="flex flex-col gap-2 border-t border-hair pt-4">
           <div>
             <Button
               icon="retry"
@@ -124,7 +124,7 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
             </Button>
           </div>
           {needsKey && !result && (
-            <p className="text-xs text-muted">
+            <p className="text-label text-mute">
               Type the API key again to test the changed URL. The stored key is only used for the
               saved URL.
             </p>

@@ -15,13 +15,13 @@ interface Props {
 export function FileList({ files, results, onRemove }: Props) {
   if (files.length === 0) {
     return (
-      <p className="rounded-lg border border-dashed border-line-strong px-4 py-6 text-center text-sm text-muted">
+      <p className="rounded-surface border border-dashed border-hair px-4 py-6 text-center text-small text-mute">
         Choose NZB files, or drop them anywhere in the window.
       </p>
     )
   }
   return (
-    <ul className="flex flex-col rounded-lg border border-line">
+    <ul className="flex flex-col rounded-surface border border-hair">
       {files.map((f) => (
         <FileRow
           key={`${f.name}-${String(f.size)}`}
@@ -40,12 +40,12 @@ function FileRow(props: { file: File; result: ResultItem | undefined; onRemove: 
   const { file, result, onRemove } = props
   const added = result?.jobId != null
   return (
-    <li className="flex items-start gap-3 border-b border-line px-3 py-2 last:border-b-0">
+    <li className="flex items-start gap-3 border-b border-hair px-3 py-2 last:border-b-0">
       <div className="min-w-0 flex-1">
-        <p className="font-mono text-xs break-all">{file.name}</p>
-        <p className="font-mono text-2xs text-muted">{formatBytes(file.size)}</p>
+        <p className="text-label break-all">{file.name}</p>
+        <p className="text-label text-mute">{formatBytes(file.size)}</p>
         {result?.error && (
-          <p role="alert" className="mt-1 text-xs text-danger">
+          <p role="alert" className="mt-1 text-label text-fail">
             {result.error}
           </p>
         )}
@@ -57,7 +57,7 @@ function FileRow(props: { file: File; result: ResultItem | undefined; onRemove: 
           type="button"
           aria-label={`Remove ${file.name}`}
           onClick={onRemove}
-          className="rounded-sm p-1 text-subtle hover:bg-raised hover:text-fg"
+          className="rounded-part p-1 text-mute hover:bg-rise hover:text-ink"
         >
           <Icon name="close" size={14} />
         </button>

@@ -14,7 +14,7 @@ export function QueueHeader(props: {
   const total = jobs?.reduce((sum, j) => sum + j.sizeBytes, 0) ?? 0
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="font-mono text-sm text-muted">
+      <p className="text-small text-mute">
         {jobs === undefined
           ? ''
           : `${String(jobs.length)} ${jobs.length === 1 ? 'job' : 'jobs'} · ${formatBytes(total)} total`}
@@ -58,9 +58,9 @@ export function BulkBar(props: {
     <div
       role="toolbar"
       aria-label="Actions for selected jobs"
-      className="flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-raised px-3 py-2"
+      className="flex flex-wrap items-center gap-2 rounded-surface border border-frost/40 bg-rise px-3 py-2"
     >
-      <span className="mr-2 text-sm font-medium">{selected.length} selected</span>
+      <span className="mr-2 text-small font-medium">{selected.length} selected</span>
       <Button
         size="sm"
         icon="pause"

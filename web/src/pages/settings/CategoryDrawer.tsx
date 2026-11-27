@@ -134,7 +134,6 @@ export function CategoryDrawer({ category, offline, onDelete, onClose }: Props) 
           {(f) => (
             <Input
               id={f.id}
-              mono
               aria-invalid={f.invalid}
               aria-describedby={f.describedBy}
               value={draft.folder}
@@ -157,7 +156,6 @@ export function CategoryDrawer({ category, offline, onDelete, onClose }: Props) 
           {(f) => (
             <Input
               id={f.id}
-              mono
               aria-invalid={f.invalid}
               aria-describedby={f.describedBy}
               value={draft.ids}
@@ -178,7 +176,7 @@ export function CategoryDrawer({ category, offline, onDelete, onClose }: Props) 
             {ids.map((id) => (
               <li key={id}>
                 <Badge>
-                  <span className="font-mono">{id}</span>
+                  <span className="">{id}</span>
                   {idGroup(id) && <span className="ml-1">{idGroup(id)}</span>}
                 </Badge>
               </li>
@@ -186,7 +184,7 @@ export function CategoryDrawer({ category, offline, onDelete, onClose }: Props) 
           </ul>
         )}
         {category?.isDefault && (
-          <p className="text-xs text-muted">
+          <p className="text-label text-mute">
             The Default category can't be deleted. Jobs from deleted categories move to it.
           </p>
         )}

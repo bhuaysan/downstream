@@ -1,5 +1,5 @@
 import type { ToolStatus } from '../../api/types'
-import { StatusDot } from '../../components/ui/Badge'
+import { StatusDot } from '../../components/ui/State'
 import { Icon } from '../../components/ui/Icon'
 import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { SectionError, SectionHeader, SectionSkeleton } from './SettingsStates'
@@ -9,15 +9,15 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
   return (
     <Tr>
       <Td wrap className="max-w-0 py-2">
-        <span className="font-mono font-medium">{tool.name}</span>
+        <span className="font-medium">{tool.name}</span>
         {tool.message !== null && (
-          <p className="mt-0.5 flex items-start gap-1 text-xs text-danger">
+          <p className="mt-0.5 flex items-start gap-1 text-label text-fail">
             <Icon name="alert" size={12} className="mt-0.5 shrink-0" />
             {tool.message}
           </p>
         )}
         {tool.path !== null && (
-          <p className="mt-0.5 truncate font-mono text-2xs text-muted md:hidden">{tool.path}</p>
+          <p className="mt-0.5 truncate text-label text-mute md:hidden">{tool.path}</p>
         )}
       </Td>
       <Td>
@@ -26,10 +26,10 @@ function ToolRow({ tool }: { tool: ToolStatus }) {
           {tool.available ? 'Found' : 'Missing'}
         </span>
       </Td>
-      <Td mono muted className="hidden md:table-cell">
+      <Td muted className="hidden md:table-cell">
         {tool.path ?? '–'}
       </Td>
-      <Td mono muted className="hidden lg:table-cell">
+      <Td muted className="hidden lg:table-cell">
         {tool.version ?? '–'}
       </Td>
     </Tr>

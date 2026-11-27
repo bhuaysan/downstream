@@ -129,15 +129,13 @@ export function IndexersSection() {
                     onClick={() => {
                       setEditing(i)
                     }}
-                    className={`block max-w-full truncate text-left font-medium hover:underline ${i.enabled ? '' : 'text-muted'}`}
+                    className={`block max-w-full truncate text-left font-medium hover:underline ${i.enabled ? '' : 'text-mute'}`}
                   >
                     {i.name}
                   </button>
-                  <p className="mt-0.5 truncate font-mono text-2xs text-muted md:hidden">
-                    {hostOf(i.url)}
-                  </p>
+                  <p className="mt-0.5 truncate text-label text-mute md:hidden">{hostOf(i.url)}</p>
                   {problems[i.status] && (
-                    <p className="mt-0.5 flex items-start gap-1 text-xs text-danger">
+                    <p className="mt-0.5 flex items-start gap-1 text-label text-fail">
                       <Icon name="alert" size={12} className="mt-0.5 shrink-0" />
                       <span>
                         {problems[i.status]}{' '}
@@ -147,7 +145,7 @@ export function IndexersSection() {
                             onClick={() => {
                               setEditing(i)
                             }}
-                            className="underline hover:text-fg"
+                            className="underline hover:text-ink"
                           >
                             Check the key
                           </button>
@@ -155,11 +153,11 @@ export function IndexersSection() {
                       </span>
                     </p>
                   )}
-                  <p className="mt-1 text-xs sm:hidden">
+                  <p className="mt-1 text-label sm:hidden">
                     <StatusCell status={i.status} />
                   </p>
                 </Td>
-                <Td mono muted className="hidden md:table-cell">
+                <Td muted className="hidden md:table-cell">
                   {hostOf(i.url)}
                 </Td>
                 <Td className="hidden sm:table-cell">

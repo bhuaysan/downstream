@@ -144,7 +144,7 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
             touch={shown.touch}
             onChange={setDraft}
           />
-          <div className="flex flex-col gap-2 border-t border-line pt-4">
+          <div className="flex flex-col gap-2 border-t border-hair pt-4">
             <div>
               <Button
                 icon="retry"
@@ -156,7 +156,7 @@ export function ServerDrawer({ server, nextPriority, first, offline, onClose }: 
               </Button>
             </div>
             {needsPassword && !result && (
-              <p className="text-xs text-muted">
+              <p className="text-label text-mute">
                 Type the password again to test the changed details. The stored password is only
                 used for the saved details.
               </p>

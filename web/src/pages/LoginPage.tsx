@@ -20,7 +20,7 @@ function loginError(err: unknown): string {
   return err instanceof Error ? err.message : 'Could not log in.'
 }
 
-const code = 'rounded-sm bg-raised px-1 font-mono text-2xs text-fg'
+const code = 'rounded-part bg-rise px-1 text-label text-ink'
 
 // Full-screen login. The key lives only in the controlled input and is
 // cleared as soon as the request has answered; it is never stored.
@@ -49,16 +49,16 @@ export function LoginPage() {
   }
 
   return (
-    <div className="min-h-dvh bg-bg text-fg">
+    <div className="min-h-dvh bg-page text-ink">
       <div className="mx-auto flex w-full max-w-[26rem] flex-col gap-8 px-5 py-8 md:py-14">
         <header className="flex items-center justify-between">
-          <div className="font-mono text-[15px] font-medium">
-            <span className="text-accent">~/</span>downstream
+          <div className="text-body font-medium">
+            <span className="text-frost">~/</span>downstream
           </div>
           <ThemeToggle />
         </header>
         <form onSubmit={submit} className="flex flex-col gap-5">
-          <h1 className="text-lg font-semibold">Log in</h1>
+          <h1 className="text-title font-semibold">Log in</h1>
           <Field
             label="API key"
             error={login.isError ? loginError(login.error) : undefined}
@@ -73,7 +73,6 @@ export function LoginPage() {
             {({ id, describedBy, invalid }) => (
               <Input
                 id={id}
-                mono
                 type="password"
                 autoComplete="off"
                 spellCheck={false}

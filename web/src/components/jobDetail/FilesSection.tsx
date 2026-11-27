@@ -22,7 +22,7 @@ export function FilesSection({ files }: { files: JobFile[] }) {
   return (
     <Section title={`Files (${String(files.length)})`}>
       {held > 0 && (
-        <p className="mb-2 text-xs text-muted">
+        <p className="mb-2 text-label text-mute">
           {held} par2 {held === 1 ? 'volume is' : 'volumes are'} held back. Downstream fetches them
           only if a repair needs them.
         </p>
@@ -39,16 +39,16 @@ export function FilesSection({ files }: { files: JobFile[] }) {
         <tbody>
           {files.map((f) => (
             <Tr key={f.name}>
-              <Td mono wrap className="max-w-0 whitespace-nowrap" title={f.name}>
+              <Td wrap className="max-w-0 whitespace-nowrap" title={f.name}>
                 <MiddleTruncate text={f.name} />
               </Td>
               <Td muted className="hidden sm:table-cell">
                 {f.heldBack ? <Badge tone="warn">held back</Badge> : kindLabels[f.kind]}
               </Td>
-              <Td mono muted className="text-right">
+              <Td muted className="text-right">
                 {formatBytes(f.sizeBytes)}
               </Td>
-              <Td mono muted className="text-right">
+              <Td muted className="text-right">
                 {f.heldBack ? '' : donePercent(f)}
               </Td>
             </Tr>
@@ -77,10 +77,10 @@ export function ServersSection({ servers }: { servers: ServerUsage[] }) {
           {servers.map((s) => (
             <Tr key={s.serverId}>
               <Td>{s.serverName}</Td>
-              <Td mono muted className="text-right">
+              <Td muted className="text-right">
                 {s.articles.toLocaleString('en')}
               </Td>
-              <Td mono muted className="text-right">
+              <Td muted className="text-right">
                 {formatBytes(s.bytes)}
               </Td>
             </Tr>

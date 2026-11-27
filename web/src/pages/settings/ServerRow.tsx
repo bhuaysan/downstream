@@ -40,7 +40,7 @@ export function ServerRow({ server, index, count, focused, disabled, handlers }:
       }}
       className="cursor-default"
     >
-      <Td mono muted className="w-8 pr-0 text-right">
+      <Td muted className="w-8 pr-0 text-right">
         {index + 1}
       </Td>
       <Td wrap className="max-w-0 py-2">
@@ -49,28 +49,28 @@ export function ServerRow({ server, index, count, focused, disabled, handlers }:
           onClick={() => {
             handlers.onEdit(server)
           }}
-          className={`block max-w-full truncate text-left font-medium hover:underline ${muted ? 'text-muted' : ''}`}
+          className={`block max-w-full truncate text-left font-medium hover:underline ${muted ? 'text-mute' : ''}`}
         >
           {server.name}
         </button>
-        <p className="mt-0.5 truncate font-mono text-2xs text-muted md:hidden">{hostPort}</p>
+        <p className="mt-0.5 truncate text-label text-mute md:hidden">{hostPort}</p>
         {problem && (
-          <p className="mt-0.5 flex items-start gap-1 text-xs text-danger">
+          <p className="mt-0.5 flex items-start gap-1 text-label text-fail">
             <Icon name="alert" size={12} className="mt-0.5 shrink-0" />
             {problem}
           </p>
         )}
-        <p className="mt-1 text-xs sm:hidden">
+        <p className="mt-1 text-label sm:hidden">
           <StatusCell status={server.status} />
         </p>
       </Td>
-      <Td mono muted className="hidden md:table-cell">
+      <Td muted className="hidden md:table-cell">
         {hostPort}
       </Td>
       <Td muted className="hidden lg:table-cell">
         {server.tls ? 'TLS' : 'No TLS'}
       </Td>
-      <Td mono muted className="hidden text-right sm:table-cell">
+      <Td muted className="hidden text-right sm:table-cell">
         {server.connections}
       </Td>
       <Td className="hidden sm:table-cell">

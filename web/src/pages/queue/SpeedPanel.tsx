@@ -79,15 +79,15 @@ export function SpeedPanel(props: {
   return (
     <section
       aria-labelledby="speed-title"
-      className="flex flex-col gap-3 rounded-lg border border-line bg-surface px-4 pt-3 pb-2"
+      className="flex flex-col gap-3 rounded-surface border border-hair bg-page px-4 pt-3 pb-2"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 id="speed-title" className="flex items-baseline gap-2 text-sm font-medium">
+        <h2 id="speed-title" className="flex items-baseline gap-2 text-small font-medium">
           Speed
-          <span className="text-xs font-normal text-muted">last minute</span>
-          {paused && <span className="font-mono text-xs font-normal text-warn">paused</span>}
+          <span className="text-label font-normal text-mute">last minute</span>
+          {paused && <span className="text-label font-normal text-wait">paused</span>}
         </h2>
-        <dl className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs">
+        <dl className="flex flex-wrap gap-x-5 gap-y-1 text-label">
           <Stat label="now" value={formatSpeed(now)} strong />
           <Stat label="avg" value={formatSpeed(average)} />
           <Stat label="peak" value={formatSpeed(peak)} />
@@ -99,7 +99,7 @@ export function SpeedPanel(props: {
         <div
           aria-hidden="true"
           className={cn(
-            'relative hidden w-16 shrink-0 font-mono text-2xs whitespace-nowrap text-subtle sm:block',
+            'relative hidden w-16 shrink-0 text-label whitespace-nowrap text-mute sm:block',
             idle && 'invisible',
           )}
         >
@@ -127,12 +127,12 @@ export function SpeedPanel(props: {
             onBlur={() => {
               setSecondsAgo(null)
             }}
-            className="relative h-14 rounded-sm sm:h-24"
+            className="relative h-14 rounded-part sm:h-24"
           >
             <svg
               viewBox={`0 0 ${String(W)} ${String(H)}`}
               preserveAspectRatio="none"
-              className="absolute inset-0 size-full overflow-visible text-info"
+              className="absolute inset-0 size-full overflow-visible text-frost"
             >
               {[max, max / 2].map((v) => (
                 <line
@@ -141,7 +141,7 @@ export function SpeedPanel(props: {
                   x2={W}
                   y1={valueY(v, max, H)}
                   y2={valueY(v, max, H)}
-                  className="stroke-line"
+                  className="stroke-hair"
                   strokeWidth={1}
                   vectorEffect="non-scaling-stroke"
                 />
@@ -151,7 +151,7 @@ export function SpeedPanel(props: {
                 x2={W}
                 y1={H}
                 y2={H}
-                className="stroke-line-strong"
+                className="stroke-hair"
                 strokeWidth={1}
                 vectorEffect="non-scaling-stroke"
               />
@@ -161,7 +161,7 @@ export function SpeedPanel(props: {
                   x2={W}
                   y1={valueY(limit, max, H)}
                   y2={valueY(limit, max, H)}
-                  className="stroke-warn"
+                  className="stroke-wait"
                   strokeWidth={1}
                   vectorEffect="non-scaling-stroke"
                 />
@@ -182,7 +182,7 @@ export function SpeedPanel(props: {
                   x2={sampleX(index, n, W)}
                   y1={0}
                   y2={H}
-                  className="stroke-muted"
+                  className="stroke-mute"
                   strokeWidth={1}
                   vectorEffect="non-scaling-stroke"
                 />
@@ -192,7 +192,7 @@ export function SpeedPanel(props: {
             {n > 0 && (
               <span
                 aria-hidden="true"
-                className="absolute size-2 -translate-1/2 rounded-full bg-info ring-2 ring-surface"
+                className="absolute size-2 -translate-1/2 rounded-full bg-frost ring-2 ring-page"
                 style={{ left: '100%', top: `${String(lastY)}%` }}
               />
             )}
@@ -200,7 +200,7 @@ export function SpeedPanel(props: {
             {limit !== null && (
               <span
                 aria-hidden="true"
-                className="absolute left-1 -translate-y-full pb-0.5 font-mono text-2xs text-muted"
+                className="absolute left-1 -translate-y-full pb-0.5 text-label text-mute"
                 style={{ top: `${String((valueY(limit, max, H) / H) * 100)}%` }}
               >
                 limit
@@ -208,7 +208,7 @@ export function SpeedPanel(props: {
             )}
 
             {idle && (
-              <p className="absolute inset-0 flex items-center justify-center text-xs text-muted">
+              <p className="absolute inset-0 flex items-center justify-center text-label text-mute">
                 Nothing downloaded in the last minute.
               </p>
             )}
@@ -217,20 +217,18 @@ export function SpeedPanel(props: {
               <div
                 aria-hidden="true"
                 className={cn(
-                  'pointer-events-none absolute -top-1 z-10 flex -translate-y-full flex-col rounded-md border border-line bg-raised px-2 py-1 whitespace-nowrap shadow-sm',
+                  'pointer-events-none absolute -top-1 z-10 flex -translate-y-full flex-col rounded-control border border-hair bg-rise px-2 py-1 whitespace-nowrap shadow-sm',
                   pct(index) > 75 ? '-translate-x-full' : pct(index) > 25 && '-translate-x-1/2',
                 )}
                 style={{ left: `${String(pct(index))}%` }}
               >
-                <span className="font-mono text-xs font-medium text-fg">
-                  {formatSpeed(hovered)}
-                </span>
-                <span className="text-2xs text-muted">{agoLabel(secondsAgo ?? 0)}</span>
+                <span className="text-label font-medium text-ink">{formatSpeed(hovered)}</span>
+                <span className="text-label text-mute">{agoLabel(secondsAgo ?? 0)}</span>
               </div>
             )}
           </div>
 
-          <div aria-hidden="true" className="flex justify-between font-mono text-2xs text-subtle">
+          <div aria-hidden="true" className="flex justify-between text-label text-mute">
             <span>60 s ago</span>
             <span>now</span>
           </div>
@@ -247,8 +245,8 @@ export function SpeedPanel(props: {
 function Stat(props: { label: string; value: string; strong?: boolean }) {
   return (
     <div className="flex items-baseline gap-1.5">
-      <dt className="text-subtle">{props.label}</dt>
-      <dd className={cn('whitespace-nowrap', props.strong ? 'text-fg' : 'text-muted')}>
+      <dt className="text-mute">{props.label}</dt>
+      <dd className={cn('whitespace-nowrap', props.strong ? 'text-ink' : 'text-mute')}>
         {props.value}
       </dd>
     </div>

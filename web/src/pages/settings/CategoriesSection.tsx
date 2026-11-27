@@ -101,18 +101,18 @@ export function CategoriesSection() {
                     </button>
                     {c.isDefault && <Badge>Default</Badge>}
                   </span>
-                  <p className="mt-0.5 truncate font-mono text-2xs text-muted sm:hidden">
+                  <p className="mt-0.5 truncate text-label text-mute sm:hidden">
                     {folderLabel(c)} · post-process {c.postProcess ? 'on' : 'off'}
                   </p>
                 </Td>
-                <Td mono muted className="hidden sm:table-cell">
+                <Td muted className="hidden sm:table-cell">
                   {folderLabel(c)}
                 </Td>
-                <Td mono muted className="hidden md:table-cell">
+                <Td muted className="hidden md:table-cell">
                   {c.indexerCategories.length > 0 ? c.indexerCategories.join(', ') : 'None'}
                 </Td>
                 <Td className="hidden sm:table-cell">
-                  <span className={c.postProcess ? undefined : 'text-muted'}>
+                  <span className={c.postProcess ? undefined : 'text-mute'}>
                     {c.postProcess ? 'On' : 'Off'}
                   </span>
                 </Td>

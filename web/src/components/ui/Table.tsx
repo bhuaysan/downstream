@@ -3,19 +3,19 @@ import type { HTMLAttributes, ReactNode, TdHTMLAttributes, ThHTMLAttributes } fr
 import { cn } from '../../lib/cn'
 import { Icon } from './Icon'
 
-// Dense data table primitives. Rows are 36 px; release names and numbers
-// use the mono face via the `mono` cell prop.
+// Table primitives. No frame: rows are divided by a hairline in the raised
+// tone and take the raised fill on hover or selection. Rows are 56 px.
 
 export function Table({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn('overflow-x-auto rounded-lg border border-line', className)}>
-      <table className="w-full border-collapse text-sm">{children}</table>
+    <div className={cn('overflow-x-auto', className)}>
+      <table className="w-full border-collapse text-body">{children}</table>
     </div>
   )
 }
 
 export function THead({ children }: { children: ReactNode }) {
-  return <thead className="bg-surface text-left">{children}</thead>
+  return <thead className="text-left">{children}</thead>
 }
 
 interface ThProps extends ThHTMLAttributes<HTMLTableCellElement> {
@@ -25,7 +25,11 @@ interface ThProps extends ThHTMLAttributes<HTMLTableCellElement> {
 
 export function Th({ sort, onSort, children, className, ...rest }: ThProps) {
   const content = onSort ? (
-    <button type="button" onClick={onSort} className="inline-flex items-center gap-1 hover:text-fg">
+    <button
+      type="button"
+      onClick={onSort}
+      className="inline-flex items-center gap-1 rounded-part hover:text-ink"
+    >
       {children}
       {sort && sort !== 'none' && (
         <Icon name={sort === 'ascending' ? 'arrowUp' : 'arrowDown'} size={12} />
@@ -38,10 +42,7 @@ export function Th({ sort, onSort, children, className, ...rest }: ThProps) {
     <th
       scope="col"
       aria-sort={sort}
-      className={cn(
-        'h-8 border-b border-line px-3 text-xs font-medium whitespace-nowrap text-muted',
-        className,
-      )}
+      className={cn('h-7 px-3 text-label font-medium whitespace-nowrap text-mute', className)}
       {...rest}
     >
       {content}
@@ -58,8 +59,8 @@ export function Tr({ selected = false, flash = false, className, ...rest }: TrPr
   return (
     <tr
       className={cn(
-        'border-b border-line last:border-b-0 hover:bg-raised/50',
-        selected && 'bg-raised hover:bg-raised',
+        'border-t border-rise transition-colors hover:bg-rise',
+        selected && 'bg-rise',
         flash && 'animate-flash',
         className,
       )}
@@ -69,20 +70,18 @@ export function Tr({ selected = false, flash = false, className, ...rest }: TrPr
 }
 
 interface TdProps extends TdHTMLAttributes<HTMLTableCellElement> {
-  mono?: boolean
   muted?: boolean
   /** Let the content wrap (the caller sets its own white-space rules). */
   wrap?: boolean
 }
 
-export function Td({ mono = false, muted = false, wrap = false, className, ...rest }: TdProps) {
+export function Td({ muted = false, wrap = false, className, ...rest }: TdProps) {
   return (
     <td
       className={cn(
-        'h-9 px-3',
+        'h-14 px-3 align-middle',
         !wrap && 'whitespace-nowrap',
-        mono && 'font-mono text-xs',
-        muted && 'text-muted',
+        muted ? 'text-mute' : 'text-ink-2',
         className,
       )}
       {...rest}

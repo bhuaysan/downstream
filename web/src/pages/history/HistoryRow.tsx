@@ -1,6 +1,6 @@
 import type { HistoryItem } from '../../api/types'
 import { primaryRetry, retryLabels } from '../../components/jobDetail/retryLabels'
-import { StatusDot } from '../../components/ui/Badge'
+import { StatusDot } from '../../components/ui/State'
 import { Icon } from '../../components/ui/Icon'
 import { Kbd } from '../../components/ui/Kbd'
 import { Td, Tr } from '../../components/ui/Table'
@@ -44,22 +44,22 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
             handlers.onOpen(item)
           }}
           title={item.name}
-          className="block max-w-full text-left font-mono text-xs [overflow-wrap:anywhere] hover:underline lg:truncate lg:whitespace-nowrap lg:[&_wbr]:hidden"
+          className="block max-w-full text-left text-label [overflow-wrap:anywhere] hover:underline lg:truncate lg:whitespace-nowrap lg:[&_wbr]:hidden"
         >
           {breakName(item.name)}
         </button>
         {item.failureReason && (
-          <p className="mt-0.5 flex items-start gap-1 text-xs text-danger">
+          <p className="mt-0.5 flex items-start gap-1 text-label text-fail">
             <Icon name="alert" size={12} className="mt-0.5 shrink-0" />
             {item.failureReason}
           </p>
         )}
-        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs lg:hidden">
+        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-label lg:hidden">
           <span className="inline-flex items-center gap-1.5">
             <StatusDot state={failed ? 'failed' : 'ok'} />
             {label}
           </span>
-          <span className="font-mono text-2xs text-muted sm:hidden">
+          <span className="text-label text-mute sm:hidden">
             {formatBytes(item.sizeBytes)} · {formatAge(item.finishedAt)}
           </span>
         </p>
@@ -73,15 +73,15 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
           {label}
         </span>
       </Td>
-      <Td mono muted className="hidden text-right sm:table-cell">
+      <Td muted className="hidden text-right sm:table-cell">
         {formatBytes(item.sizeBytes)}
       </Td>
-      <Td mono muted className="hidden text-right sm:table-cell">
+      <Td muted className="hidden text-right sm:table-cell">
         <time dateTime={item.finishedAt} title={exactTime.format(finished)}>
           {formatAge(item.finishedAt)}
         </time>
       </Td>
-      <Td mono muted className="hidden text-right lg:table-cell">
+      <Td muted className="hidden text-right lg:table-cell">
         {formatDuration(item.durationSeconds)}
       </Td>
       <Td className="text-right">
@@ -95,7 +95,7 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
             {focused && (
               <span
                 aria-hidden="true"
-                className="hidden items-center gap-1 text-xs text-muted 2xl:inline-flex"
+                className="hidden items-center gap-1 text-label text-mute 2xl:inline-flex"
               >
                 open <Kbd>⏎</Kbd>
                 {stage && (
@@ -115,7 +115,7 @@ export function HistoryRow({ item, focused, flash, disabled, handlers, ...menu }
                   e.stopPropagation()
                   handlers.onRetry(item, stage)
                 }}
-                className="inline-flex size-7 items-center justify-center rounded-md border border-line-strong text-fg hover:bg-raised disabled:opacity-45"
+                className="inline-flex size-7 items-center justify-center rounded-control border border-hair text-ink hover:bg-rise disabled:opacity-45"
               >
                 <Icon name="retry" size={14} />
               </button>

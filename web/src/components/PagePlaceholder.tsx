@@ -6,8 +6,8 @@ interface Props {
 export function PagePlaceholder({ title, description }: Props) {
   return (
     <section>
-      <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-      <p className="mt-2 text-sm text-muted">{description}</p>
+      <h1 className="text-title font-semibold tracking-tight">{title}</h1>
+      <p className="mt-2 text-small text-mute">{description}</p>
     </section>
   )
 }

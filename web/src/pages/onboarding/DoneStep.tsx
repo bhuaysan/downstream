@@ -4,7 +4,7 @@ import { useIndexers, usePaths } from '../../api/queries'
 import { Button } from '../../components/ui/Button'
 import { StepHeading } from './parts'
 
-const link = 'text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg'
+const link = 'text-ink underline decoration-hair underline-offset-2 hover:decoration-ink'
 
 export function DoneStep() {
   const navigate = useNavigate()
@@ -19,12 +19,12 @@ export function DoneStep() {
           ? 'Search for a release and grab it to start your first download.'
           : 'Without an indexer there is no search. Add an NZB file in the queue, and add an indexer later in Settings.'}
       </StepHeading>
-      <div className="flex flex-col gap-2 text-sm text-muted">
+      <div className="flex flex-col gap-2 text-small text-mute">
         <p>
           {paths ? (
             <>
               Finished downloads go to{' '}
-              <span className="font-mono break-all text-fg">{paths.completed.path}</span>.
+              <span className="break-all text-ink">{paths.completed.path}</span>.
             </>
           ) : (
             'Finished downloads go to the completed folder.'

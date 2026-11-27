@@ -17,13 +17,13 @@ interface Props {
 }
 
 const tokenClass: Record<TokenKind, string> = {
-  text: 'text-fg',
+  text: 'text-ink',
   space: '',
-  operator: 'text-warn',
-  'unknown-operator': 'text-fg',
-  exclude: 'text-danger',
-  phrase: 'text-info',
-  episode: 'text-accent',
+  operator: 'text-wait',
+  'unknown-operator': 'text-ink',
+  exclude: 'text-fail',
+  phrase: 'text-frost',
+  episode: 'text-frost',
 }
 
 /**
@@ -75,16 +75,16 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
     }
   }
 
-  const field = 'h-full w-full px-0 font-mono text-[15px] leading-[46px] whitespace-pre'
+  const field = 'h-full w-full px-0 text-body leading-[46px] whitespace-pre'
 
   return (
     <div
       className={cn(
-        'flex h-12 items-center gap-3 rounded-lg border bg-surface pr-2 pl-4 transition-colors',
-        focused ? 'border-accent/70' : 'border-control',
+        'flex h-12 items-center gap-3 rounded-surface border bg-page pr-2 pl-4 transition-colors',
+        focused ? 'border-frost/70' : 'border-hair',
       )}
     >
-      <span aria-hidden="true" className="font-mono text-[15px] text-accent">
+      <span aria-hidden="true" className="text-body text-frost">
         ›
       </span>
       <div className="relative h-full min-w-0 flex-1">
@@ -102,7 +102,7 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
                       key={piece.start}
                       className={cn(
                         piece.problem &&
-                          'underline decoration-danger decoration-wavy decoration-1 underline-offset-4',
+                          'underline decoration-fail decoration-wavy decoration-1 underline-offset-4',
                       )}
                     >
                       {piece.text}
@@ -110,7 +110,7 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
                   ))}
             </span>
           ))}
-          <span className="text-subtle">{completion}</span>
+          <span className="text-mute">{completion}</span>
         </div>
         <input
           ref={inputRef}
@@ -153,16 +153,16 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
           }}
           className={cn(
             field,
-            'relative bg-transparent text-transparent caret-accent outline-none placeholder:text-subtle [&::-webkit-search-cancel-button]:hidden',
+            'relative bg-transparent text-transparent caret-ink outline-none placeholder:text-mute [&::-webkit-search-cancel-button]:hidden',
           )}
         />
       </div>
       <button
         type="button"
         onClick={onHelp}
-        className="rounded-sm px-1.5 py-1 text-xs text-muted hover:bg-raised hover:text-fg"
+        className="rounded-part px-1.5 py-1 text-label text-mute hover:bg-rise hover:text-ink"
       >
-        <span aria-hidden="true" className="font-mono sm:hidden">
+        <span aria-hidden="true" className="sm:hidden">
           ?
         </span>
         <span className="max-sm:sr-only">Syntax</span>
@@ -171,7 +171,7 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
         type="button"
         onClick={onSubmit}
         aria-label="Search"
-        className="rounded-md p-1 text-muted hover:bg-raised hover:text-fg"
+        className="rounded-control p-1 text-mute hover:bg-rise hover:text-ink"
       >
         <Kbd>⏎</Kbd>
       </button>

@@ -33,7 +33,7 @@ export function ConfirmDialog(props: Props) {
         </>
       }
     >
-      <div className="text-sm text-muted">{props.children}</div>
+      <div className="text-small text-mute">{props.children}</div>
     </Dialog>
   )
 }

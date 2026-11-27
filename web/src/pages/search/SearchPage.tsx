@@ -232,10 +232,10 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
         }}
       />
       {snapshot && draft === snapshot.query && snapshot.problems.length > 0 && (
-        <ul id="query-problems" className="-mt-2 flex flex-col gap-0.5 px-1 text-xs text-danger">
+        <ul id="query-problems" className="-mt-2 flex flex-col gap-0.5 px-1 text-label text-fail">
           {snapshot.problems.map((p) => (
             <li key={`${String(p.start)}-${String(p.end)}`}>
-              <code className="font-mono">{snapshot.query.slice(p.start, p.end)}</code>: {p.message}
+              <code className="">{snapshot.query.slice(p.start, p.end)}</code>: {p.message}
             </li>
           ))}
         </ul>
@@ -253,7 +253,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
       ) : start.isError ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
+          className="flex flex-wrap items-center gap-3 rounded-surface border border-fail/40 bg-fail/10 px-4 py-3 text-small"
         >
           The search could not start: {start.error.message}
           <Button size="sm" icon="retry" onClick={submit}>
@@ -329,14 +329,14 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
                   >
                     Filters
                   </Button>
-                  <label className="ml-auto flex items-center gap-2 text-xs text-muted">
+                  <label className="ml-auto flex items-center gap-2 text-label text-mute">
                     Sort
                     <Select
                       value={sort}
                       onChange={(e) => {
                         go(q, e.target.value as SearchSort)
                       }}
-                      className="h-7 w-36 text-sm"
+                      className="h-7 w-36 text-small"
                     >
                       {Object.entries(sortLabels).map(([value, label]) => (
                         <option key={value} value={value}>
@@ -364,7 +364,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
                   <button
                     type="button"
                     onClick={showAll}
-                    className="self-center rounded-md border border-line-strong px-3 py-1 text-sm text-fg hover:bg-raised"
+                    className="self-center rounded-control border border-hair px-3 py-1 text-small text-ink hover:bg-rise"
                   >
                     {pending} more {pending === 1 ? 'result' : 'results'} arrived. Show them
                   </button>

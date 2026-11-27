@@ -50,7 +50,6 @@ export function ServerFields({
           {(f) => (
             <Input
               id={f.id}
-              mono
               aria-invalid={f.invalid}
               aria-describedby={f.describedBy}
               value={draft.host}
@@ -71,7 +70,6 @@ export function ServerFields({
           {(f) => (
             <Input
               id={f.id}
-              mono
               inputMode="numeric"
               aria-invalid={f.invalid}
               aria-describedby={f.describedBy}
@@ -139,7 +137,6 @@ export function ServerFields({
           {(f) => (
             <Input
               id={f.id}
-              mono
               inputMode="numeric"
               aria-invalid={f.invalid}
               aria-describedby={f.describedBy}
@@ -158,7 +155,6 @@ export function ServerFields({
             {(f) => (
               <Input
                 id={f.id}
-                mono
                 inputMode="numeric"
                 aria-invalid={f.invalid}
                 aria-describedby={f.describedBy}

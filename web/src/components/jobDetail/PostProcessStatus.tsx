@@ -19,17 +19,17 @@ export function PostProcessStatus({ job, stage, now }: Props) {
   return (
     <div className="flex flex-col gap-2">
       <ProgressBar value={progress} label={label} />
-      <p className="flex flex-wrap gap-x-3 text-xs text-muted">
-        <span className="text-fg">{label}</span>
-        <span className="font-mono">{progress === undefined ? 'working' : percent(progress)}</span>
+      <p className="flex flex-wrap gap-x-3 text-label text-mute">
+        <span className="text-ink">{label}</span>
+        <span className="">{progress === undefined ? 'working' : percent(progress)}</span>
         {current && (
           <span>
-            for <span className="font-mono">{formatDuration(elapsedSeconds(current, now))}</span>
+            for <span className="">{formatDuration(elapsedSeconds(current, now))}</span>
           </span>
         )}
-        <span className="font-mono">{formatBytes(job.sizeBytes)}</span>
+        <span className="">{formatBytes(job.sizeBytes)}</span>
       </p>
-      <p className="text-xs text-subtle">{label} can take several minutes on large downloads.</p>
+      <p className="text-label text-mute">{label} can take several minutes on large downloads.</p>
     </div>
   )
 }

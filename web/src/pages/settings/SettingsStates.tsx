@@ -8,8 +8,8 @@ export function SectionHeader(props: { title: string; description: string; actio
   return (
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="flex max-w-[60ch] flex-col gap-1">
-        <h2 className="text-lg font-medium">{props.title}</h2>
-        <p className="text-sm text-muted">{props.description}</p>
+        <h2 className="text-title font-medium">{props.title}</h2>
+        <p className="text-small text-mute">{props.description}</p>
       </div>
       {props.actions}
     </header>
@@ -19,7 +19,7 @@ export function SectionHeader(props: { title: string; description: string; actio
 export function SectionSkeleton({ label }: { label: string }) {
   return (
     <div
-      className="flex flex-col gap-3 rounded-lg border border-line p-3"
+      className="flex flex-col gap-3 rounded-surface border border-hair p-3"
       aria-busy="true"
       aria-label={`Loading ${label}`}
     >
@@ -38,9 +38,9 @@ export function SectionError(props: { what: string; message: string; onRetry: ()
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
+      className="flex flex-wrap items-center gap-3 rounded-surface border border-fail/40 bg-fail/10 px-4 py-3 text-small"
     >
-      <Icon name="alert" size={14} className="text-danger" />
+      <Icon name="alert" size={14} className="text-fail" />
       The {props.what} could not be loaded: {props.message}
       <Button size="sm" icon="retry" onClick={props.onRetry}>
         Try again
@@ -57,9 +57,9 @@ export function FormError({ message }: { message: string | null }) {
   return (
     <div
       role="alert"
-      className="flex items-start gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2.5 text-sm"
+      className="flex items-start gap-2 rounded-surface border border-fail/40 bg-fail/10 px-3 py-2.5 text-small"
     >
-      <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-danger" />
+      <Icon name="alert" size={14} className="mt-0.5 shrink-0 text-fail" />
       <span>Could not save: {message}</span>
     </div>
   )

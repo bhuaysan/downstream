@@ -30,7 +30,7 @@ function storedDraft(s: DownloadSettings): Draft {
 
 /**
  * Bytes per second, or null for no limit. An untouched field sends the stored
- * value back as is: the field shows it rounded, and saving the rounded value
+ * value back as is: the field shows it rounded-part, and saving the rounded-part value
  * would change or drop a limit the user did not edit.
  */
 function speedLimit(d: Draft, stored: DownloadSettings): number | null {
@@ -83,10 +83,10 @@ export function DownloadsSection() {
         title="Downloads"
         description="How fast Downstream downloads, what it deletes after a job succeeds, and how the app looks."
       />
-      <div className="flex items-start justify-between gap-6 border-b border-line pb-5">
+      <div className="flex items-start justify-between gap-6 border-b border-hair pb-5">
         <div className="flex flex-col gap-0.5">
-          <h3 className="text-sm font-medium">Appearance</h3>
-          <p className="text-xs text-muted">
+          <h3 className="text-small font-medium">Appearance</h3>
+          <p className="text-label text-mute">
             Follows your system unless you pick one. Applies at once and is kept in this browser.
           </p>
         </div>
@@ -121,7 +121,6 @@ export function DownloadsSection() {
               {(f) => (
                 <Input
                   id={f.id}
-                  mono
                   inputMode="decimal"
                   aria-invalid={f.invalid}
                   aria-describedby={f.describedBy}

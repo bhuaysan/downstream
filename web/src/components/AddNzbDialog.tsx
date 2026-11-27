@@ -148,7 +148,7 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
               size="sm"
               variant={mode === m ? 'secondary' : 'ghost'}
               aria-pressed={mode === m}
-              className={mode === m ? 'border-accent' : undefined}
+              className={mode === m ? 'border-frost' : undefined}
               onClick={() => {
                 setMode(m)
                 setFailure(null)
@@ -172,9 +172,9 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
               aria-hidden="true"
             />
             {failedCount > 0 && (
-              <p role="status" className="text-sm">
+              <p role="status" className="text-small">
                 {addedCount} of {outcomes.length} {outcomes.length === 1 ? 'file' : 'files'} added.{' '}
-                <span className="text-muted">
+                <span className="text-mute">
                   {failedCount === 1 ? 'The file below says' : 'The files below say'} why{' '}
                   {failedCount === 1 ? 'it was' : 'they were'} not added.
                 </span>
@@ -205,7 +205,6 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
             {({ id, describedBy, invalid }) => (
               <Input
                 id={id}
-                mono
                 value={url}
                 aria-describedby={describedBy}
                 aria-invalid={invalid}
@@ -245,9 +244,9 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
           description="The job waits in the queue until you resume it."
         />
         {failure && (
-          <p role="alert" className="text-sm text-danger">
+          <p role="alert" className="text-small text-fail">
             {failure.message}{' '}
-            <span className="text-muted">
+            <span className="text-mute">
               {unreachable
                 ? 'Nothing was added. Try again once the connection is back.'
                 : 'Nothing was added.'}
@@ -255,7 +254,7 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
           </p>
         )}
         {offline && !unreachable && (
-          <p className="text-sm text-muted">
+          <p className="text-small text-mute">
             Downstream can't be reached right now, so nothing can be added yet.
           </p>
         )}

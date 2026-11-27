@@ -22,7 +22,7 @@ function niceCeil(value: number): number {
 
 /**
  * Top of the y scale in bytes per second: the peak or the speed limit,
- * whichever is higher, rounded up to a clean number of MB/s.
+ * whichever is higher, rounded-part up to a clean number of MB/s.
  */
 export function speedScaleMax(samples: readonly number[], limit: number | null): number {
   const top = Math.max(0, limit ?? 0, ...samples)

@@ -48,13 +48,13 @@ export function DeleteJobsDialog({ jobs, fromHistory = false, onClose, onConfirm
       }
     >
       <div className="flex flex-col gap-4">
-        <ul className="flex flex-col gap-1 font-mono text-xs break-all">
+        <ul className="flex flex-col gap-1 text-label break-all">
           {jobs.slice(0, 4).map((j) => (
             <li key={j.id}>{j.name}</li>
           ))}
-          {count > 4 && <li className="font-sans text-muted">and {count - 4} more</li>}
+          {count > 4 && <li className="font-sans text-mute">and {count - 4} more</li>}
         </ul>
-        <p className="text-sm text-muted">
+        <p className="text-small text-mute">
           {fromHistory
             ? 'The entry is removed from History.'
             : 'The job leaves the queue and is not added to History.'}

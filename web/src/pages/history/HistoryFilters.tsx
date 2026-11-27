@@ -15,7 +15,7 @@ interface Props {
 const debounceMs = 250
 
 const chip =
-  'inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-sm font-medium transition-colors'
+  'inline-flex h-7 items-center gap-1.5 rounded-control border px-2.5 text-small font-medium transition-colors'
 
 export function HistoryFilters({ filters, failedCount, categories, onChange }: Props) {
   const [text, setText] = useState(filters.text ?? '')
@@ -67,7 +67,7 @@ export function HistoryFilters({ filters, failedCount, categories, onChange }: P
           }}
           placeholder="Filter by name"
           aria-label="Filter by name"
-          className="h-8 text-sm"
+          className="h-8 text-small"
         />
       </div>
       <div role="group" aria-label="Status" className="flex gap-1.5">
@@ -84,8 +84,8 @@ export function HistoryFilters({ filters, failedCount, categories, onChange }: P
               className={cn(
                 chip,
                 active
-                  ? 'border-accent bg-raised text-fg'
-                  : 'border-line-strong text-muted hover:bg-raised hover:text-fg',
+                  ? 'border-frost bg-rise text-ink'
+                  : 'border-hair text-mute hover:bg-rise hover:text-ink',
               )}
             >
               {c.label}
@@ -100,7 +100,7 @@ export function HistoryFilters({ filters, failedCount, categories, onChange }: P
           onChange={(e) => {
             onChange({ ...filters, category: e.target.value || undefined })
           }}
-          className="h-8 text-sm"
+          className="h-8 text-small"
         >
           <option value="">All categories</option>
           {category !== undefined && !known && <option value={category}>{category}</option>}

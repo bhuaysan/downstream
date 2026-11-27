@@ -33,7 +33,7 @@ export function SettingsPage(): JSX.Element {
       <div className={explicit ? 'flex flex-1 flex-col gap-4' : 'hidden flex-1 flex-col md:flex'}>
         <Link
           to="/settings"
-          className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg md:hidden"
+          className="inline-flex items-center gap-1.5 text-small text-mute hover:text-ink md:hidden"
         >
           <Icon name="chevronRight" size={14} className="rotate-180" />
           Settings

@@ -63,7 +63,7 @@ export function AppShell(): JSX.Element {
   }, [client, store])
 
   if (auth === 'checking') {
-    return <div className="h-dvh bg-bg" />
+    return <div className="h-dvh bg-page" />
   }
   if (auth === 'out') {
     return <LoginPage />
@@ -126,11 +126,11 @@ function Shell(): JSX.Element {
 
   return (
     <AddNzbHost>
-      <div className="flex h-dvh flex-col bg-bg text-fg">
+      <div className="flex h-dvh flex-col bg-page text-ink">
         <div className="flex min-h-0 flex-1">
-          <aside className="hidden w-[196px] shrink-0 flex-col border-r border-line px-2.5 py-4 md:flex">
-            <div className="px-2.5 pb-6 font-mono text-[15px] font-medium">
-              <span className="text-accent">~/</span>downstream
+          <aside className="hidden w-[196px] shrink-0 flex-col border-r border-hair px-2.5 py-4 md:flex">
+            <div className="px-2.5 pb-6 text-body font-medium">
+              <span className="text-frost">~/</span>downstream
             </div>
             <nav aria-label="Main" className="flex flex-col gap-0.5">
               {nav.map((item) => (
@@ -138,23 +138,23 @@ function Shell(): JSX.Element {
                   key={item.to}
                   to={item.to}
                   activeOptions={{ exact: item.to === '/', includeSearch: false }}
-                  className="group flex items-center justify-between rounded-md px-2.5 py-1.5 text-base transition-colors hover:bg-raised hover:text-fg"
-                  activeProps={{ className: 'bg-raised text-fg', 'aria-current': 'page' }}
-                  inactiveProps={{ className: 'text-muted' }}
+                  className="group flex items-center justify-between rounded-control px-2.5 py-1.5 text-body transition-colors hover:bg-rise hover:text-ink"
+                  activeProps={{ className: 'bg-rise text-ink', 'aria-current': 'page' }}
+                  inactiveProps={{ className: 'text-mute' }}
                 >
                   <span className="flex items-baseline gap-2">
                     {item.label}
                     {item.to === '/queue' && status && status.jobsActive > 0 && (
-                      <span className="font-mono text-xs text-muted">{status.jobsActive}</span>
+                      <span className="text-label text-mute">{status.jobsActive}</span>
                     )}
                     {item.to === '/history' && newFailures > 0 && (
-                      <span className="font-mono text-xs text-danger">
+                      <span className="text-label text-fail">
                         {newFailures}
                         <span className="sr-only"> new failed</span>
                       </span>
                     )}
                   </span>
-                  <span aria-hidden="true" className="font-mono text-2xs text-subtle">
+                  <span aria-hidden="true" className="text-label text-mute">
                     {item.keys}
                   </span>
                 </Link>
@@ -166,7 +166,7 @@ function Shell(): JSX.Element {
                 onClick={() => {
                   setHelpOpen(true)
                 }}
-                className="flex items-center gap-1.5 text-xs text-subtle hover:text-fg"
+                className="flex items-center gap-1.5 text-label text-mute hover:text-ink"
               >
                 <Kbd>?</Kbd> shortcuts
               </button>
@@ -179,18 +179,15 @@ function Shell(): JSX.Element {
           </main>
         </div>
         <StatusLine />
-        <nav
-          aria-label="Main"
-          className="grid grid-cols-4 border-t border-line bg-surface md:hidden"
-        >
+        <nav aria-label="Main" className="grid grid-cols-4 border-t border-hair bg-page md:hidden">
           {nav.map((item) => (
             <Link
               key={item.to}
               to={item.to}
               activeOptions={{ exact: item.to === '/', includeSearch: false }}
-              className="flex flex-col items-center gap-0.5 py-2 text-2xs"
-              activeProps={{ className: 'text-accent', 'aria-current': 'page' }}
-              inactiveProps={{ className: 'text-muted' }}
+              className="flex flex-col items-center gap-0.5 py-2 text-label"
+              activeProps={{ className: 'text-frost', 'aria-current': 'page' }}
+              inactiveProps={{ className: 'text-mute' }}
             >
               <Icon name={item.icon} />
               {item.label}

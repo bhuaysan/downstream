@@ -22,9 +22,9 @@ export function SpeedSparkline(props: {
       width={W}
       height={H}
       viewBox={`0 -1 ${String(W)} ${String(H + 2)}`}
-      className={cn('shrink-0 overflow-visible text-info', className)}
+      className={cn('shrink-0 overflow-visible text-frost', className)}
     >
-      <line x1={0} x2={W} y1={H} y2={H} className="stroke-line" strokeWidth={1} />
+      <line x1={0} x2={W} y1={H} y2={H} className="stroke-hair" strokeWidth={1} />
       <path
         d={linePath(samples, max, W, H)}
         fill="none"

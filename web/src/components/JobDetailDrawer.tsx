@@ -22,7 +22,8 @@ import { noRetryHint } from './jobDetail/retryLabels'
 import { isIdle, runningStage } from './jobDetail/stageTiming'
 import { LogSection, StagesSection } from './jobDetail/StagesSection'
 import { useNow } from './jobDetail/useNow'
-import { Badge, StatusDot } from './ui/Badge'
+import { Badge } from './ui/Badge'
+import { StatusDot } from './ui/State'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { Icon } from './ui/Icon'
@@ -51,7 +52,7 @@ export function JobDetailDrawer({ jobId, onClose, onRetry, onRemove }: Props) {
       ) : query.isError ? (
         <div
           role="alert"
-          className="flex flex-col items-start gap-3 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm"
+          className="flex flex-col items-start gap-3 rounded-surface border border-fail/40 bg-fail/10 px-4 py-3 text-small"
         >
           <p>The job could not be loaded: {query.error.message}</p>
           <div className="flex gap-2">
@@ -99,8 +100,8 @@ function DrawerBody({
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <p className="font-mono text-sm break-all">{job.name}</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+        <p className="text-small break-all">{job.name}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-small">
           <span className="inline-flex items-center gap-2">
             <StatusDot state={dotFor(job.state)} />
             {stateLabels[job.state]}
@@ -118,7 +119,7 @@ function DrawerBody({
             <DownloadStatus job={job} />
           )}
           {missing && (
-            <p className="flex items-center gap-1 text-xs text-warn">
+            <p className="flex items-center gap-1 text-label text-wait">
               <Icon name="alert" size={12} />
               {missing}
             </p>
@@ -174,7 +175,7 @@ function DrawerBody({
             </Button>
           </div>
           {job.state === 'failed' && onRetry && detail.retryStages.length === 0 && (
-            <p className="text-xs text-muted">{noRetryHint}</p>
+            <p className="text-label text-mute">{noRetryHint}</p>
           )}
         </div>
       )}
@@ -212,7 +213,7 @@ function DownloadStatus({ job }: { job: Job }) {
   return (
     <>
       <ProgressBar value={progress.value} tone={progress.tone} label="Progress" />
-      <p className="flex flex-wrap gap-x-3 font-mono text-xs text-muted">
+      <p className="flex flex-wrap gap-x-3 text-label text-mute">
         <span>{percent(progress.value)}</span>
         <span>{`${formatBytes(job.doneBytes)} / ${formatBytes(job.sizeBytes)}`}</span>
         {job.state === 'downloading' && job.speed > 0 && <span>{formatSpeed(job.speed)}</span>}

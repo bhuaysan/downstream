@@ -56,7 +56,7 @@ export function RowMenu({ item, handlers, open, onOpenChange, disabled }: Props)
           type="button"
           aria-label={`Actions for ${item.name}`}
           {...t}
-          className="h-7 rounded-md border border-transparent px-1.5 text-muted hover:bg-raised hover:text-fg"
+          className="h-7 rounded-control border border-transparent px-1.5 text-mute hover:bg-rise hover:text-ink"
         >
           <Icon name="more" size={16} />
         </button>

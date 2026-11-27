@@ -73,7 +73,6 @@ export function IndexerFields({
         {(f) => (
           <Input
             id={f.id}
-            mono
             type="url"
             aria-invalid={f.invalid}
             aria-describedby={f.describedBy}
@@ -108,7 +107,6 @@ export function IndexerFields({
         {(f) => (
           <Input
             id={f.id}
-            mono
             type="password"
             aria-invalid={f.invalid}
             aria-describedby={f.describedBy}
