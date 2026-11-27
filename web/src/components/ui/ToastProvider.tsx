@@ -34,12 +34,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       {/* Always mounted so screen readers announce toasts as they are added.
-          On phones it sits above the status line and the tab bar. */}
+          It sits just above the run bar (--runbar-clear, set by the shell),
+          which is above the tab bar on phones. */}
       <div
         role="region"
         aria-label="Notifications"
         aria-live="polite"
-        className="pointer-events-none fixed right-4 bottom-24 z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2 md:bottom-12"
+        className="pointer-events-none fixed right-4 bottom-[var(--runbar-clear,1rem)] z-50 flex w-[min(380px,calc(100vw-2rem))] flex-col gap-2"
       >
         {toasts.map((t) => (
           <ToastItem key={t.id} toast={t} onDismiss={dismiss} />

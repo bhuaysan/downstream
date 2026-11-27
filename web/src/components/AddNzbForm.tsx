@@ -3,47 +3,59 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import { ApiError } from '../api/client'
 import { useAddNzb } from '../api/mutations'
 import { useCategories } from '../api/queries'
+import type { AddNzbResult } from '../api/types'
 import { useConnection } from '../api/useConnection'
 import type { AddNzbInitial } from './addNzbContext'
 import { FileList, type ResultItem } from './AddNzbFileList'
 import { Button } from './ui/Button'
-import { Dialog } from './ui/Dialog'
+import { Checkbox } from './ui/Choice'
 import { Field, Input, Select } from './ui/Field'
-import { Switch } from './ui/Switch'
 import { useToast } from './ui/toastContext'
 
-type Mode = 'files' | 'url'
-
 interface Props {
-  open: boolean
-  onClose: () => void
   initial: AddNzbInitial
+  /** Every file and the link were added: the sheet goes back to the job list. */
+  onDone: () => void
 }
 
-/** Mount it fresh for every open (the host keys it) so the form starts empty. */
-export function AddNzbDialog({ open, onClose, initial }: Props) {
+// The daemon answers one item per uploaded file, in upload order. A file
+// without an item was not added: never count it as a success.
+function missing(name: string): ResultItem {
+  return {
+    name,
+    jobId: null,
+    error: 'Downstream sent no result for this file. Check the queue, then try again.',
+  }
+}
+
+/**
+ * Add NZB inside the queue sheet: a drop zone with a file picker beside a
+ * link field, the category and "Add paused". Files and a link can go in
+ * one submit. Mount it fresh for every open (the sheet keys it) so the form
+ * starts empty.
+ */
+export function AddNzbForm({ initial, onDone }: Props) {
   const toast = useToast()
   const add = useAddNzb()
   const categories = useCategories()
   const offline = useConnection() === 'offline'
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const [mode, setMode] = useState<Mode>(initial.url ? 'url' : 'files')
   const [files, setFiles] = useState<File[]>(initial.files ?? [])
   const [url, setUrl] = useState(initial.url ?? '')
   const [category, setCategory] = useState<string | null>(null)
   const [paused, setPaused] = useState(false)
-  // The daemon answers one item per uploaded file, in upload order.
   const [results, setResults] = useState<ReadonlyMap<File, ResultItem>>(new Map())
   const [urlResult, setUrlResult] = useState<ResultItem | null>(null)
   // A whole-request failure (400, 413, 415, or status 0 when Downstream
-  // could not be reached): nothing was added.
+  // could not be reached): nothing in that request was added.
   const [failure, setFailure] = useState<Error | null>(null)
 
   const list = categories.data ?? []
   const effectiveCategory = category ?? list.find((c) => c.isDefault)?.name ?? 'Default'
   const pending = files.filter((f) => !results.get(f)?.jobId)
-  const canSubmit = !offline && (mode === 'files' ? pending.length > 0 : url.trim() !== '')
+  const link = url.trim()
+  const canSubmit = !offline && (pending.length > 0 || link !== '')
 
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? [])
@@ -54,175 +66,142 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
     ])
   }
 
-  const submit = () => {
+  const submit = async () => {
     setFailure(null)
-    const sent = mode === 'files' ? pending : []
-    const req =
-      mode === 'files'
-        ? { files: sent, category: effectiveCategory, paused }
-        : { url: url.trim(), category: effectiveCategory, paused }
-    add.mutate(req, {
-      onSuccess: (res) => {
-        // The daemon answers one item per uploaded file, in upload order. A
-        // file without an item was not added: never count it as a success.
-        const missing = (name: string) => ({
-          name,
-          jobId: null,
-          error: 'Downstream sent no result for this file. Check the queue, then try again.',
+    const sent = pending
+    const outcomes: ResultItem[] = []
+    let failed: Error | null = null
+    try {
+      if (sent.length > 0) {
+        const res: AddNzbResult = await add.mutateAsync({
+          files: sent,
+          category: effectiveCategory,
+          paused,
         })
-        const items =
-          mode === 'files'
-            ? sent.map((file, i) => res.items[i] ?? missing(file.name))
-            : [res.items[0] ?? missing(url.trim())]
-        if (mode === 'files') {
-          setResults((current) => {
-            const next = new Map(current)
-            sent.forEach((file, i) => {
-              const item = items[i]
-              if (item) {
-                next.set(file, item)
-              }
-            })
-            return next
+        const items = sent.map((file, i) => res.items[i] ?? missing(file.name))
+        outcomes.push(...items)
+        setResults((current) => {
+          const next = new Map(current)
+          sent.forEach((file, i) => {
+            const item = items[i]
+            if (item) {
+              next.set(file, item)
+            }
           })
-        } else {
-          setUrlResult(items[0] ?? null)
-        }
-        const added = items.filter((i) => i.error === null).length
-        if (added > 0) {
-          toast.show({
-            tone: 'success',
-            title:
-              added === 1 ? 'Added 1 job to the queue' : `Added ${String(added)} jobs to the queue`,
-            detail: paused ? 'Paused. Resume it from the queue.' : `In ${effectiveCategory}`,
-          })
-        }
-        if (added === items.length) {
-          onClose()
-        }
-      },
-      onError: setFailure,
-    })
+          return next
+        })
+      }
+      if (link !== '') {
+        const res = await add.mutateAsync({ url: link, category: effectiveCategory, paused })
+        const item = res.items[0] ?? missing(link)
+        outcomes.push(item)
+        setUrlResult(item)
+      }
+    } catch (err) {
+      failed = err instanceof Error ? err : new Error(String(err))
+      setFailure(failed)
+    }
+    const added = outcomes.filter((i) => i.error === null).length
+    if (added > 0) {
+      toast.show({
+        tone: 'success',
+        title:
+          added === 1 ? 'Added 1 job to the queue' : `Added ${String(added)} jobs to the queue`,
+        detail: paused ? 'Paused. Resume it from the queue.' : `In ${effectiveCategory}`,
+      })
+    }
+    if (!failed && added === outcomes.length) {
+      onDone()
+    }
   }
 
   const unreachable = failure instanceof ApiError && failure.status === 0
-  const outcomes = files.map((f) => results.get(f)).filter((r) => r !== undefined)
-  const addedCount = outcomes.filter((r) => r.jobId !== null).length
-  const failedCount = outcomes.filter((r) => r.error !== null).length
+  const fileOutcomes = files.map((f) => results.get(f)).filter((r) => r !== undefined)
+  const addedCount = fileOutcomes.filter((r) => r.jobId !== null).length
+  const failedCount = fileOutcomes.filter((r) => r.error !== null).length
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="Add NZB"
-      footer={
-        <>
-          <Button onClick={onClose}>Close</Button>
-          <Button
-            type="submit"
-            form="add-nzb-form"
-            variant="primary"
-            icon="plus"
-            loading={add.isPending}
-            disabled={!canSubmit}
-          >
-            {mode === 'files' && pending.length > 1 ? `Add ${String(pending.length)} files` : 'Add'}
-          </Button>
-        </>
-      }
+    <form
+      aria-label="Add NZB"
+      className="grid gap-6 border-b border-hair pt-4 pb-6 min-[760px]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (canSubmit && !add.isPending) {
+          void submit()
+        }
+      }}
     >
-      <form
-        id="add-nzb-form"
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (canSubmit && !add.isPending) {
-            submit()
-          }
-        }}
-      >
-        <div role="group" aria-label="Source" className="flex gap-2">
-          {(['files', 'url'] as const).map((m) => (
-            <Button
-              key={m}
-              size="sm"
-              variant={mode === m ? 'secondary' : 'ghost'}
-              aria-pressed={mode === m}
-              onClick={() => {
-                setMode(m)
+      <div className="flex flex-col gap-3">
+        <div className="grid min-h-40 place-items-center content-center gap-3 rounded-surface border border-dashed border-edge bg-page p-5 text-center text-mute">
+          <div>
+            <h3 className="text-title">Drop NZB files here</h3>
+            <p className="text-small">Several at once are fine, anywhere in the window.</p>
+          </div>
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            accept=".nzb,.gz,application/x-nzb"
+            onChange={pick}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+          />
+          <Button variant="outline" icon="upload" onClick={() => fileInput.current?.click()}>
+            Choose files
+          </Button>
+        </div>
+        {failedCount > 0 && (
+          <p role="status" className="text-small">
+            {addedCount} of {fileOutcomes.length} {fileOutcomes.length === 1 ? 'file' : 'files'}{' '}
+            added.{' '}
+            <span className="text-mute">
+              {failedCount === 1 ? 'The file below says' : 'The files below say'} why{' '}
+              {failedCount === 1 ? 'it was' : 'they were'} not added.
+            </span>
+          </p>
+        )}
+        {files.length > 0 && (
+          <FileList
+            files={files}
+            results={results}
+            onRemove={(f) => {
+              setFiles((c) => c.filter((x) => x !== f))
+            }}
+          />
+        )}
+      </div>
+
+      <div className="flex flex-col gap-4">
+        <Field
+          label="Or paste a link to an NZB"
+          hint="A link from your indexer usually includes your key; Downstream never shows it again."
+          error={urlResult?.error ?? undefined}
+        >
+          {({ id, describedBy, invalid }) => (
+            <Input
+              id={id}
+              data-autofocus
+              value={url}
+              autoComplete="off"
+              aria-describedby={describedBy}
+              aria-invalid={invalid}
+              placeholder="https://indexer.example/getnzb/…"
+              className="bg-page"
+              onChange={(e) => {
+                setUrl(e.target.value)
+                setUrlResult(null)
                 setFailure(null)
               }}
-            >
-              {m === 'files' ? 'NZB files' : 'Link'}
-            </Button>
-          ))}
-        </div>
-
-        {mode === 'files' ? (
-          <div className="flex flex-col gap-2">
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              accept=".nzb,.gz,application/x-nzb"
-              onChange={pick}
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden="true"
             />
-            {failedCount > 0 && (
-              <p role="status" className="text-small">
-                {addedCount} of {outcomes.length} {outcomes.length === 1 ? 'file' : 'files'} added.{' '}
-                <span className="text-mute">
-                  {failedCount === 1 ? 'The file below says' : 'The files below say'} why{' '}
-                  {failedCount === 1 ? 'it was' : 'they were'} not added.
-                </span>
-              </p>
-            )}
-            <FileList
-              files={files}
-              results={results}
-              onRemove={(f) => {
-                setFiles((c) => c.filter((x) => x !== f))
-              }}
-            />
-            <Button
-              size="sm"
-              icon="upload"
-              className="self-start"
-              onClick={() => fileInput.current?.click()}
-            >
-              Choose files
-            </Button>
-          </div>
-        ) : (
-          <Field
-            label="Link to an NZB"
-            hint="The link must point straight to the NZB file, not to a web page."
-            error={urlResult?.error ?? undefined}
-          >
-            {({ id, describedBy, invalid }) => (
-              <Input
-                id={id}
-                value={url}
-                aria-describedby={describedBy}
-                aria-invalid={invalid}
-                placeholder="https://indexer.example/getnzb/…"
-                onChange={(e) => {
-                  setUrl(e.target.value)
-                  setUrlResult(null)
-                  setFailure(null)
-                }}
-              />
-            )}
-          </Field>
-        )}
-
+          )}
+        </Field>
         <Field label="Category">
           {({ id }) => (
             <Select
               id={id}
               value={effectiveCategory}
+              className="bg-page"
               onChange={(e) => {
                 setCategory(e.target.value)
               }}
@@ -236,28 +215,35 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
             </Select>
           )}
         </Field>
-        <Switch
-          checked={paused}
-          onChange={setPaused}
+        <Checkbox
           label="Add paused"
-          description="The job waits in the queue until you resume it."
+          checked={paused}
+          onChange={(e) => {
+            setPaused(e.target.checked)
+          }}
         />
         {failure && (
           <p role="alert" className="text-small text-fail">
             {failure.message}{' '}
             <span className="text-mute">
               {unreachable
-                ? 'Nothing was added. Try again once the connection is back.'
-                : 'Nothing was added.'}
+                ? 'It was not added. Try again once the connection is back.'
+                : 'It was not added.'}
             </span>
           </p>
         )}
-        {offline && !unreachable && (
-          <p className="text-small text-mute">
-            Downstream can't be reached right now, so nothing can be added yet.
-          </p>
-        )}
-      </form>
-    </Dialog>
+        <div>
+          <Button
+            type="submit"
+            variant="primary"
+            icon="plus"
+            loading={add.isPending}
+            disabled={!canSubmit}
+          >
+            {pending.length > 1 ? `Add ${String(pending.length)} files` : 'Add to queue'}
+          </Button>
+        </div>
+      </div>
+    </form>
   )
 }

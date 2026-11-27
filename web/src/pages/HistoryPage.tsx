@@ -108,7 +108,7 @@ export function HistoryPage(): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
+    <div className="flex flex-col gap-4 px-4 pt-5 pb-(--shell-bottom) md:px-6">
       <h1 className="sr-only">History</h1>
       {items?.length === 0 && !hasFilters(filters) ? (
         <HistoryEmpty />

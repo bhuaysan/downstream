@@ -48,3 +48,17 @@ export function formatDuration(seconds: number): string {
   const m = minutes % 60
   return `${String(h)} h ${String(m).padStart(2, '0')} min`
 }
+
+/** Wall-clock time of a moment: "21:42" today, "26 Nov, 21:42" on another day. */
+export function formatClock(ms: number, now: number = Date.now()): string {
+  const at = new Date(ms)
+  const sameDay = at.toDateString() === new Date(now).toDateString()
+  return sameDay
+    ? at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    : at.toLocaleString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+}

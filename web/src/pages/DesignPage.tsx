@@ -129,7 +129,7 @@ export function DesignPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-[1088px] flex-col gap-12 px-4 pt-6 pb-24 md:px-8">
+    <div className="mx-auto flex max-w-[1088px] flex-col gap-12 px-4 pt-6 pb-(--shell-bottom) md:px-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-query">Fjordkarte</h1>

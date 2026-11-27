@@ -27,7 +27,7 @@ export function SettingsPage(): JSX.Element {
   const { id, explicit } = sectionFromPath(useRouterState({ select: (s) => s.location.pathname }))
   const Body = bodies[id]
   return (
-    <div className="flex min-h-full flex-col gap-5 px-4 py-5 md:px-6">
+    <div className="flex flex-1 flex-col gap-5 px-4 pt-5 pb-(--shell-bottom) md:px-6">
       <h1 className="sr-only">Settings</h1>
       <SettingsNav current={id} explicit={explicit} />
       <div className={explicit ? 'flex flex-1 flex-col gap-4' : 'hidden flex-1 flex-col md:flex'}>

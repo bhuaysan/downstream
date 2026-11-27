@@ -11,13 +11,13 @@ const options: { value: ThemePreference; label: string; icon: IconName }[] = [
 // Three-way theme choice in the segmented style of the top bar. "System"
 // follows prefers-color-scheme (Fjord when the system states no preference);
 // a pick overrides it and is remembered in this browser (lib/theme.ts).
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string }) {
   const [pref, setPref] = useThemePreference()
   return (
     <div
       role="radiogroup"
       aria-label="Theme"
-      className="inline-flex gap-0.5 rounded-surface border border-hair p-0.5"
+      className={cn('inline-flex gap-0.5 rounded-surface border border-hair p-0.5', className)}
     >
       {options.map((o) => (
         <button

@@ -13,7 +13,10 @@ interface Props {
 // inside the <form>: Save submits it.
 export function UnsavedBar({ dirty, saving, justSaved, disabled, onDiscard }: Props) {
   return (
-    <div className="sticky bottom-0 z-10 mt-auto -mb-5 bg-page pt-3 pb-5" role="status">
+    <div
+      className="sticky bottom-[var(--runbar-clear,0px)] z-10 mt-auto bg-page py-3"
+      role="status"
+    >
       {(dirty || saving) && (
         <div className="flex items-center justify-between gap-3 rounded-surface border border-hair bg-page px-4 py-3">
           <span className="flex items-center gap-2 text-small">

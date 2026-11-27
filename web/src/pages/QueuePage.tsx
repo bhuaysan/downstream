@@ -10,9 +10,7 @@ import { DeleteJobsDialog } from '../components/DeleteJobsDialog'
 import { JobDetailDrawer } from '../components/JobDetailDrawer'
 import { useJobActions } from '../components/useJobActions'
 import { useQueuePause } from '../components/useQueuePause'
-import { SPEED_WINDOW } from '../lib/sparkPath'
 import { BulkBar, QueueHeader } from './queue/QueueHeader'
-import { SpeedPanel } from './queue/SpeedPanel'
 import { QueueTable } from './queue/QueueTable'
 import {
   PausedBanner,
@@ -92,7 +90,7 @@ export function QueuePage(): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-5 md:px-6">
+    <div className="flex flex-col gap-4 px-4 pt-5 pb-(--shell-bottom) md:px-6">
       <h1 className="sr-only">Queue</h1>
       <QueueHeader
         jobs={jobs}
@@ -130,15 +128,7 @@ export function QueuePage(): JSX.Element {
       ) : jobs.length === 0 ? (
         <QueueEmpty disabled={offline} />
       ) : (
-        <div className={offline ? 'flex flex-col gap-3 opacity-60' : 'flex flex-col gap-3'}>
-          {status.data && (
-            <SpeedPanel
-              samples={status.data.speedHistory.slice(-SPEED_WINDOW)}
-              speed={status.data.speed}
-              limit={status.data.speedLimit}
-              paused={paused}
-            />
-          )}
+        <div className="flex flex-col gap-3">
           {selected.length > 0 && (
             <BulkBar
               selected={selected}
