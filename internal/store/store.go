@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,12 @@ type Store struct {
 // user_version than the newest embedded migration (a newer Downstream
 // wrote it).
 func Open(ctx context.Context, path string) (*Store, error) {
+	// dsn needs an absolute path: in a file: URI, a relative path such as
+	// "data/downstream.db" would be read as the authority "data".
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
 	if err := ensureFile(path); err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

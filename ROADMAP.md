@@ -288,6 +288,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Server test (M5 T10): only the 400 greeting keeps a saved server's status; a provider that answers 502 at its connection limit still marks the server `unreachable`. The router's 405 is still a bare "method not allowed"
 - Servers: two servers can share a priority (M5 T11)
 - History: the `damaged_segments` `EXISTS` runs per history row (M5 final review)
+- Startup log: `listening` reports `data_dir` as configured (`./data`), not the absolute path, so the log does not show where the data actually lives (fix/relative-data-dir review)
 
 ### Web UI
 - Web unit tests: decide on a test runner (vitest would be a new dev dependency) and test the pure auth/SSE/cache helpers from M5 T4 (`afterProbe`, `isFinished`, `isUnauthorized`, `createAuthStore`)
