@@ -2,9 +2,9 @@
 # `docker compose up -d`, then open http://localhost:8080.
 #
 # ./data holds the database and the generated API key (data/api_key).
-# Downloads go to /data/incomplete and /data/completed by default. To get
+# Downloads go to /data/incomplete and /data/complete by default. To get
 # finished downloads in ./downloads instead, set the completed folder to
-# /downloads/completed under Settings → Paths.
+# /downloads/complete under Settings → Paths.
 services:
   downstream:
     image: downstream:latest
