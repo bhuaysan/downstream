@@ -138,13 +138,19 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
     }
   }
 
+  // mutateAsync per call: with mutate, TanStack Query runs the per-call
+  // callbacks only for the latest call, so a second grab (or retry) before
+  // the first settles would swallow the first one's result.
   const doGrab = (result: SearchResult, opts: GrabOptions = {}) => {
     setGrabbing((s) => new Set(s).add(result.id))
     const grabSearchId = searchId
-    grab.mutate(
-      { resultId: result.id, ...opts },
-      {
-        onSuccess: (job) => {
+    // A toast's "Run it again" uses the search the grab was made from.
+    const searchQ = q
+    const searchSort = sort
+    grab
+      .mutateAsync({ resultId: result.id, ...opts })
+      .then(
+        (job) => {
           setGrabbed((s) => new Set(s).add(result.id))
           toast.show({
             tone: 'success',
@@ -153,18 +159,16 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
             action: { label: 'Show in queue', onClick: () => void navigate({ to: '/queue' }) },
           })
         },
-        onError: (err) => {
+        (err: unknown) => {
           // 400, 502 and 503 carry a plain message to show as is; 404 means
           // the search expired and offers to run it again.
-          const searchQ = q
-          const searchSort = sort
           if (isExpired(err) && grabSearchId !== null) {
             setActionExpired(grabSearchId)
           }
           toast.show({
             tone: 'error',
             title: `Could not grab ${result.title}`,
-            detail: err.message,
+            detail: err instanceof Error ? err.message : String(err),
             ...(isExpired(err) && {
               action: {
                 label: 'Run it again',
@@ -175,15 +179,14 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
             }),
           })
         },
-        onSettled: () => {
-          setGrabbing((s) => {
-            const next = new Set(s)
-            next.delete(result.id)
-            return next
-          })
-        },
-      },
-    )
+      )
+      .finally(() => {
+        setGrabbing((s) => {
+          const next = new Set(s)
+          next.delete(result.id)
+          return next
+        })
+      })
   }
 
   const offline = useConnection() === 'offline'
@@ -192,18 +195,17 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
       return
     }
     const id = snapshot.id
-    retryIndexer.mutate(
-      { searchId: id, indexerId },
-      {
-        onError: (err) => {
-          if (isExpired(err)) {
-            setActionExpired(id)
-            return
-          }
-          toast.show({ tone: 'error', title: 'Could not retry the indexer', detail: err.message })
-        },
-      },
-    )
+    retryIndexer.mutateAsync({ searchId: id, indexerId }).catch((err: unknown) => {
+      if (isExpired(err)) {
+        setActionExpired(id)
+        return
+      }
+      toast.show({
+        tone: 'error',
+        title: 'Could not retry the indexer',
+        detail: err instanceof Error ? err.message : String(err),
+      })
+    })
   }
 
   const enabledIndexers = (indexers.data ?? []).filter((i) => i.enabled)
@@ -369,6 +371,19 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
         )}
         {q && snapshot && !allFailed && (
           <IndexerNotices indexers={snapshot.indexers} onRetry={retry} disabled={offline} />
+        )}
+        {q && allFailed && (
+          // Without the facts line the phone still needs a way to the filters,
+          // for example to drop an indexer: filter.
+          <Button
+            size="sm"
+            className="self-start min-[760px]:hidden"
+            onClick={() => {
+              setFiltersOpen(true)
+            }}
+          >
+            {filterCount > 0 ? `Filters · ${String(filterCount)}` : 'Filters'}
+          </Button>
         )}
         {showMeta && (
           <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 text-small text-mute">

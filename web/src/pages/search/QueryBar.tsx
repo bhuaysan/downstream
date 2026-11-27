@@ -6,6 +6,7 @@ import { Icon } from '../../components/ui/Icon'
 import { cn } from '../../lib/cn'
 import { queryInputId } from '../../lib/focusQuery'
 import { completionFor, tokenize, type Token } from './queryText'
+import { syntaxListId } from './SyntaxList'
 
 interface Props {
   value: string
@@ -192,7 +193,7 @@ export function QueryBar(props: Props) {
       </div>
       <Button
         aria-expanded={syntaxOpen}
-        aria-controls="search-syntax"
+        aria-controls={syntaxOpen ? syntaxListId : undefined}
         onClick={onSyntax}
         className="max-[759px]:hidden"
       >

@@ -13,6 +13,7 @@ import { State, type StateKind } from '../../components/ui/State'
 import { formatAge } from '../../lib/format'
 import { StateRow } from './FilterColumn'
 import { activeFilters } from './queryText'
+import { syntaxListId } from './SyntaxList'
 
 export function NoIndexer() {
   const navigate = useNavigate()
@@ -62,7 +63,7 @@ export function SearchIdle({
         <button
           type="button"
           aria-expanded={syntaxOpen}
-          aria-controls="search-syntax"
+          aria-controls={syntaxOpen ? syntaxListId : undefined}
           onClick={onSyntax}
           className={linkButton}
         >
@@ -362,9 +363,9 @@ export const problemsId = 'query-problems'
 export function QueryProblems({ query, problems }: { query: string; problems: QueryProblem[] }) {
   return (
     <div id={problemsId}>
-      <Notice state="waiting" role="status" title="Part of the query was searched as plain text">
+      <Notice state="waiting" role="status" title="Part of the query could not be used as written">
         {problems.map((p, i) => (
-          <Fragment key={`${String(p.start)}-${String(p.end)}`}>
+          <Fragment key={`${String(p.start)}-${String(p.end)}-${String(i)}`}>
             {i > 0 && ' '}
             <b className="font-medium text-ink">{query.slice(p.start, p.end)}</b>: {p.message}
           </Fragment>

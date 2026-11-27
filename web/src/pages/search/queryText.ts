@@ -25,9 +25,9 @@ export const operators: Operator[] = [
   },
   {
     name: 'codec',
-    example: 'codec:x265',
+    example: 'codec:h265',
     description: 'Video codec',
-    values: ['x264', 'x265', 'av1', 'xvid', 'mpeg2', 'vc1'],
+    values: ['h264', 'h265', 'av1', 'xvid', 'mpeg2', 'vc1'],
   },
   {
     name: 'hdr',
@@ -223,27 +223,35 @@ function operatorsOf(query: string, name: string): string[] {
 
 /** `opnorm` of docs/search-syntax.md: lowercase, letters, digits and `+`. */
 export function opnorm(value: string): string {
-  return value.toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '')
+  return value.toLowerCase().replace(/[^\p{L}\p{Nd}+]/gu, '')
 }
 
 const gbNumber = /^(\d+(?:\.\d+)?)gb?$/i
 
+export interface SizeRange {
+  min: string
+  max: string
+  /** The size tokens the range was read from; others are left alone. */
+  tokens: string[]
+}
+
 /**
  * The size range in GB that the filter column shows: from `size:>N`,
  * `size:>=N`, `size:<N`, `size:<=N` and `size:N-M` written in GB. Other
- * units or forms leave the field empty; the query text still holds them.
+ * units or forms are not shown and stay in the query untouched.
  */
-export function readSizeRange(query: string): { min: string; max: string } {
-  const out = { min: '', max: '' }
+export function readSizeRange(query: string): SizeRange {
+  const out: SizeRange = { min: '', max: '', tokens: [] }
   for (const token of operatorsOf(query, 'size')) {
     const value = token.slice('size:'.length)
     const range = /^([^-]+)-([^-]+)$/.exec(value)
     if (range) {
-      const lo = gbNumber.exec(range[1] ?? '')
-      const hi = gbNumber.exec(range[2] ?? '')
-      if (lo?.[1] && hi?.[1]) {
-        out.min = lo[1]
-        out.max = hi[1]
+      const lo = gbNumber.exec(range[1] ?? '')?.[1]
+      const hi = gbNumber.exec(range[2] ?? '')?.[1]
+      if (lo && hi) {
+        out.min = lo
+        out.max = hi
+        out.tokens.push(token)
       }
       continue
     }
@@ -255,6 +263,7 @@ export function readSizeRange(query: string): { min: string; max: string } {
       } else {
         out.max = n
       }
+      out.tokens.push(token)
     }
   }
   return out
@@ -266,8 +275,11 @@ export function parseGb(text: string): string | null {
   return /^\d+(\.\d+)?$/.test(t) ? t : null
 }
 
-/** Replaces the size operators with a GB range; empty ends are left out. */
-export function setSizeRange(query: string, min: string, max: string): string {
+/**
+ * Replaces the size tokens the range was read from with a GB range;
+ * empty ends are left out. Size tokens in other units stay.
+ */
+export function setSizeRange(query: string, read: SizeRange, min: string, max: string): string {
   const next: string[] = []
   if (min) {
     next.push(`size:>${min}gb`)
@@ -275,7 +287,7 @@ export function setSizeRange(query: string, min: string, max: string): string {
   if (max) {
     next.push(`size:<${max}gb`)
   }
-  return setOperator(query, 'size', next)
+  return [...terms(query).filter((w) => !read.tokens.includes(w)), ...next].join(' ')
 }
 
 function splitOperator(token: string): { name: string; values: string[] } {
@@ -295,11 +307,47 @@ export function operatorValues(query: string, name: string): string[] {
   return operatorsOf(query, name).flatMap((t) => splitOperator(t).values)
 }
 
-/** Whether a facet operator (`res:1080p`) is in the query, also inside a list. */
+// Spellings that mean the same value, after opnorm (docs/search-syntax.md,
+// the value tables of res:, source:, codec:, hdr: and audio:).
+const aliases: Record<string, Record<string, string>> = {
+  res: { '4k': '2160', uhd: '2160' },
+  source: { bdrip: 'bluray', brrip: 'bluray', bd: 'bluray', web: 'webdl', dvdr: 'dvd' },
+  codec: { x264: 'h264', avc: 'h264', x265: 'h265', hevc: 'h265' },
+  hdr: { dovi: 'dv', dolbyvision: 'dv', hdr10plus: 'hdr10+' },
+  audio: { dd: 'ac3', ddp: 'eac3', 'dd+': 'eac3', dtshdma: 'dtshd', dtsma: 'dtshd' },
+}
+
+/** The form two values of an operator are compared in. */
+function canonical(name: string, value: string): string {
+  let v = opnorm(value)
+  if (name === 'res') {
+    v = v.replace(/p$/, '')
+  }
+  return aliases[name]?.[v] ?? v
+}
+
+/**
+ * Whether a facet operator (`res:1080p`) is in the query, also inside a
+ * list or in another accepted spelling (`res:1080`, `codec:x265`).
+ */
 export function hasValue(query: string, operator: string): boolean {
   const { name, values } = splitOperator(operator)
-  const want = values[0]?.toLowerCase()
-  return operatorValues(query, name).some((v) => v.toLowerCase() === want)
+  const want = canonical(name, values[0] ?? '')
+  return operatorValues(query, name).some((v) => canonical(name, v) === want)
+}
+
+/** Values of a negated operator (`-indexer:kestrel` → kestrel). */
+export function negatedValues(query: string, name: string): string[] {
+  return terms(query)
+    .filter((w) => w.toLowerCase().startsWith(`-${name}:`))
+    .flatMap((w) => splitOperator(w.slice(1)).values)
+}
+
+/** Removes every negated `-name:` token. */
+export function withoutNegated(query: string, name: string): string {
+  return terms(query)
+    .filter((w) => !w.toLowerCase().startsWith(`-${name}:`))
+    .join(' ')
 }
 
 /**
@@ -320,13 +368,13 @@ export function toggleValue(query: string, operator: string): string {
     words[at] = `${first},${values[0] ?? ''}`
     return words.join(' ')
   }
-  const want = values[0]?.toLowerCase()
+  const want = canonical(name, values[0] ?? '')
   return terms(query)
     .flatMap((t) => {
       if (!t.toLowerCase().startsWith(`${name}:`)) {
         return [t]
       }
-      const rest = splitOperator(t).values.filter((v) => v.toLowerCase() !== want)
+      const rest = splitOperator(t).values.filter((v) => canonical(name, v) !== want)
       return rest.length > 0 ? [`${t.slice(0, t.indexOf(':'))}:${rest.join(',')}`] : []
     })
     .join(' ')

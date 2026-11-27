@@ -6,7 +6,7 @@ const examples: [string, string][] = [
   ['-hevc', 'Leave out releases with this word'],
   ['size:<8gb', 'Smaller (or > larger) than a size, or 1gb-4gb'],
   ['source:bluray', 'Source: remux, bluray, web-dl, webrip, hdtv'],
-  ['codec:x265', 'Codec: x264, x265, av1, xvid'],
+  ['codec:h265', 'Codec: h264, h265, av1, xvid, mpeg2, vc1'],
   ['s02e03', 'Season and episode, or s02 for a season'],
   ['cat:tv', 'Category, by its name in Settings'],
   ['"exact words"', 'Words in this order'],

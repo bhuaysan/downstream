@@ -6,6 +6,7 @@ import { Input } from '../../components/ui/Field'
 import { StatusDot, type StateKind } from '../../components/ui/State'
 import {
   hasValue,
+  negatedValues,
   operatorValues,
   opnorm,
   parseGb,
@@ -13,6 +14,7 @@ import {
   setOperator,
   setSizeRange,
   toggleValue,
+  withoutNegated,
   tokenize,
 } from './queryText'
 
@@ -260,11 +262,11 @@ function OneOf(props: {
 
 function SizeRange({ query, onQuery }: { query: string; onQuery: (q: string) => void }) {
   const fromQuery = readSizeRange(query)
-  const [draft, setDraft] = useState(fromQuery)
+  const [draft, setDraft] = useState({ min: fromQuery.min, max: fromQuery.max })
   const [seen, setSeen] = useState(query)
   if (query !== seen) {
     setSeen(query)
-    setDraft(fromQuery)
+    setDraft({ min: fromQuery.min, max: fromQuery.max })
   }
   const min = draft.min.trim() === '' ? '' : parseGb(draft.min)
   const max = draft.max.trim() === '' ? '' : parseGb(draft.max)
@@ -275,7 +277,7 @@ function SizeRange({ query, onQuery }: { query: string; onQuery: (q: string) => 
     if (min === fromQuery.min && max === fromQuery.max) {
       return
     }
-    onQuery(setSizeRange(query, min, max))
+    onQuery(setSizeRange(query, fromQuery, min, max))
   }
   const field = (end: 'min' | 'max', label: string, placeholder: string) => (
     <Input
@@ -326,8 +328,14 @@ function IndexerGroup(props: {
   const opFor = (ix: Indexer) =>
     facet?.values.find((v) => v.value === ix.name)?.operator ??
     `indexer:${opnorm(ix.name) || ix.id}`
+  // An indexer is named by its operator value or its id (search-syntax.md).
+  const names = (ix: Indexer) => [opFor(ix), `indexer:${ix.id}`]
   const named = operatorValues(query, 'indexer')
-  const isOn = (ix: Indexer) => named.length === 0 || hasValue(query, opFor(ix))
+  const left = negatedValues(query, 'indexer')
+  const matches = (ix: Indexer, value: string) =>
+    names(ix).some((op) => hasValue(`indexer:${value}`, op))
+  const isOn = (ix: Indexer) =>
+    !left.some((v) => matches(ix, v)) && (named.length === 0 || named.some((v) => matches(ix, v)))
   const someAnswered = statuses?.some((s) => s.state !== 'searching') ?? false
 
   // With no indexer: in the query every indexer is asked and ticked.
@@ -335,7 +343,14 @@ function IndexerGroup(props: {
   // removes the operators again.
   const toggle = (ix: Indexer) => {
     const on = indexers.filter((other) => (other.id === ix.id ? !isOn(ix) : isOn(other)))
-    onQuery(setOperator(query, 'indexer', on.length === indexers.length ? [] : on.map(opFor)))
+    // The column rewrites indexer: as a whole, -indexer: included.
+    onQuery(
+      setOperator(
+        withoutNegated(query, 'indexer'),
+        'indexer',
+        on.length === indexers.length ? [] : on.map(opFor),
+      ),
+    )
   }
   const onCount = indexers.filter(isOn).length
 
@@ -363,7 +378,8 @@ function IndexerGroup(props: {
           <Checkbox
             key={ix.id}
             label={ix.name}
-            count={status ? count : 'not asked'}
+            // While a new search starts there are no states yet.
+            count={status ? count : statuses ? 'not asked' : undefined}
             data-focus-key={opFor(ix)}
             checked={on}
             // The last ticked indexer stays: unticking it would ask none.
