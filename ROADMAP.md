@@ -2,7 +2,7 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0, M1, D1, M2, M3, M4 and M5 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API), and indexers and search (`indexer`, `search`; Newznab client, query and release-name parsers, fan-out, dedupe/ranking, indexer and search API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. The web UI runs against the real daemon (browser login with a session cookie, every screen on real data, the mock stays for UI work). Next: M6. D1 left a few deferred items, listed under D1.
+**Status:** M0 to M6 and D1 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API), and indexers and search (`indexer`, `search`; Newznab client, query and release-name parsers, fan-out, dedupe/ranking, indexer and search API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. The web UI runs against the real daemon (browser login with a session cookie, every screen on real data, the mock stays for UI work). Downstream ships as a container image (`make docker`, `docker-compose.example.yml`) with `par2`, `unrar` and `7z`, and `--version` reports the git version. Every scheduled milestone is done; next work comes from the Later list. D1 left a few deferred items, listed under D1.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag, resolved; M4: Newznab error codes and subcategories, resolved).
 
@@ -233,12 +233,20 @@ Decisions (2026-11-26/27): no `X-Forwarded-Proto` trust (M6 documents the proxy 
 ---
 
 ## M6: Packaging and docs (`feat/m6-packaging`)
-- [ ] Multi-stage `Dockerfile` whose runtime image includes `par2`, `unrar` and `7z`
-- [ ] `docker-compose.example.yml`
+- [x] Multi-stage `Dockerfile` whose runtime image includes `par2`, `unrar` and `7z`
+- [x] `docker-compose.example.yml`
 - [x] `docs/search-syntax.md`, `docs/architecture.md`, README with setup steps
-- [ ] Release build: version flag via ldflags
+- [x] Release build: version flag via ldflags
 
-**Done when:** `docker build` succeeds. The container starts, serves the UI and can complete a download against a configured server.
+Built in T1 (Docker, version, container e2e) and T2 (docs):
+- Image: Node 24 and Go 1.26 build stages, runtime `debian:13.8-slim` with `non-free` for RARLAB `unrar` (Alpine only has `unrar-free`/`unar`, which cannot open every RAR5 set), plus `par2`, `7zip` and `ca-certificates`; static `CGO_ENABLED=0` binary; runs as non-root, `/data` volume, port 8080; about 156 MB.
+- Compose: runs as `${DOWNSTREAM_UID:-1000}:${DOWNSTREAM_GID:-1000}` from `.env`, so data and downloads stay owned by the host user; volumes carry `:z` for SELinux.
+- `make build` and `make docker` set `main.version` from `git describe`; `make e2e` runs `test/e2e` (build tag `e2e`, `--network host`, the host user's uid, needs a rootful Linux Docker); `make lint` also lints the tagged package.
+- Docs: README rewritten (Docker and source setup, first run, folders, config, reverse proxy), `docs/architecture.md` new, `docs/search-syntax.md` checked against the parser.
+
+Decisions (2026-11-27): no separate plan session (four items, contract fixed in the briefs); no HEALTHCHECK (the image has no curl); the README gives no rootless instructions because rootless engines were not tested.
+
+**Done when:** (met: `make docker` builds the image; `TestContainerDownload` (`make e2e`) starts it, checks `--version`, finds `par2`, `unrar` and `7z`, loads the UI and its JS asset, adds a server and an NZB through the API and compares the SHA-256 of the completed download on the host; `make test` and `make lint` green; whole-branch review plus one re-review: ready to merge) `docker build` succeeds. The container starts, serves the UI and can complete a download against a configured server.
 
 ---
 
@@ -290,6 +298,12 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Search UI (M5 T7): the expiry banner's icon wraps on phone; "Results from the other 1 indexer" wording; the skeleton stays under the banner when a search without results expires
 - Settings and onboarding (M5 T8, T11): editing a saved server or indexer and testing before saving needs the password/key again (test with `{id, input}`); daemon 400 texts show at the top of the form instead of at the field; the UI requires an API key for a new indexer, the daemon does not; no upper bound for the speed limit; the host check accepts `host:abc`; `['tools']` belongs in `queryKeys.ts`; a server created in onboarding after a passing test stays "Not tested"
 - Mock (M5 T11, T12): never repeats stages and has no final stage entry; always reports paths as writable; a resume in the middle of a download overwrites the downloading stage's start time
+
+### Packaging (M6)
+- Container e2e: `freePort` can lose its port to another process before the container binds it; a `go test -timeout` panic skips the cleanup (containers carry the label `downstream-e2e`); the test runs as the host uid, which is 1000 here, so a uid without a passwd entry (HOME=/) is only covered by reasoning; it calls `docker` only (Podman through its docker shim); `VERSION=dev` or a tree that turns dirty between `make docker` and `make e2e` fails the version check without saying why; the pre-commit hook does not lint the `e2e` tag (`make lint` does)
+- Image: no init process (`init: true`), so the daemon is PID 1 and orphaned tool processes are not reaped; no `tzdata`, logs are UTC; `WORKDIR /data` reads a `config.yaml` there silently; an image built through Compose's `build: .` reports `downstream dev`
+- Build: `web/package.json` has no `packageManager` field, so the pnpm version can drift from the Dockerfile's; `git describe` runs on every `make` call, and a tag with `/` gives an invalid image tag
+- Compose: if `./data` or `./downloads` is missing at the first `compose up`, Docker creates it as root and the daemon cannot write; the README's `mkdir -p` covers it, a clearer startup error would help; rootless Docker and Podman are untested
 
 ### Features
 - RSS watchlists that grab automatically
