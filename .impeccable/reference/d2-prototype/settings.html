@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" data-page="settings">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Downstream · Settings · D2 prototype (synthetic demo data)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@300..600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="proto.css">
+<script src="proto.js"></script>
+</head>
+<body class="settings">
+<main id="main" class="page" tabindex="-1">
+  <h1 class="sr">Settings (synthetic demo data)</h1>
+  <aside class="side" aria-label="Settings sections">
+    <div class="hd"><h2>Settings</h2></div>
+    <ul class="snav">
+      <li><a href="#servers">Servers<span>3</span></a></li>
+      <li><a href="#indexers">Indexers<span>4</span></a></li>
+      <li><a href="#categories">Categories<span>5</span></a></li>
+      <li><a href="#paths">Paths</a></li>
+      <li><a href="#downloads">Downloads</a></li>
+    </ul>
+    <p class="mute" style="font-size:13.5px;margin-top:24px;max-width:28ch">The listen address, data folder and API key are startup settings in config.yaml.</p>
+  </aside>
+
+  <section class="main">
+    <!-- Servers: one editor open as the example -->
+    <section class="section" id="servers" data-section aria-labelledby="servers-h">
+      <a class="btn sm out back" href="#">Settings</a>
+      <div class="hd"><h2 id="servers-h">Servers</h2><button class="btn sm out" type="button">Add server</button></div>
+      <p class="lead">Downstream tries servers by priority, lowest number first. An article the first server is missing comes from the next one, so a block account only pays for what the others lack.</p>
+
+      <div class="srow open">
+        <span class="pr" aria-label="Priority 0">0</span>
+        <span class="n">Skerry News<small>news.skerry.example · port 563 · TLS</small></span>
+        <span class="st done hide-phone">Connected</span>
+        <span class="conn-col mute" style="font-size:13.5px">20 connections<small style="display:block">tested today 18:02</small></span>
+        <span class="rowacts"><button class="iconbtn" type="button" disabled aria-label="Move Skerry News up"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button><button class="iconbtn" type="button" aria-label="Move Skerry News down"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><button class="btn sm" type="button" aria-expanded="true" aria-controls="ed-skerry">Close</button></span>
+      </div>
+      <form class="editor" id="ed-skerry" data-editor aria-label="Edit Skerry News" novalidate>
+        <div class="grid">
+          <div class="f c2"><label for="s-name">Name</label><input class="input" id="s-name" value="Skerry News"></div>
+          <div class="f c4"><label for="s-host">Host</label><input class="input" id="s-host" value="news.skerry.example" spellcheck="false"></div>
+          <div class="f c2 half"><label for="s-port">Port</label><input class="input" id="s-port" inputmode="numeric" value="563"><span class="help">563 with TLS, 119 without</span></div>
+          <div class="f c2 half"><span class="lbl">Encryption</span><label class="check"><input type="checkbox" checked> Use TLS</label></div>
+          <div class="f c2"><label for="s-conn">Connections</label><input class="input" id="s-conn" inputmode="numeric" value="30" data-orig="20" aria-describedby="s-conn-h s-conn-e"><span class="help" id="s-conn-h">Saved value: 20</span><span class="err" id="s-conn-e" data-conerr hidden><span class="st fail"></span>Skerry News allows 20 on this account.</span></div>
+          <div class="f c3"><label for="s-user">Username</label><input class="input" id="s-user" value="evening-reader" autocomplete="username" spellcheck="false"></div>
+          <div class="f c3"><label for="s-pass">Password</label><span class="pw"><input class="input" id="s-pass" type="password" value="synthetic-demo" autocomplete="current-password"><button type="button" data-pw="s-pass" aria-label="Show password"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.5"/></svg></button></span></div>
+          <div class="f c6"><div class="testres"><button class="btn" type="button" data-test>Test connection</button><span data-testres aria-live="polite"><span class="st done">Works</span> Logged in and opened 30 connections in 1.2 s.</span></div></div>
+        </div>
+        <div class="savebar" data-savebar data-start="dirty" data-dirty="true"><span class="st wait">Unsaved changes</span><span class="sp"></span><button class="btn out" type="button" data-discard>Discard</button><button class="btn pri" type="button" data-save>Save server</button></div>
+      </form>
+
+      <div class="srow">
+        <span class="pr" aria-label="Priority 1">1</span>
+        <span class="n">Tideway Block<small>block.tideway.example · port 563 · TLS · block account</small></span>
+        <span class="st done hide-phone">Connected</span>
+        <span class="conn-col mute" style="font-size:13.5px">10 connections<small style="display:block">412 GB of 500 GB left</small></span>
+        <span class="rowacts"><button class="iconbtn" type="button" aria-label="Move Tideway Block up"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button><button class="iconbtn" type="button" aria-label="Move Tideway Block down"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><button class="btn sm" type="button" aria-expanded="false">Edit</button></span>
+      </div>
+      <div class="srow">
+        <span class="pr" aria-label="Priority 2">2</span>
+        <span class="n">Old Reef<small>news.oldreef.example · port 119</small></span>
+        <span class="st idle hide-phone">Turned off</span>
+        <span class="conn-col mute" style="font-size:13.5px">Not used<small style="display:block">turned off 12 Nov</small></span>
+        <span class="rowacts"><button class="iconbtn" type="button" aria-label="Move Old Reef up"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button><button class="iconbtn" type="button" disabled aria-label="Move Old Reef down"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><button class="btn sm" type="button" aria-expanded="false">Edit</button></span>
+      </div>
+    </section>
+
+    <section class="section" id="indexers" data-section aria-labelledby="indexers-h" hidden>
+      <a class="btn sm out back" href="#">Settings</a>
+      <div class="hd"><h2 id="indexers-h">Indexers</h2><button class="btn sm out" type="button">Add indexer</button></div>
+      <p class="lead">Search asks every indexer that is turned on at the same time. After you save a key, Downstream never shows it again.</p>
+      <table class="table">
+        <thead><tr><th>Indexer</th><th>Status</th><th>Last search</th><th>Supports</th><th><span class="sr">Actions</span></th></tr></thead>
+        <tbody>
+          <tr><td>Northwind<small>indexer.northwind.example</small></td><td><span class="st done">Working</span></td><td>Today 21:42<small>21 results</small></td><td>TV and movie search<small>42 categories</small></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+          <tr><td>Harbor<small>api.harbor.example</small></td><td><span class="st done">Working</span></td><td>Today 21:42<small>17 results</small></td><td>TV and movie search<small>36 categories</small></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+          <tr><td>Lumen<small>lumen.example/api</small></td><td><span class="st done">Working</span></td><td>Today 21:42<small>12 results</small></td><td>Movie search<small>20 categories</small></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+          <tr><td>Quill<small>quill.example</small></td><td><span class="st fail">Timed out</span><small>after 15 s</small></td><td>Today 21:42<small>no answer</small></td><td>Search only<small>18 categories</small></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section" id="categories" data-section aria-labelledby="categories-h" hidden>
+      <a class="btn sm out back" href="#">Settings</a>
+      <div class="hd"><h2 id="categories-h">Categories</h2><button class="btn sm out" type="button">Add category</button></div>
+      <p class="lead">A grab picks its category from the indexer's category. Each category has its own folder under the completed folder.</p>
+      <table class="table">
+        <thead><tr><th>Category</th><th>Folder</th><th>Indexer categories</th><th>Post-processing</th><th><span class="sr">Actions</span></th></tr></thead>
+        <tbody>
+          <tr><td>Default<small>always there</small></td><td>default/</td><td>Anything not matched</td><td><label class="check"><input type="checkbox" checked> Repair and unpack</label></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+          <tr><td>Movies</td><td>movies/</td><td>Movies, Movies/HD, Movies/UHD</td><td><label class="check"><input type="checkbox" checked> Repair and unpack</label></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+          <tr><td>TV</td><td>tv/</td><td>TV, TV/HD, TV/UHD</td><td><label class="check"><input type="checkbox" checked> Repair and unpack</label></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+          <tr><td>Software</td><td>software/</td><td>PC, PC/ISO</td><td><label class="check"><input type="checkbox" checked> Repair and unpack</label></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+          <tr><td>Audio</td><td>audio/</td><td>Audio, Audio/Lossless</td><td><label class="check"><input type="checkbox"> Repair and unpack</label></td><td><button class="btn sm" type="button">Edit</button></td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="section" id="paths" data-section aria-labelledby="paths-h" hidden>
+      <a class="btn sm out back" href="#">Settings</a>
+      <div class="hd"><h2 id="paths-h">Paths</h2></div>
+      <p class="lead">Folders on the machine Downstream runs on.</p>
+      <form class="stack" novalidate>
+        <div class="f"><label for="p-inc">Incomplete folder</label><input class="input" id="p-inc" value="/downloads/incomplete" spellcheck="false"><span class="help"><span class="st done">Writable</span> · 1.82 TB free · jobs are downloaded and repaired here</span></div>
+        <div class="f"><label for="p-done">Completed folder</label><input class="input" id="p-done" value="/media" spellcheck="false"><span class="help"><span class="st done">Writable</span> · 6.40 TB free · each category gets a folder here</span></div>
+        <div class="f"><label for="p-watch">Watch folder</label><input class="input" id="p-watch" value="/downloads/watch" spellcheck="false" aria-describedby="p-watch-h"><span class="help" id="p-watch-h"><span class="st wait">Read-only</span> · Downstream picks up NZBs here but can't remove them after adding. Give it write access to the folder.</span></div>
+        <div><button class="btn pri" type="button">Save paths</button></div>
+      </form>
+    </section>
+
+    <section class="section" id="downloads" data-section aria-labelledby="downloads-h" hidden>
+      <a class="btn sm out back" href="#">Settings</a>
+      <div class="hd"><h2 id="downloads-h">Downloads</h2></div>
+      <form class="stack" novalidate>
+        <div class="f"><label for="d-limit">Speed limit</label><span class="row"><input class="input" id="d-limit" inputmode="decimal" placeholder="No limit" style="max-width:160px"><span class="mute">MB/s</span></span><span class="help">Leave it empty or 0 for no limit.</span></div>
+        <fieldset><legend>After a job completes</legend>
+          <label class="check"><input type="checkbox" checked> Delete the par2 files</label>
+          <label class="check"><input type="checkbox" checked> Delete the archives once they are unpacked</label>
+        </fieldset>
+        <div><button class="btn pri" type="button">Save</button></div>
+      </form>
+      <h2 class="h" style="margin:32px 0 4px">Post-processing tools</h2>
+      <p class="lead">Found when Downstream started. It looks again after a restart.</p>
+      <table class="table">
+        <thead><tr><th>Tool</th><th>Status</th><th>Details</th></tr></thead>
+        <tbody>
+          <tr><td>par2</td><td><span class="st done">Found</span></td><td>par2cmdline 0.8.1<small>/usr/bin/par2</small></td></tr>
+          <tr><td>unrar</td><td><span class="st done">Found</span></td><td>UNRAR 7.01<small>/usr/bin/unrar</small></td></tr>
+          <tr><td>7z</td><td><span class="st fail">Missing</span></td><td>7z is not installed.<small>Jobs with 7z archives fail at the extract step.</small></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </section>
+</main>
+</body>
+</html>
