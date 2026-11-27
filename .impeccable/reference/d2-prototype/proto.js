@@ -59,8 +59,8 @@ const I = {
   sun: '<svg class="sun" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg>',
   eye: '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.5"/></svg>',
 };
-I.searchL = I.search.replace(/16/g, '22'); I.queueL = I.queue.replace(/16/g, '22');
-I.historyL = I.history.replace(/16/g, '22'); I.settingsL = I.settings.replace(/16/g, '22');
+const big = svg => svg.replace('width="16" height="16"', 'width="22" height="22"');
+I.searchL = big(I.search); I.queueL = big(I.queue); I.historyL = big(I.history); I.settingsL = big(I.settings);
 
 /* ---------- synthetic demo data (open movies and Linux images) ---------- */
 const INDEXERS = ['Northwind', 'Harbor', 'Lumen', 'Quill'];
@@ -93,7 +93,7 @@ const JOBS = [
   J({ id: 'cosmos', title: 'Cosmos Laundromat', n: 'Cosmos.Laundromat.2015.2160p.BluRay.REMUX.AVC-GOOSEBERRY', cat: 'Movies', state: 'queued', size: 25.9, left: 25.9 }),
   J({ id: 'ed', title: 'Elephants Dream', n: 'Elephants.Dream.2006.1080p.BluRay-ORANGE', cat: 'Movies', state: 'paused', pct: .22, size: 4.1, left: 3.2 }),
 ];
-const QUEUE = { paused: STATE === 'paused' };
+const QUEUE = { paused: STATE === 'paused' || STATE === 'diskfull' };
 if (STATE === 'engine') JOBS[4].reason = 'The folder of this job was removed from the disk.';
 if (STATE === 'empty' && root.dataset.page === 'queue') JOBS.length = 0;
 /* releases grabbed in this tab join the queue on every page */
@@ -114,7 +114,7 @@ const jobState = j => {
   if (j.state === 'paused') return ['paused', 'Paused'];
   return ['idle', 'Queued'];
 };
-const running = j => ACTIVE.includes(j.state) && !(j.state === 'downloading' && QUEUE.paused);
+const running = j => STATE !== 'offline' && ACTIVE.includes(j.state) && !(j.state === 'downloading' && QUEUE.paused);
 const jobLine = (j, pos) => {
   if (j.state === 'downloading') return QUEUE.paused ? `${Math.round(j.pct * 100)}% · ${gb(j.size - j.left)} of ${gb(j.size)} · resumes with the queue` : `${Math.round(j.pct * 100)}% · ${gb(j.size - j.left)} of ${gb(j.size)} · ${j.speed} · ${j.eta}`;
   if (j.state === 'paused') return `${Math.round(j.pct * 100)}% · ${gb(j.size - j.left)} of ${gb(j.size)}${j.reason ? ' · paused by Downstream' : ''}`;
@@ -178,7 +178,7 @@ const OFFLINE = STATE === 'offline';
 const themeBtn = cls => `<button class="iconbtn ${cls || ''}" type="button" data-theme-toggle>${I.moon}${I.sun}</button>`;
 function shell() {
   const t = totals();
-  const nav = [['index.html', 'search', 'Search', ''], ['queue.html', 'queue', 'Queue', t.active ? `<span class="count" aria-label="${t.active} running">${t.active}</span>` : ''],
+  const nav = [['index.html', 'search', 'Search', ''], ['queue.html', 'queue', 'Queue', t.active ? `<span class="count${OFFLINE ? ' plain' : ''}" aria-label="${t.active} ${OFFLINE ? 'active when last seen' : 'running'}">${t.active}</span>` : ''],
     ['history.html', 'history', 'History', '<span class="count plain" aria-label="1 new failure">1</span>'], ['settings.html', 'settings', 'Settings', '']];
   const links = big => nav.map(([h, k, w, c]) => `<a href="${href(h)}"${k === page ? ' aria-current="page"' : ''}>${I[big ? k + 'L' : k]}${big ? `<span>${w}</span>` : w}${c}</a>`).join('');
   document.body.insertAdjacentHTML('afterbegin', `<a class="skip" href="#main">Skip to content</a>
@@ -206,13 +206,21 @@ function renderRunbar(tickSum) {
     return;
   }
   const r = running(cur);
+  if (OFFLINE) {
+    rb.innerHTML = `${pauseBtn}<div class="state">${st('idle', 'Last seen 21:42')}<small>Connection lost</small></div>
+    <div class="now"><div class="n">${wrap(cur.n)}</div>${band(cur.pct, false)}<small class="phone-line" hidden>Last seen 21:42 · connection lost</small></div>
+    <div class="speed"><b>Unknown</b><small>until Downstream answers</small></div>${sum}${opener}`;
+    return;
+  }
+  const warn = STATE === 'loginfail' ? `<div class="warn" role="status">${st('wait', 'Login to Tideway Block failed')}<span>Downloads use your other servers.</span><a class="link" href="${href('settings.html')}#servers">Check the server</a></div>`
+    : STATE === 'diskfull' ? `<div class="warn" role="alert">${st('fail', 'Disk almost full')}<span>Downloads are paused: only 1.2 GB is free on /downloads/incomplete, and the current job needs about 8 GB.</span><button class="btn sm" type="button" data-pause>Resume</button></div>` : '';
   const [k, w] = QUEUE.paused ? ['paused', 'Paused'] : jobState(cur);
   const sub = QUEUE.paused ? 'All downloads' : cur.state === 'downloading' ? `${Math.round(cur.pct * 100)}% · ${cur.eta}` : cur.line;
   rb.innerHTML = `${pauseBtn}
   <div class="state">${st(k, w)}<small>${sub}</small></div>
   <div class="now"><div class="n">${wrap(cur.n)}</div>${band(cur.pct, r)}<small class="phone-line" hidden>${w} · ${sub}</small></div>
   <div class="speed"><b>${QUEUE.paused ? '0 MB/s' : cur.speed}</b><small>${QUEUE.paused ? 'Paused at 21:40' : 'Queue done in 18 min'}</small></div>
-  ${sum}${opener}`;
+  ${sum}${opener}${warn}`;
 }
 
 /* ---------- the queue sheet: pulls up out of the run bar ---------- */
@@ -237,7 +245,7 @@ function openSheet(mode = 'queue', from) {
   $$('.bar, #main, .tabbar, .banner').forEach(el => { el.inert = true; });
   $$('.opener').forEach(b => { b.setAttribute('aria-expanded', 'true'); $('.lbl', b).textContent = 'Close queue'; });
   const h = $('#sheet-h'); const focus = mode === 'add' ? $('#addurl') : h;
-  setTimeout(() => focus && focus.focus({ preventScroll: true }), reduced() ? 0 : 120);
+  setTimeout(() => requestAnimationFrame(() => focus && focus.focus({ preventScroll: true })), reduced() ? 0 : 120);
 }
 function closeSheet() {
   if (!document.body.classList.contains('sheet-open')) return;
@@ -263,8 +271,7 @@ const routeHTML = (stage, note, took, opts = {}) => `<ol class="route" aria-labe
   if (opts.failedAt === i) return `<li class="failed">${s}<span>failed</span></li>`;
   if (i < stage || opts.done) return `<li class="past">${s}<span>${took[i] || ''}</span></li>`;
   if (i === stage && !opts.failedAt) {
-    const fill = opts.running ? `linear-gradient(90deg,var(--frost) ${opts.pct * 100}%,var(--line) ${opts.pct * 100}%)` : `linear-gradient(90deg,var(--mid) ${opts.pct * 100}%,var(--line) ${opts.pct * 100}%)`;
-    return `<li class="now" style="--c:${fill}" aria-current="step">${s}<span>${note}</span></li>`;
+    return `<li class="now" aria-current="step"><b class="fill${opts.running ? ' run' : ''}" style="width:${opts.pct * 100}%"></b>${s}<span>${note}</span></li>`;
   }
   return `<li>${s}</li>`;
 }).join('')}</ol>`;
@@ -305,7 +312,7 @@ function parse(q) {
   });
   return out;
 }
-const SQ = { quill: STATE === 'all' ? 'done' : STATE === 'failed' ? 'failed' : 'timeout', sort: 'newest', query: '' };
+const SQ = { quill: STATE === 'all' ? 'done' : STATE === 'failed' ? 'failed' : STATE === 'searching' ? 'searching' : 'timeout', sort: 'newest', query: '' };
 const val = (r, key) => key === 'idx' ? r.idx.map(x => x.toLowerCase()) : [String(r[key]).toLowerCase()];
 function matches(r, p, skip) {
   const nm = norm(r.n);
@@ -584,7 +591,7 @@ function initHistory() {
     const list = HISTORY.filter(h => (F.status === 'all' || (F.status === 'failed') !== h.ok) && (F.cat === 'all' || h.cat === F.cat) && (!F.text || norm(h.n).includes(norm(F.text))));
     const count = (s, c) => HISTORY.filter(h => (s === 'all' || (s === 'failed') !== h.ok) && (c === 'all' || h.cat === c)).length;
     $('#hside').innerHTML = `<div class="hd"><h2>Filters</h2></div>
-      <fieldset><legend>Status</legend>${[['all', 'All'], ['completed', 'Completed'], ['failed', 'Failed']].map(([v, w]) => `<label class="o"><input type="radio" name="hs" data-hs="${v}"${F.status === v ? ' checked' : ''}>${v === 'failed' ? st('fail', w) : v === 'completed' ? st('done', w) : w}<span>${count(v, F.cat)}</span></label>`).join('')}</fieldset>
+      <fieldset><legend>Status</legend>${[['all', 'All'], ['completed', 'Completed'], ['failed', 'Failed']].map(([v, w]) => `<label class="o"><input type="radio" name="hs" data-hs="${v}"${F.status === v ? ' checked' : ''}>${w}<span>${count(v, F.cat)}</span></label>`).join('')}</fieldset>
       <fieldset><legend>Category</legend>${['all', 'Movies', 'Software'].map(v => `<label class="o"><input type="radio" name="hc" data-hc="${v}"${F.cat === v ? ' checked' : ''}>${v === 'all' ? 'All' : v}<span>${count(F.status, v)}</span></label>`).join('')}</fieldset>
       <fieldset><legend><label for="htext">Name contains</label></legend><input class="input" id="htext" value="${esc(F.text)}" placeholder="Filter by name" autocomplete="off"></fieldset>`;
     $('[data-hlist]').innerHTML = list.length ? `<div class="th hrow" aria-hidden="true"><span>Release</span><span>Category</span><span class="num">Size</span><span>Finished</span><span>State</span></div>
@@ -704,10 +711,10 @@ const HUB = [
   ['index.html', 'Search', '', 'Results, one indexer timed out'], ['index.html', 'Search', 'state=all', 'Results, every indexer answered'],
   ['index.html', 'Search', 'state=idle', 'No query yet'], ['index.html', 'Search', 'state=empty', 'No results'],
   ['index.html', 'Search', 'state=querror', 'Part of the query not understood'], ['index.html', 'Search', 'state=expired', 'Search expired'],
-  ['index.html', 'Search', 'state=failed', 'Every indexer failed'], ['index.html', 'Search', 'state=offline', 'Daemon offline'],
+  ['index.html', 'Search', 'state=searching', 'One indexer still searching'], ['index.html', 'Search', 'state=failed', 'Every indexer failed'], ['index.html', 'Search', 'state=offline', 'Daemon offline'],
   ['queue.html', 'Queue', '', 'Running, job detail open'], ['queue.html', 'Queue', 'job=sintel', 'Downloading job'],
   ['queue.html', 'Queue', 'state=paused', 'All downloads paused'], ['queue.html', 'Queue', 'state=engine', 'Job paused by Downstream'],
-  ['queue.html', 'Queue', 'state=empty', 'Empty queue'], ['queue.html', 'Queue', 'state=offline', 'Daemon offline'],
+  ['queue.html', 'Queue', 'state=empty', 'Empty queue'], ['queue.html', 'Queue', 'state=loginfail', 'Run bar warning: server login failed'], ['queue.html', 'Queue', 'state=diskfull', 'Run bar error: disk almost full'], ['queue.html', 'Queue', 'state=offline', 'Daemon offline'],
   ['history.html', 'History', '', 'Failed job open'], ['history.html', 'History', 'state=empty', 'Nothing finished yet'],
   ['settings.html', 'Settings', '', 'Server editor, unsaved change'], ['settings.html', 'Settings', 'state=toomany', 'Server test failed'],
   ['settings.html#indexers', 'Settings', '', 'Indexers'], ['settings.html#categories', 'Settings', '', 'Categories'],
@@ -734,7 +741,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (page === 'onboarding') initOnboarding();
   if (page === 'login') initLogin();
   if (page === 'start') initStart();
-  if (OFFLINE) $$('#main').forEach(m => m.setAttribute('data-live', ''));
+  if (OFFLINE) $$('#main, #runbar').forEach(m => { m.setAttribute('data-live', ''); m.inert = true; });
   syncTheme();
 
   document.addEventListener('click', e => {
