@@ -1,15 +1,15 @@
 import { useNavigate } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { useIndexers, useServers } from '../api/queries'
 import { useConnection } from '../api/useConnection'
-import { ThemeToggle } from '../components/ThemeToggle'
 import { Skeleton } from '../components/ui/Skeleton'
 import { DoneStep } from './onboarding/DoneStep'
 import { IndexerStep } from './onboarding/IndexerStep'
-import { Progress, type StepId } from './onboarding/parts'
+import { Steps, type StepId } from './onboarding/parts'
 import { ServerStep } from './onboarding/ServerStep'
 import { rememberSetup } from './onboarding/skip'
+import { SoloLayout } from './onboarding/SoloLayout'
 import { WelcomeStep } from './onboarding/WelcomeStep'
 
 // First-run setup at /welcome, without the app chrome. Opened with a server
@@ -17,41 +17,53 @@ import { WelcomeStep } from './onboarding/WelcomeStep'
 export function OnboardingPage() {
   const { data: servers } = useServers()
   const { data: indexers } = useIndexers()
-  const ready = servers !== undefined && indexers !== undefined
 
+  if (servers === undefined || indexers === undefined) {
+    return (
+      <SoloLayout sideLabel="Setup steps" side={<Steps current="welcome" />}>
+        <div aria-busy="true" aria-label="Loading" className="flex flex-col gap-3">
+          <Skeleton className="h-8 w-2/3" />
+          <Skeleton className="h-5 w-full" />
+        </div>
+      </SoloLayout>
+    )
+  }
   return (
-    <div className="min-h-dvh bg-page text-ink">
-      <div className="mx-auto flex w-full max-w-[36rem] flex-col gap-8 px-5 py-8 md:py-14">
-        <header className="flex items-center justify-between">
-          <div className="text-body font-medium">
-            <span className="text-frost">~/</span>downstream
-          </div>
-          <ThemeToggle />
-        </header>
-        {ready ? (
-          <Flow
-            start={servers.length === 0 ? 'welcome' : indexers.length === 0 ? 'indexer' : 'done'}
-          />
-        ) : (
-          <div aria-busy="true" aria-label="Loading" className="flex flex-col gap-3">
-            <Skeleton className="h-6 w-2/3" />
-            <Skeleton className="h-4 w-full" />
-          </div>
-        )}
-      </div>
-    </div>
+    <Flow
+      start={servers.length === 0 ? 'welcome' : indexers.length === 0 ? 'indexer' : 'done'}
+    />
   )
 }
 
+// The start step is read once: saving a server changes the lists before
+// the step moves on.
 function Flow({ start }: { start: StepId }) {
+  const [step, setStep] = useState(start)
+  return (
+    <SoloLayout sideLabel="Setup steps" side={<Steps current={step} />}>
+      <StepView step={step} setStep={setStep} />
+    </SoloLayout>
+  )
+}
+
+function StepView({ step, setStep }: { step: StepId; setStep: (s: StepId) => void }) {
   const navigate = useNavigate()
   const offline = useConnection() === 'offline'
-  const [step, setStep] = useState(start)
 
-  return (
-    <>
-      {step !== 'welcome' && <Progress current={step} />}
-      {step === 'welcome' && (
+  // After a step change the heading takes focus, so the next Tab starts at
+  // the new step's first field and a screen reader reads where it is.
+  const shown = useRef(step)
+  useEffect(() => {
+    if (shown.current === step) {
+      return
+    }
+    shown.current = step
+    document.querySelector<HTMLElement>('#main h1')?.focus()
+  }, [step])
+
+  switch (step) {
+    case 'welcome':
+      return (
         <WelcomeStep
           onStart={() => {
             rememberSetup('offered')
@@ -62,8 +74,9 @@ function Flow({ start }: { start: StepId }) {
             void navigate({ to: '/queue' })
           }}
         />
-      )}
-      {step === 'server' && (
+      )
+    case 'server':
+      return (
         <ServerStep
           offline={offline}
           onBack={() => {
@@ -73,8 +86,9 @@ function Flow({ start }: { start: StepId }) {
             setStep('indexer')
           }}
         />
-      )}
-      {step === 'indexer' && (
+      )
+    case 'indexer':
+      return (
         <IndexerStep
           offline={offline}
           onBack={() => {
@@ -83,9 +97,12 @@ function Flow({ start }: { start: StepId }) {
           onNext={() => {
             setStep('done')
           }}
+          onSkip={() => {
+            setStep('done')
+          }}
         />
-      )}
-      {step === 'done' && <DoneStep />}
-    </>
-  )
+      )
+    case 'done':
+      return <DoneStep />
+  }
 }
