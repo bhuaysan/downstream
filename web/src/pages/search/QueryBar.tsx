@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react'
 
 import type { QueryProblem } from '../../api/types'
-import { Kbd } from '../../components/ui/Kbd'
+import { Button } from '../../components/ui/Button'
+import { Icon } from '../../components/ui/Icon'
 import { cn } from '../../lib/cn'
 import { queryInputId } from '../../lib/focusQuery'
-import { completionFor, tokenize, type TokenKind } from './queryText'
+import { completionFor, tokenize, type Token } from './queryText'
+import { syntaxListId } from './SyntaxList'
 
 interface Props {
   value: string
@@ -13,17 +15,10 @@ interface Props {
   /** Moves focus to the results (Arrow Down). */
   onLeave: () => void
   problems: QueryProblem[]
-  onHelp: () => void
-}
-
-const tokenClass: Record<TokenKind, string> = {
-  text: 'text-ink',
-  space: '',
-  operator: 'text-wait',
-  'unknown-operator': 'text-ink',
-  exclude: 'text-fail',
-  phrase: 'text-frost',
-  episode: 'text-frost',
+  syntaxOpen: boolean
+  onSyntax: () => void
+  /** Id of the problems notice, read out with the field. */
+  describedBy?: string
 }
 
 /**
@@ -52,10 +47,62 @@ function pieces(text: string, start: number, problems: QueryProblem[]) {
   })
 }
 
-// The prompt. A transparent input sits over a mirror that draws the same
-// text in colour, plus the ghost completion; both share font and padding so
-// the caret lines up.
-export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp }: Props) {
+/**
+ * The muted part of a token: the operator name with its colon (`res:`) or
+ * the minus of an exclusion. The rest is the value, in ink.
+ */
+function keyLength(t: Token): number {
+  if (t.kind === 'operator') {
+    return t.text.indexOf(':') + 1
+  }
+  if (t.kind === 'exclude') {
+    return 1
+  }
+  return 0
+}
+
+function Highlight({ token, problems }: { token: Token; problems: QueryProblem[] }) {
+  if (token.kind === 'space') {
+    return token.text
+  }
+  const cut = keyLength(token)
+  return pieces(token.text, token.start, problems).flatMap((piece) => {
+    // A piece can straddle the key/value cut; split it there.
+    const local = token.start + cut - piece.start
+    const parts =
+      local > 0 && local < piece.text.length
+        ? [
+            { ...piece, text: piece.text.slice(0, local), key: true },
+            { ...piece, start: piece.start + local, text: piece.text.slice(local), key: false },
+          ]
+        : [{ ...piece, key: piece.start < token.start + cut }]
+    return parts.map((p) => (
+      <span
+        key={p.start}
+        className={cn(
+          p.key ? 'text-mute' : 'text-ink',
+          p.problem &&
+            'underline decoration-wait decoration-wavy decoration-1 underline-offset-[6px]',
+        )}
+      >
+        {p.text}
+      </span>
+    ))
+  })
+}
+
+// The query field: the largest text on the page. A transparent input sits
+// over a mirror that draws the same text with operator names muted, problem
+// spans underlined and the ghost completion after it.
+//
+// Caret drift: Albert Sans is proportional and kerned, and the mirror splits
+// the text into spans, which breaks kerning pairs and ligatures at every span
+// edge while the input shapes the run whole. Both layers therefore turn off
+// kerning and ligatures and share every metric (size, tracking, weight,
+// numerals), so each glyph advance is context free and the caret stays on
+// the drawn text however the text is split.
+export function QueryBar(props: Props) {
+  const { value, onChange, onSubmit, onLeave, problems, syntaxOpen, onSyntax, describedBy } = props
   const inputRef = useRef<HTMLInputElement>(null)
   const mirrorRef = useRef<HTMLDivElement>(null)
   const [caret, setCaret] = useState(value.length)
@@ -75,52 +122,42 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
     }
   }
 
-  const field = 'h-full w-full px-0 text-body leading-[46px] whitespace-pre'
+  const layer =
+    'absolute inset-0 h-full w-full border-0 bg-transparent p-0 text-query leading-[62px] font-normal tracking-[-0.01em] whitespace-pre [font-kerning:none] [font-variant-ligatures:none] [font-variant-numeric:tabular-nums] max-[759px]:text-title max-[759px]:leading-[54px]'
 
   return (
-    <div
-      className={cn(
-        'flex h-12 items-center gap-3 rounded-surface border bg-page pr-2 pl-4 transition-colors',
-        focused ? 'border-frost/70' : 'border-hair',
-      )}
+    <form
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSubmit()
+      }}
+      className="flex h-16 items-center gap-4 rounded-surface border border-hair bg-deep [--btn-hover:color-mix(in_srgb,var(--hair)_70%,var(--ink))] [--btn:var(--hair)] pr-3 pl-5 text-mute transition-colors focus-within:border-mute max-[759px]:h-14 max-[759px]:gap-2.5 max-[759px]:pr-1.5 max-[759px]:pl-3.5"
     >
-      <span aria-hidden="true" className="text-body text-frost">
-        ›
-      </span>
+      <Icon name="search" size={24} className="shrink-0 max-[759px]:size-5" />
       <div className="relative h-full min-w-0 flex-1">
         <div
           ref={mirrorRef}
           aria-hidden="true"
-          className={cn(field, 'pointer-events-none absolute inset-0 overflow-hidden')}
+          className={cn(layer, 'pointer-events-none overflow-hidden')}
         >
           {tokenize(value).map((t) => (
-            <span key={t.start} className={tokenClass[t.kind]}>
-              {t.kind === 'space'
-                ? t.text
-                : pieces(t.text, t.start, problems).map((piece) => (
-                    <span
-                      key={piece.start}
-                      className={cn(
-                        piece.problem &&
-                          'underline decoration-fail decoration-wavy decoration-1 underline-offset-4',
-                      )}
-                    >
-                      {piece.text}
-                    </span>
-                  ))}
-            </span>
+            <Highlight key={t.start} token={t} problems={problems} />
           ))}
           <span className="text-mute">{completion}</span>
         </div>
         <input
           ref={inputRef}
           id={queryInputId}
-          type="search"
+          type="text"
+          name="q"
+          enterKeyHint="search"
           aria-label="Search all indexers"
-          aria-describedby={problems.length > 0 ? 'query-problems' : undefined}
+          aria-describedby={describedBy}
           autoComplete="off"
+          autoCapitalize="off"
           spellCheck={false}
-          placeholder="the expanse s02 res:1080p -hevc"
+          placeholder="Search all indexers"
           value={value}
           onChange={(e) => {
             onChange(e.target.value)
@@ -141,9 +178,6 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
             if ((e.key === 'Tab' || e.key === 'ArrowRight') && completion && !e.shiftKey) {
               e.preventDefault()
               accept()
-            } else if (e.key === 'Enter') {
-              e.preventDefault()
-              onSubmit()
             } else if (e.key === 'ArrowDown') {
               e.preventDefault()
               onLeave()
@@ -152,29 +186,19 @@ export function QueryBar({ value, onChange, onSubmit, onLeave, problems, onHelp 
             }
           }}
           className={cn(
-            field,
-            'relative bg-transparent text-transparent caret-ink outline-none placeholder:text-mute [&::-webkit-search-cancel-button]:hidden',
+            layer,
+            'text-transparent caret-ink outline-none placeholder:text-mute focus-visible:outline-none',
           )}
         />
       </div>
-      <button
-        type="button"
-        onClick={onHelp}
-        className="rounded-part px-1.5 py-1 text-label text-mute hover:bg-rise hover:text-ink"
+      <Button
+        aria-expanded={syntaxOpen}
+        aria-controls={syntaxOpen ? syntaxListId : undefined}
+        onClick={onSyntax}
+        className="max-[759px]:hidden"
       >
-        <span aria-hidden="true" className="sm:hidden">
-          ?
-        </span>
-        <span className="max-sm:sr-only">Syntax</span>
-      </button>
-      <button
-        type="button"
-        onClick={onSubmit}
-        aria-label="Search"
-        className="rounded-control p-1 text-mute hover:bg-rise hover:text-ink"
-      >
-        <Kbd>⏎</Kbd>
-      </button>
-    </div>
+        Syntax
+      </Button>
+    </form>
   )
 }
