@@ -207,6 +207,8 @@ export function QueuePage(): JSX.Element {
         )}
       >
         {shownId !== null && jobs && (!narrow || openId !== null) && (
+          // Keyed by the job: switching jobs fades the new detail in.
+          <div key={shownId} className="enter-rise">
           <JobDetailPane
             jobId={shownId}
             queueJob={jobs.find((j) => j.id === shownId)}
@@ -223,6 +225,7 @@ export function QueuePage(): JSX.Element {
               backToList(next?.id ?? null)
             }}
           />
+          </div>
         )}
       </div>
 

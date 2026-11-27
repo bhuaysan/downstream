@@ -121,6 +121,7 @@ export function HistoryList(props: Props) {
                 role="region"
                 aria-label={`Details for ${item.name}`}
                 data-detail-for={item.id}
+                className="enter-reveal"
               >
                 <HistoryDetail
                   item={item}

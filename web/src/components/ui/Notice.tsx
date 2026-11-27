@@ -13,12 +13,13 @@ interface Props {
 }
 
 // An inline notice inside a page: a raised line with the state word first,
-// then what it means and what to do. Not a toast, not a banner.
+// then what it means and what to do. Not a toast, not a banner. It fades
+// in where it appears (enter-rise).
 export function Notice({ state, title, children, actions, role }: Props) {
   return (
     <div
       role={role}
-      className="flex min-h-12 surface-rise flex-wrap items-center gap-x-4 gap-y-2 rounded-control px-4 py-2 text-small text-ink-2"
+      className="enter-rise flex min-h-12 surface-rise flex-wrap items-center gap-x-4 gap-y-2 rounded-control px-4 py-2 text-small text-ink-2"
     >
       <State state={state} wrap className="min-w-0 font-medium text-ink">
         {title}

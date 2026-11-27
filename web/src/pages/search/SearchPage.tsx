@@ -6,6 +6,7 @@ import { useGrab, useRetryIndexer, useStartSearch } from '../../api/mutations'
 import { useCategories, useIndexers, useSearch } from '../../api/queries'
 import type { IndexerSearchStatus, SearchResult, SearchSnapshot, SearchSort } from '../../api/types'
 import { useConnection } from '../../api/useConnection'
+import { useFlight } from '../../components/shell/useFlight'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Select } from '../../components/ui/Field'
@@ -67,6 +68,9 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [grabbing, setGrabbing] = useState<ReadonlySet<string>>(new Set())
   const [grabbed, setGrabbed] = useState<ReadonlySet<string>>(new Set())
+  // Grabbed and still travelling into the run bar: the row's "Queued" waits dimmed.
+  const [landing, setLanding] = useState<ReadonlySet<string>>(new Set())
+  const fly = useFlight()
   const resultsRef = useRef<HTMLDivElement>(null)
 
   // Opening the app (or clearing the query) puts the cursor in the field.
@@ -151,12 +155,26 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
       .mutateAsync({ resultId: result.id, ...opts })
       .then(
         (job) => {
+          // The name travels into the run bar; the toast follows once it
+          // has landed (at once with reduced motion).
+          const name = document
+            .getElementById(`result-${result.id}`)
+            ?.querySelector('[data-flight-source]')
+          const flight = fly(name ?? null, result.title)
           setGrabbed((s) => new Set(s).add(result.id))
-          toast.show({
-            tone: 'success',
-            title: `Queued ${result.title}`,
-            detail: opts.paused ? `Paused, in ${job.category}` : `In ${job.category}`,
-            action: { label: 'Show in queue', onClick: () => void navigate({ to: '/queue' }) },
+          setLanding((s) => new Set(s).add(result.id))
+          void flight.then(() => {
+            setLanding((s) => {
+              const next = new Set(s)
+              next.delete(result.id)
+              return next
+            })
+            toast.show({
+              tone: 'success',
+              title: `Queued ${result.title}`,
+              detail: opts.paused ? `Paused, in ${job.category}` : `In ${job.category}`,
+              action: { label: 'Show in queue', onClick: () => void navigate({ to: '/queue' }) },
+            })
           })
         },
         (err: unknown) => {
@@ -294,6 +312,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
           categories={categories.data ?? []}
           grabbing={grabbing}
           grabbed={grabbed}
+          landing={landing}
           onGrab={doGrab}
           containerRef={resultsRef}
         />

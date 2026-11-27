@@ -30,6 +30,8 @@ interface Props {
   grabbing: ReadonlySet<string>
   /** Results grabbed from this page, shown as queued until the search says so. */
   grabbed: ReadonlySet<string>
+  /** Grabbed and still travelling into the run bar. */
+  landing: ReadonlySet<string>
   onGrab: (result: SearchResult, opts?: GrabOptions) => void
   containerRef: Ref<HTMLDivElement>
 }
@@ -139,7 +141,10 @@ export function ResultsTable(props: Props) {
                 className="group cursor-default"
               >
                 <Td wrap className="py-2 max-[759px]:py-3">
-                  <span className="block leading-[1.3] [overflow-wrap:anywhere] text-ink">
+                  <span
+                    data-flight-source
+                    className="block leading-[1.3] [overflow-wrap:anywhere] text-ink"
+                  >
                     {breakName(r.title)}
                   </span>
                   {attributes(r) && (
@@ -201,7 +206,14 @@ type GrabCellProps = Props & {
 function GrabCell(props: GrabCellProps) {
   const { result, isFocused, queued, menuFor, onMenu, categories, grabbing, onGrab } = props
   if (queued) {
-    return <State state="idle">Queued</State>
+    return (
+      <State
+        state="idle"
+        className={cn('transition-opacity', props.landing.has(result.id) && 'opacity-60')}
+      >
+        Queued
+      </State>
+    )
   }
   const busy = grabbing.has(result.id)
   const items = [

@@ -45,7 +45,7 @@ export function EditorForm({ id, label, dirty, onDirtyChange, onClose, onSubmit,
           onClose()
         }
       }}
-      className="mb-4 flex scroll-mt-[calc(var(--shell-top,48px)+16px)] scroll-mb-(--shell-bottom) flex-col gap-4 rounded-surface surface-rise p-5 max-[759px]:p-4"
+      className="enter-reveal mb-4 flex scroll-mt-[calc(var(--shell-top,48px)+16px)] scroll-mb-(--shell-bottom) flex-col gap-4 rounded-surface surface-rise p-5 max-[759px]:p-4"
     >
       {children}
     </form>

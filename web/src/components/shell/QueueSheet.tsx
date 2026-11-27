@@ -22,8 +22,11 @@ const listed = 50
 
 // Pulls up out of the run bar: closed, it is clipped to the run bar's
 // footprint at the bottom; open, it reaches up to 16 px under the top bar.
-// The run bar stays on top of its lower edge. The move is a short ease-out
-// that reverses from wherever it is; with reduced motion it simply appears.
+// The run bar stays on top of its lower edge. As in the prototype it opens
+// a little slower (--motion-travel) than it closes (--motion-slow), and the
+// content fades in once the sheet is mostly up. Both are CSS transitions,
+// so a click on "Open queue" midway reverses the move from where it is.
+// With reduced motion it simply appears and disappears.
 export function QueueSheet() {
   const sheet = useSheet()
   const { open, mode, session, initial } = sheet.state
@@ -68,14 +71,19 @@ export function QueueSheet() {
           'fixed inset-x-4 top-[calc(var(--shell-top,48px)+16px)] bottom-4 z-[39] flex flex-col overflow-hidden rounded-surface border border-hair surface-rise',
           // Opening shows it at once (focus can move in on the next frame);
           // closing keeps it visible until the clip has run down.
-          'duration-(--motion-slow) ease-out',
+          'ease-out',
           'max-[759px]:inset-x-2 max-[759px]:top-[calc(var(--shell-top,48px)+8px)] max-[759px]:bottom-[calc(68px+env(safe-area-inset-bottom))]',
           open
-            ? 'visible transition-[clip-path] [clip-path:inset(0_0_0_0_round_8px)]'
-            : 'invisible transition-[clip-path,visibility] [clip-path:inset(calc(100%_-_var(--runbar-h,68px))_0_0_0_round_8px)]',
+            ? 'visible transition-[clip-path] duration-(--motion-travel) [clip-path:inset(0_0_0_0_round_8px)]'
+            : 'invisible transition-[clip-path,visibility] duration-(--motion-slow) [clip-path:inset(calc(100%_-_var(--runbar-h,68px))_0_0_0_round_8px)]',
         )}
       >
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-[calc(var(--runbar-h,68px)+24px)]">
+        <div
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-[calc(var(--runbar-h,68px)+24px)] transition-opacity',
+            open ? 'opacity-100 delay-120 duration-(--motion-slow)' : 'opacity-0',
+          )}
+        >
           <SheetHeader mode={mode} onClose={sheet.close} onLeave={sheet.leave} />
           {mode === 'add' && (
             <AddNzbForm key={session} initial={initial} onDone={sheet.showQueue} />
