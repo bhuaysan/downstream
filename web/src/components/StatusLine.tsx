@@ -128,7 +128,7 @@ function ConnectionDot({ state }: { state: ReturnType<typeof useConnection> }) {
       className={cn(
         'size-2 shrink-0 rounded-full',
         state === 'connected' && 'bg-done',
-        state === 'connecting' && 'border-[1.5px] border-hair',
+        state === 'connecting' && 'border-[1.5px] border-mute',
         state === 'reconnecting' && 'border-[1.5px] border-dashed border-wait',
         state === 'offline' && 'rounded-[2px] bg-fail',
       )}

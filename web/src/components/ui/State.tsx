@@ -35,12 +35,7 @@ interface StateProps {
 /** A state word with its shape: "Downloading", "Failed", "Paused". */
 export function State({ state, children, className }: StateProps) {
   return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-2 text-small whitespace-nowrap text-ink-2',
-        className,
-      )}
-    >
+    <span className={cn('inline-flex items-center gap-2 text-small whitespace-nowrap', className)}>
       <StatusDot state={state} />
       {children}
     </span>

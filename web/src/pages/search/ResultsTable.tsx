@@ -208,7 +208,7 @@ type GrabCellProps = Pick<Props, 'menuFor' | 'onMenu' | 'categories' | 'grabbing
 function GrabCell(props: GrabCellProps) {
   const { result, isFocused, menuFor, onMenu, categories, grabbing, onGrab } = props
   if (result.inQueue) {
-    return <span className="text-label text-frost">Queued</span>
+    return <span className="text-label text-mute">Queued</span>
   }
   const busy = grabbing.has(result.id)
   const items = [

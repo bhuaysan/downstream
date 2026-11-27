@@ -148,7 +148,6 @@ export function AddNzbDialog({ open, onClose, initial }: Props) {
               size="sm"
               variant={mode === m ? 'secondary' : 'ghost'}
               aria-pressed={mode === m}
-              className={mode === m ? 'border-frost' : undefined}
               onClick={() => {
                 setMode(m)
                 setFailure(null)

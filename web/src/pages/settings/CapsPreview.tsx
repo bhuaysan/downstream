@@ -41,7 +41,7 @@ export function CapsPreview({ caps }: { caps: IndexerCaps }) {
                 <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-mute">
                   {c.subcategories.map((s) => (
                     <span key={s.id}>
-                      <span className="">{s.id}</span> {s.name}
+                      <span>{s.id}</span> {s.name}
                     </span>
                   ))}
                 </span>

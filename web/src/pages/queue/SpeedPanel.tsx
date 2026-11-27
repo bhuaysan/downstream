@@ -217,7 +217,7 @@ export function SpeedPanel(props: {
               <div
                 aria-hidden="true"
                 className={cn(
-                  'pointer-events-none absolute -top-1 z-10 flex -translate-y-full flex-col rounded-control border border-hair bg-rise px-2 py-1 whitespace-nowrap shadow-sm',
+                  'pointer-events-none absolute -top-1 z-10 flex -translate-y-full flex-col rounded-control border border-hair bg-rise px-2 py-1 whitespace-nowrap',
                   pct(index) > 75 ? '-translate-x-full' : pct(index) > 25 && '-translate-x-1/2',
                 )}
                 style={{ left: `${String(pct(index))}%` }}

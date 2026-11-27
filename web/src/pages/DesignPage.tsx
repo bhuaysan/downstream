@@ -63,6 +63,7 @@ const pairs: { fg: string; bg: string; min: number }[] = [
     ['deep', 'page', 'rise'].map((bg) => ({ fg, bg, min: 4.5 })),
   ),
   { fg: 'on-frost', bg: 'frost', min: 4.5 },
+  { fg: 'ink-2', bg: 'hair', min: 4.5 },
   { fg: 'frost', bg: 'hair', min: 3 },
   { fg: 'mid', bg: 'hair', min: 3 },
   { fg: 'edge', bg: 'page', min: 3 },
@@ -198,10 +199,10 @@ export function DesignPage() {
                   const ratio = contrast(theme(name, p.fg), theme(name, p.bg))
                   return (
                     <Tr key={`${p.fg}-${p.bg}`}>
-                      <Td className="h-9">
+                      <Td>
                         {p.fg} on {p.bg}
                       </Td>
-                      <Td className="h-9 text-right">
+                      <Td className="text-right">
                         <State state={ratio >= p.min ? 'ok' : 'failed'}>
                           {`${ratio.toFixed(2)} (${String(p.min)})`}
                         </State>

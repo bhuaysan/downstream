@@ -99,12 +99,16 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
                 item.onSelect()
               }}
               className={cn(
-                'flex min-h-8 w-full items-center justify-between gap-6 rounded-control px-2.5 text-left text-small text-ink pointer-coarse:min-h-11',
-                'hover:bg-hair focus-visible:bg-hair focus-visible:outline-none',
+                'group flex min-h-8 w-full items-center justify-between gap-6 rounded-control px-2.5 text-left text-small text-ink pointer-coarse:min-h-11',
+                'hover:bg-hair focus-visible:bg-hair focus-visible:-outline-offset-2',
               )}
             >
               {item.label}
-              {item.hint && <span className="text-label text-mute">{item.hint}</span>}
+              {item.hint && (
+                <span className="text-label text-mute group-hover:text-ink-2 group-focus-visible:text-ink-2">
+                  {item.hint}
+                </span>
+              )}
             </button>
           ))}
         </div>

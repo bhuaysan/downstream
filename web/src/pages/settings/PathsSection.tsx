@@ -75,10 +75,7 @@ function PathStatus({ info, current }: { info: PathInfo | null; current: string 
   return (
     <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <span className="text-mute">
-        <span className="">
-          {info.freeBytes === null ? 'Unknown' : formatBytes(info.freeBytes)}
-        </span>{' '}
-        free
+        <span>{info.freeBytes === null ? 'Unknown' : formatBytes(info.freeBytes)}</span> free
       </span>
       {info.writable ? (
         <span className="inline-flex items-center gap-1 text-mute">

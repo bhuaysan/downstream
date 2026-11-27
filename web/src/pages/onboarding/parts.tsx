@@ -31,7 +31,7 @@ export function Progress({ current }: { current: Exclude<StepId, 'welcome'> }) {
           ) : (
             <span
               aria-hidden="true"
-              className={cn('size-2 rounded-full', i === at ? 'bg-frost' : 'border border-hair')}
+              className={cn('size-2 rounded-full', i === at ? 'bg-frost' : 'border border-mute')}
             />
           )}
           {s.label}

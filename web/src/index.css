@@ -134,12 +134,11 @@
   --radius-control: 6px;
   --radius-surface: 8px;
 
-  /* Motion: a short ease-out on transitions, so a change can be interrupted
+  /* Motion: a short ease-out (160 ms default) on transitions, so a change can be interrupted
      midway and reverse from where it is. Longer moves (sheets) use --motion-slow. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --default-transition-duration: 160ms;
   --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  --motion-fast: 160ms;
   --motion-slow: 280ms;
 
   --animate-flash: flash 900ms cubic-bezier(0.16, 1, 0.3, 1);

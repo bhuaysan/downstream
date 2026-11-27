@@ -81,7 +81,7 @@ export function Td({ muted = false, wrap = false, className, ...rest }: TdProps)
       className={cn(
         'h-14 px-3 align-middle',
         !wrap && 'whitespace-nowrap',
-        muted ? 'text-mute' : 'text-ink-2',
+        muted && 'text-mute',
         className,
       )}
       {...rest}

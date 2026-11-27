@@ -235,7 +235,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
         <ul id="query-problems" className="-mt-2 flex flex-col gap-0.5 px-1 text-label text-fail">
           {snapshot.problems.map((p) => (
             <li key={`${String(p.start)}-${String(p.end)}`}>
-              <code className="">{snapshot.query.slice(p.start, p.end)}</code>: {p.message}
+              <code>{snapshot.query.slice(p.start, p.end)}</code>: {p.message}
             </li>
           ))}
         </ul>

@@ -21,13 +21,13 @@ export function PostProcessStatus({ job, stage, now }: Props) {
       <ProgressBar value={progress} label={label} />
       <p className="flex flex-wrap gap-x-3 text-label text-mute">
         <span className="text-ink">{label}</span>
-        <span className="">{progress === undefined ? 'working' : percent(progress)}</span>
+        <span>{progress === undefined ? 'working' : percent(progress)}</span>
         {current && (
           <span>
-            for <span className="">{formatDuration(elapsedSeconds(current, now))}</span>
+            for <span>{formatDuration(elapsedSeconds(current, now))}</span>
           </span>
         )}
-        <span className="">{formatBytes(job.sizeBytes)}</span>
+        <span>{formatBytes(job.sizeBytes)}</span>
       </p>
       <p className="text-label text-mute">{label} can take several minutes on large downloads.</p>
     </div>

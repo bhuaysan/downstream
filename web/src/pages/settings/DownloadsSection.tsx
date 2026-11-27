@@ -30,7 +30,7 @@ function storedDraft(s: DownloadSettings): Draft {
 
 /**
  * Bytes per second, or null for no limit. An untouched field sends the stored
- * value back as is: the field shows it rounded-part, and saving the rounded-part value
+ * value back as is: the field shows it rounded, and saving the rounded value
  * would change or drop a limit the user did not edit.
  */
 function speedLimit(d: Draft, stored: DownloadSettings): number | null {

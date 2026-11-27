@@ -176,7 +176,7 @@ export function CategoryDrawer({ category, offline, onDelete, onClose }: Props) 
             {ids.map((id) => (
               <li key={id}>
                 <Badge>
-                  <span className="">{id}</span>
+                  <span>{id}</span>
                   {idGroup(id) && <span className="ml-1">{idGroup(id)}</span>}
                 </Badge>
               </li>
