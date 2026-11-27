@@ -30,6 +30,7 @@ export function LoginPage() {
   const qc = useQueryClient()
   const [key, setKey] = useState('')
   const [visible, setVisible] = useState(false)
+  const [empty, setEmpty] = useState(false)
   const input = useRef<HTMLInputElement>(null)
 
   const login = useMutation({
@@ -43,17 +44,23 @@ export function LoginPage() {
     },
     onSettled: () => {
       setKey('')
+      setVisible(false)
     },
   })
 
   const submit = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault()
-    if (key !== '' && !login.isPending) {
-      login.mutate(key)
+    if (login.isPending) {
+      return
     }
+    if (key.trim() === '') {
+      setEmpty(true)
+      return
+    }
+    login.mutate(key)
   }
 
-  const error = login.isError ? loginError(login.error) : undefined
+  const error = empty ? 'Enter the API key.' : login.isError ? loginError(login.error) : undefined
   // Only a wrong key marks the field; an unreachable daemon is not its fault.
   const wrongKey = login.error instanceof ApiError && login.error.status === 401
 
@@ -67,8 +74,7 @@ export function LoginPage() {
           hint={
             <>
               It is in the file <code className={code}>api_key</code> in Downstream's data folder,
-              or <code className={code}>api_key</code> in{' '}
-              <code className={code}>config.yaml</code>.
+              or <code className={code}>api_key</code> in <code className={code}>config.yaml</code>.
             </>
           }
         >
@@ -88,6 +94,7 @@ export function LoginPage() {
                 className="pr-11"
                 onChange={(e) => {
                   setKey(e.target.value)
+                  setEmpty(false)
                 }}
               />
               <button

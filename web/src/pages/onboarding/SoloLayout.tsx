@@ -1,10 +1,9 @@
 import type { ReactNode } from 'react'
 
 import { ThemeToggle } from '../../components/ThemeToggle'
-import { cn } from '../../lib/cn'
 
 /** The wordmark of the top bar, as plain text: these pages have nowhere to link to. */
-export function Wordmark() {
+function Wordmark() {
   return <span className="text-title font-semibold tracking-[-0.01em] text-ink">Downstream</span>
 }
 
@@ -21,18 +20,17 @@ interface Props {
 export function SoloLayout({ side, sideLabel, children }: Props) {
   return (
     <div className="relative grid min-h-dvh content-start bg-page text-ink-2 min-[760px]:grid-cols-[288px_minmax(0,1fr)]">
-      <aside
-        aria-label={sideLabel}
+      <Side
+        label={sideLabel}
         className="flex flex-col gap-8 px-8 pb-8 min-[760px]:min-h-dvh min-[760px]:border-r min-[760px]:border-hair max-[759px]:gap-1 max-[759px]:px-4 max-[759px]:pb-0"
       >
         <div className="flex h-12 items-center">
           <Wordmark />
         </div>
         {side}
-      </aside>
+      </Side>
       <main
         id="main"
-        tabIndex={-1}
         className="max-w-[720px] px-8 pt-24 pb-16 max-[759px]:px-4 max-[759px]:pt-6 max-[759px]:pb-12"
       >
         {children}
@@ -60,12 +58,30 @@ export function SoloHeading({ title, children }: { title: string; children?: Rea
 }
 
 /** The row of actions under a step: the primary button, then quiet links. */
-export function Actions({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={cn('mt-6 flex flex-wrap items-center gap-4', className)}>{children}</div>
-  )
+export function Actions({ children }: { children: ReactNode }) {
+  return <div className={'mt-6 flex flex-wrap items-center gap-4'}>{children}</div>
 }
 
 /** A quiet underlined action, as in the prototype's "Skip for now" and "Back". */
 export const quietLink =
   'rounded-part text-small text-mute underline decoration-hair underline-offset-[3px] hover:text-ink hover:decoration-current pointer-coarse:py-3'
+
+// A labelled landmark when it holds steps; on the login it only holds the
+// wordmark, which needs no landmark of its own.
+function Side({
+  label,
+  className,
+  children,
+}: {
+  label: string | undefined
+  className: string
+  children: ReactNode
+}) {
+  return label ? (
+    <aside aria-label={label} className={className}>
+      {children}
+    </aside>
+  ) : (
+    <div className={className}>{children}</div>
+  )
+}

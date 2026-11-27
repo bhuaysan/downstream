@@ -20,7 +20,7 @@ export function OnboardingPage() {
 
   if (servers === undefined || indexers === undefined) {
     return (
-      <SoloLayout sideLabel="Setup steps" side={<Steps current="welcome" />}>
+      <SoloLayout>
         <div aria-busy="true" aria-label="Loading" className="flex flex-col gap-3">
           <Skeleton className="h-8 w-2/3" />
           <Skeleton className="h-5 w-full" />
@@ -29,9 +29,7 @@ export function OnboardingPage() {
     )
   }
   return (
-    <Flow
-      start={servers.length === 0 ? 'welcome' : indexers.length === 0 ? 'indexer' : 'done'}
-    />
+    <Flow start={servers.length === 0 ? 'welcome' : indexers.length === 0 ? 'indexer' : 'done'} />
   )
 }
 
@@ -95,9 +93,6 @@ function StepView({ step, setStep }: { step: StepId; setStep: (s: StepId) => voi
             setStep('server')
           }}
           onNext={() => {
-            setStep('done')
-          }}
-          onSkip={() => {
             setStep('done')
           }}
         />

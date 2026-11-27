@@ -18,10 +18,9 @@ interface Props {
   offline: boolean
   onBack: () => void
   onNext: () => void
-  onSkip: () => void
 }
 
-export function IndexerStep({ offline, onBack, onNext, onSkip }: Props) {
+export function IndexerStep({ offline, onBack, onNext }: Props) {
   const { data: indexers } = useIndexers()
   // Read once: after saving, the list changes before the step does.
   const [saved] = useState(() => indexers?.[0])
@@ -95,10 +94,10 @@ export function IndexerStep({ offline, onBack, onNext, onSkip }: Props) {
         moves the key into its own field.
       </SoloHeading>
       {failure !== null && (
-          <div className="mb-5">
-            <FormError message={failure} />
-          </div>
-        )}
+        <div className="mb-5">
+          <FormError message={failure} />
+        </div>
+      )}
       <div className="flex flex-col gap-4">
         <IndexerFields
           draft={draft}
@@ -124,7 +123,7 @@ export function IndexerStep({ offline, onBack, onNext, onSkip }: Props) {
         <Button variant="primary" type="submit" loading={create.isPending} disabled={offline}>
           Save and continue
         </Button>
-        <button type="button" className={quietLink} onClick={onSkip}>
+        <button type="button" className={quietLink} onClick={onNext}>
           Skip, I'll add NZBs by hand
         </button>
         <button type="button" className={quietLink} onClick={onBack}>

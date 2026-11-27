@@ -4,7 +4,8 @@ import { useIndexers, usePaths } from '../../api/queries'
 import { buttonClasses } from '../../components/ui/buttonClasses'
 import { Actions, SoloHeading } from './SoloLayout'
 
-const inline = 'rounded-part text-ink underline decoration-hair underline-offset-[3px] hover:decoration-current'
+const inline =
+  'rounded-part text-ink underline decoration-hair underline-offset-[3px] hover:decoration-current'
 
 export function DoneStep() {
   const { data: indexers } = useIndexers()
@@ -16,18 +17,14 @@ export function DoneStep() {
       <SoloHeading title="Downstream is ready">
         {paths ? (
           <>
-            Finished downloads go to <span className="break-all text-ink">{paths.completed.path}</span>
-            , in one folder per category.
+            Finished downloads go to{' '}
+            <span className="break-all text-ink">{paths.completed.path}</span>.
           </>
         ) : (
-          'Finished downloads go to the completed folder, in one folder per category.'
+          'Finished downloads go to the completed folder.'
         )}{' '}
         You can change that in{' '}
-        <Link
-          to="/settings/$section"
-          params={{ section: 'paths' }}
-          className={inline}
-        >
+        <Link to="/settings/$section" params={{ section: 'paths' }} className={inline}>
           Settings, under Paths
         </Link>
         .

@@ -130,11 +130,7 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
         </div>
         <div className="mt-5 flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <Button
-              loading={test.isPending}
-              disabled={offline || test.isPending}
-              onClick={runTest}
-            >
+            <Button loading={test.isPending} disabled={offline || test.isPending} onClick={runTest}>
               Test connection
             </Button>
             {!result && tested.error === null && !test.isPending && <NotTested />}
