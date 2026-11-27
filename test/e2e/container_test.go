@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -61,7 +60,9 @@ func TestContainerDownload(t *testing.T) {
 	post := nntptest.BuildPost(fileName, payload, partSize)
 	srv.AddPost(post)
 
-	dataDir := writableDir(t)
+	// The container runs as the host user, as docker-compose.example.yml
+	// does, so the files it writes are the test's own.
+	dataDir := t.TempDir()
 	c := startContainer(t, docker, image, dataDir)
 
 	waitHealthy(t, c)
@@ -78,20 +79,19 @@ func TestContainerDownload(t *testing.T) {
 	jobID := addNZB(t, c, post.NZB)
 	outputPath := waitCompleted(t, c, jobID)
 
-	// Hash inside the container: the output belongs to uid 1000 with
-	// private modes, which the host user may not be able to read.
-	got := c.exec(t, "sha256sum", path.Join(outputPath, fileName))
-	sum := sha256.Sum256(payload)
-	if want := hex.EncodeToString(sum[:]); !strings.HasPrefix(got, want+" ") {
-		t.Fatalf("sha256sum = %q, want %s", got, want)
-	}
-	// The file must be on the bind mount, not only in the container.
+	// Read the output on the host through the bind mount: it must be there
+	// and readable for the host user.
 	if !strings.HasPrefix(outputPath, containerData+"/") {
 		t.Fatalf("outputPath %q is not under %s", outputPath, containerData)
 	}
 	host := filepath.Join(dataDir, filepath.FromSlash(strings.TrimPrefix(outputPath, containerData+"/")), fileName)
-	if fi, err := os.Stat(host); err != nil || fi.Size() != fileSize {
-		t.Fatalf("output on the host: stat %s = %v, %v; want size %d", host, fi, err, fileSize)
+	got, err := os.ReadFile(host)
+	if err != nil {
+		t.Fatalf("read the output on the host: %v", err)
+	}
+	if gotSum, wantSum := sha256.Sum256(got), sha256.Sum256(payload); gotSum != wantSum {
+		t.Fatalf("sha256 of %s = %s (%d bytes), want %s (%d bytes)", host,
+			hex.EncodeToString(gotSum[:]), len(got), hex.EncodeToString(wantSum[:]), len(payload))
 	}
 }
 
@@ -113,18 +113,6 @@ func checkVersion(t *testing.T, docker, image string) {
 	t.Logf("image version: %s", v)
 }
 
-// writableDir returns a temp dir the container user (1000:1000) can write.
-// Files the daemon creates there belong to that user, so a cleanup in the
-// container makes them removable for t.TempDir's own cleanup.
-func writableDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o777); err != nil { //nolint:gosec // the container runs as another uid
-		t.Fatal(err)
-	}
-	return dir
-}
-
 type container struct {
 	docker string
 	name   string
@@ -144,6 +132,7 @@ func startContainer(t *testing.T, docker, image, dataDir string) *container {
 	args := []string{
 		"run", "-d", "--name", c.name, "--label", "downstream-e2e",
 		"--network", "host",
+		"--user", strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid()),
 		"-e", "DOWNSTREAM_API_KEY=" + testKey,
 		"-e", "DOWNSTREAM_LISTEN=127.0.0.1:" + strconv.Itoa(port),
 		// :z relabels the dir for SELinux hosts; it is a no-op elsewhere.
@@ -153,17 +142,17 @@ func startContainer(t *testing.T, docker, image, dataDir string) *container {
 	out, err := exec.CommandContext(t.Context(), docker, args...).CombinedOutput()
 	// Registered before checking err: a failed run can still leave a
 	// created container behind.
-	t.Cleanup(func() { c.remove(t, image, dataDir) })
+	t.Cleanup(func() { c.remove(t) })
 	if err != nil {
 		t.Fatalf("docker run: %v: %s", err, out)
 	}
 	return c
 }
 
-// remove prints the logs of a failed test, removes the container and makes
-// the files it wrote removable. It runs in t.Cleanup, after t.Context is
-// cancelled, so it uses its own context.
-func (c *container) remove(t *testing.T, image, dataDir string) {
+// remove prints the logs of a failed test and removes the container. It
+// runs in t.Cleanup, after t.Context is cancelled, so it uses its own
+// context.
+func (c *container) remove(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if t.Failed() {
@@ -172,12 +161,6 @@ func (c *container) remove(t *testing.T, image, dataDir string) {
 	}
 	if out, err := exec.CommandContext(ctx, c.docker, "rm", "-f", c.name).CombinedOutput(); err != nil {
 		t.Errorf("docker rm -f %s: %v: %s", c.name, err, out)
-	}
-	out, err := exec.CommandContext(ctx, c.docker, "run", "--rm", "--user", "0:0", "--network", "none",
-		"-v", dataDir+":"+containerData+":z", "--entrypoint", "chmod", image,
-		"-R", "a+rwX", containerData).CombinedOutput()
-	if err != nil {
-		t.Errorf("make %s removable: %v: %s", dataDir, err, out)
 	}
 }
 
