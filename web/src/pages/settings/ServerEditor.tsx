@@ -93,7 +93,12 @@ export function ServerEditor({ server, nextPriority, offline, editor, onDelete }
       },
     }
     if (server) {
-      update.mutate({ id: server.id, input: serverInput(draft) }, done)
+      // The order is changed with the row's arrows while the editor is open,
+      // so the draft's priority from when it opened may be out of date.
+      update.mutate(
+        { id: server.id, input: { ...serverInput(draft), priority: server.priority } },
+        done,
+      )
     } else {
       create.mutate(serverInput(draft), done)
     }
@@ -138,11 +143,7 @@ export function ServerEditor({ server, nextPriority, offline, editor, onDelete }
           onChange={setDraft}
         />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button
-            loading={test.isPending}
-            disabled={offline || test.isPending}
-            onClick={runTest}
-          >
+          <Button loading={test.isPending} disabled={offline || test.isPending} onClick={runTest}>
             Test connection
           </Button>
           {needsPassword && !result && tested.error === null && (
