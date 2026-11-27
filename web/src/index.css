@@ -194,7 +194,8 @@
 
 /* An inline detail or editor opening under its row: it is uncovered from the top with a
    clip, so nothing animates its height. The clip reaches 8 px past the box so focus rings
-   at the edge are never cut off. */
+   at the edge are never cut off. The clip stays after the reveal, so a popover placed
+   inside must not reach more than 8 px past the box (none does today). */
 @utility enter-reveal {
   clip-path: inset(-8px);
   transition-property: opacity, clip-path;

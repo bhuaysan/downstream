@@ -1,5 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type JSX } from 'react'
+import { flushSync } from 'react-dom'
 
 import { ApiError } from '../../api/client'
 import { useGrab, useRetryIndexer, useStartSearch } from '../../api/mutations'
@@ -155,14 +156,17 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
       .mutateAsync({ resultId: result.id, ...opts })
       .then(
         (job) => {
-          // The name travels into the run bar; the toast follows once it
-          // has landed (at once with reduced motion).
+          // The row shows "Queued" first (committed now, so the name has
+          // its final wrap), then the name travels into the run bar; the
+          // toast follows once it has landed (at once with reduced motion).
+          flushSync(() => {
+            setGrabbed((s) => new Set(s).add(result.id))
+            setLanding((s) => new Set(s).add(result.id))
+          })
           const name = document
             .getElementById(`result-${result.id}`)
             ?.querySelector('[data-flight-source]')
           const flight = fly(name ?? null, result.title)
-          setGrabbed((s) => new Set(s).add(result.id))
-          setLanding((s) => new Set(s).add(result.id))
           void flight.then(() => {
             setLanding((s) => {
               const next = new Set(s)

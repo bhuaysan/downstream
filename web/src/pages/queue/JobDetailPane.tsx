@@ -58,8 +58,11 @@ export function JobDetailPane(props: Props) {
         Back to queue
       </Button>
       {query.data && (queueJob || isFinished(query.data.job.state)) ? (
-        // Keyed by job: another job starts without a delete confirmation left open.
-        <DetailBody key={jobId} {...props} detail={query.data} job={queueJob ?? query.data.job} />
+        // Keyed by job: another job starts without a delete confirmation left
+        // open, and its loaded detail fades in (the skeleton just appears).
+        <div key={jobId} className="enter-rise">
+          <DetailBody {...props} detail={query.data} job={queueJob ?? query.data.job} />
+        </div>
       ) : query.isError || (query.data && !queueJob) ? (
         <Gone
           onRetry={query.isError ? () => void query.refetch() : undefined}
