@@ -9,10 +9,11 @@ web/node_modules
 web/dist/*
 !web/dist/.gitkeep
 web/*.tsbuildinfo
-*.db
-*.db-journal
-*.db-wal
-*.db-shm
-config.yaml
-.env
-.env.*
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+**/config.yaml
+# Includes web/.env*, which Vite would bake into the bundle.
+**/.env
+**/.env.*

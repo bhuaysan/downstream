@@ -17,4 +17,7 @@ services:
     # first and make them writable for that user.
     # environment:
     #   DOWNSTREAM_API_KEY: "<at least 16 characters>"
+    # Give the daemon time to save its last checkpoint on shutdown
+    # (it waits up to 10 s for open requests first).
+    stop_grace_period: 30s
     restart: unless-stopped
