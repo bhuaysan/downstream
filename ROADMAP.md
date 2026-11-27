@@ -235,7 +235,7 @@ Decisions (2026-11-26/27): no `X-Forwarded-Proto` trust (M6 documents the proxy 
 ## M6: Packaging and docs (`feat/m6-packaging`)
 - [ ] Multi-stage `Dockerfile` whose runtime image includes `par2`, `unrar` and `7z`
 - [ ] `docker-compose.example.yml`
-- [ ] `docs/search-syntax.md`, `docs/architecture.md`, README with setup steps
+- [x] `docs/search-syntax.md`, `docs/architecture.md`, README with setup steps
 - [ ] Release build: version flag via ldflags
 
 **Done when:** `docker build` succeeds. The container starts, serves the UI and can complete a download against a configured server.
