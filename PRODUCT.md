@@ -32,7 +32,13 @@ Search is built in. Downstream searches every configured indexer at the same tim
 
 ## Brand Commitments
 The name is Downstream. No logo has been set.
-- Visual reference chosen by the owner (2026-11-23): a modern terminal. Dark by feel, technical, with clear accent colours; no neon. Light and dark themes stay equal and follow the system.
+- Redesign decided by the owner (2026-11-27): the terminal look chosen on 2026-11-23 is retired. Nothing of it carries over: not its colours, fonts, keycap styling or the left rail with one main area.
+- Shell: full pages under one top bar that holds the navigation. Search is a page of its own with a filter column. The current download stays visible on every page as a run bar at the bottom, which pulls up into the full queue. The owner first considered an OS-like desktop of tiled windows and set it aside when Search needed the whole page. It must not read as a copy of macOS or Windows.
+- Colours: the dark theme "Fjord" (blue-grey ground, frost blue for running work, close to Nord) and the light theme "Papier" (warm paper white with deep fjord blue).
+- Feel: calm, harmonious and modern, with fluid motion that explains what changed. Not playful or colourful, and not cold or technical.
+- Typography carries the calm. The owner found the text of the old UI restless.
+- Scene: evenings at the desk on a large monitor. Dark is the main theme and is designed first; light stays a complete alternative.
+- Density: airier than the D1 UI, with taller rows and larger type. Fewer results per screen is an accepted cost.
 - The chosen direction and its contract live in `.impeccable/surfaces/web-src-router-tsx.md`.
 
 ## Evidence on Hand
