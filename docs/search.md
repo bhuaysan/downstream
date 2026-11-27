@@ -181,7 +181,7 @@ Ties, after the primary key of every sort: score descending, then `PublishedAt` 
 
 ### Facets (`facets.go`)
 
-**Disjunctive counting.** The UI ticks several values of one facet at once (`res:1080p,2160p`), so a facet must keep showing the values its own selection hides. Each facet counts the results that pass the full local filter of the query (`Match`) **except that facet's own positive values**:
+**Disjunctive counting.** The UI ticks several values of one facet at once (`res:1080p res:2160p`, the same as `res:1080p,2160p`), so a facet must keep showing the values its own selection hides. Each facet counts the results that pass the full local filter of the query (`Match`) **except that facet's own positive values**:
 
 | Facet | Left out of the filter for its own counts |
 |---|---|
@@ -193,7 +193,7 @@ Ties, after the primary key of every sort: score descending, then `PublishedAt` 
 
 Everything else still applies: negations of the same facet (`-res:720p` keeps 720p out of the resolution facet), every other facet's filter, free text, season, episode, year and IMDb id. With no facet filter in the query every facet counts exactly the visible results. The mock (`web/src/api/mock/searchFacets.ts`) counts the same way.
 
-**Limit: filters sent to the indexers.** Facets can only count what the indexers returned. A filter that `Plan` turned into a Newznab parameter has already narrowed the hits before the local filter runs, so its siblings cannot be counted beyond that: `cat:movies` is sent as the Newznab `cat` parameter, so the category facet shows no TV results even though `cat:` is left out of its own counts; an upper age bound (`age:<7d`) is sent as `maxage`, so the "Last month" and "Older" buckets hold only what the indexer returned anyway (usually nothing older than the bound); `indexer:` narrows which indexers are asked, so the indexer facet lists only the asked indexers. The same holds for `season:`/`episode:`/`imdb:` (sent as `season`, `ep`, `imdbid`), which are not facets. Ticking a second value starts a new search, which asks again with both values.
+**Limit: filters sent to the indexers.** Facets can only count what the indexers returned. A filter that `Plan` turned into a Newznab parameter has already narrowed the hits before the local filter runs, so its siblings cannot be counted beyond that: `cat:movies` is sent as the Newznab `cat` parameter when the indexer's caps list its ids, so the category facet shows no TV results even though `cat:` is left out of its own counts; an upper age bound (`age:<7d`) is sent as `maxage`, so the "Last month" and "Older" buckets hold only what the indexer returned anyway (usually nothing older than the bound); `indexer:` narrows which indexers are asked, so the indexer facet lists only the asked indexers. The same holds for `season:`/`episode:`/`imdb:` (sent as `season`, `ep`, `imdbid`), which are not facets. Ticking a second value starts a new search, which asks again with both values.
 
 Facet order and labels: Category, Resolution, Source, Codec, HDR, Audio, Group, Indexer, Size, Age. Values are counted per result (HDR, audio: per value, so a `DV HDR10` result counts for both; indexer: per source indexer). Values sort by count descending, then value ascending, except size and age, which keep their bucket order (as the mock does); facets without values and buckets with count 0 are left out.
 
