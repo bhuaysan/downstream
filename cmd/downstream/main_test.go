@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -48,6 +49,7 @@ func TestLoadConfig(t *testing.T) {
 		{name: "unknown flag", args: []string{"--nope"}, env: noEnv, wantErr: "flag provided but not defined"},
 		{name: "stray argument", args: []string{"--config", cfgFile, "extra"}, env: noEnv, wantErr: "unexpected arguments"},
 		{name: "help", args: []string{"-h"}, env: noEnv, wantErrIs: flag.ErrHelp},
+		{name: "version skips the config file", args: []string{"--config", filepath.Join(dir, "missing.yaml"), "--version"}, env: noEnv, wantErrIs: errVersion},
 		{name: "invalid value", args: []string{"--config", cfgFile}, env: func(k string) (string, bool) {
 			return "loud", k == "DOWNSTREAM_LOG_LEVEL"
 		}, wantErr: "log_level"},
@@ -124,7 +126,7 @@ func TestRunServesAndShutsDown(t *testing.T) {
 	defer cancel()
 	var logs syncBuffer
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, []string{"--data-dir", dataDir}, env, &logs) }()
+	go func() { done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs) }()
 
 	url := "http://" + addr + "/api/health"
 	deadline := time.Now().Add(5 * time.Second)
@@ -171,5 +173,22 @@ func TestRunServesAndShutsDown(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("logs missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestRunVersion(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "data")
+	var out, logs bytes.Buffer
+	if err := run(t.Context(), []string{"--version", "--data-dir", dataDir}, noEnv, &out, &logs); err != nil {
+		t.Fatalf("run(--version) = %v", err)
+	}
+	if want := "downstream " + version + "\n"; out.String() != want {
+		t.Errorf("stdout = %q, want %q", out.String(), want)
+	}
+	if logs.Len() != 0 {
+		t.Errorf("--version wrote logs: %q", logs.String())
+	}
+	if _, err := os.Stat(dataDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("--version touched the data dir: stat err = %v", err)
 	}
 }

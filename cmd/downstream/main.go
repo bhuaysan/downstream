@@ -35,9 +35,18 @@ const shutdownTimeout = 10 * time.Second
 // dbFile is the SQLite database in the data dir.
 const dbFile = "downstream.db"
 
+// version is the release version. It is set at build time with
+// -ldflags "-X main.version=<version>" (Makefile, Dockerfile) and is never
+// written at run time, so it is the one package-level variable we allow.
+var version = "dev"
+
+// errVersion reports that --version was given; run prints the version and
+// returns without starting the daemon.
+var errVersion = errors.New("version requested")
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.LookupEnv, os.Stderr)
+	err := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr)
 	stop()
 	if errors.Is(err, flag.ErrHelp) {
 		return
@@ -49,9 +58,16 @@ func main() {
 }
 
 // run starts the daemon and blocks until ctx is cancelled and the server has
-// shut down, or until startup fails.
-func run(ctx context.Context, args []string, lookupEnv func(string) (string, bool), logOut io.Writer) error {
+// shut down, or until startup fails. With --version it prints the version to
+// out and returns nil.
+func run(ctx context.Context, args []string, lookupEnv func(string) (string, bool), out, logOut io.Writer) error {
 	cfg, err := loadConfig(args, lookupEnv, logOut)
+	if errors.Is(err, errVersion) {
+		if _, err := fmt.Fprintf(out, "downstream %s\n", version); err != nil {
+			return fmt.Errorf("print version: %w", err)
+		}
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -185,19 +201,24 @@ func discoverTools(ctx context.Context, paths config.Tools, logger *slog.Logger)
 }
 
 // loadConfig applies, in order: defaults, the config file, DOWNSTREAM_* env
-// and command-line flags.
+// and command-line flags. It returns errVersion for --version before it
+// reads any config.
 func loadConfig(args []string, lookupEnv func(string) (string, bool), out io.Writer) (config.Config, error) {
 	flags := flag.NewFlagSet("downstream", flag.ContinueOnError)
 	// Parse errors are returned and printed once by main; only -h prints usage.
 	flags.SetOutput(io.Discard)
 	configPath := flags.String("config", "config.yaml", "path to config.yaml")
 	dataDir := flags.String("data-dir", "", "data directory (overrides config and DOWNSTREAM_DATA_DIR)")
+	showVersion := flags.Bool("version", false, "print the version and exit")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			flags.SetOutput(out)
 			flags.Usage()
 		}
 		return config.Config{}, fmt.Errorf("%w (run with -h for usage)", err)
+	}
+	if *showVersion {
+		return config.Config{}, errVersion
 	}
 	if flags.NArg() > 0 {
 		return config.Config{}, fmt.Errorf("unexpected arguments: %v", flags.Args())
