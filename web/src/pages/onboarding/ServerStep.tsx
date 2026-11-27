@@ -12,7 +12,8 @@ import { FormError } from '../settings/SettingsStates'
 import { ServerTestOutcome, TestRunError } from '../settings/TestOutcomes'
 import { useShownErrors } from '../settings/useShownErrors'
 import { useTested } from '../settings/useTested'
-import { OfflineNote, SavedNote, StepHeading } from './parts'
+import { NotTested, OfflineNote, SavedNote } from './parts'
+import { Actions, quietLink, SoloHeading } from './SoloLayout'
 
 interface Props {
   offline: boolean
@@ -40,16 +41,18 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
 
   if (saved) {
     return (
-      <div className="flex flex-col gap-6">
-        <StepHeading title="Your news server" />
+      <section>
+        <SoloHeading title="Your news server" />
         <SavedNote what={saved.name} detail={`${saved.host}:${String(saved.port)}`} />
-        <div className="flex items-center gap-3">
-          <Button onClick={onBack}>Back</Button>
-          <Button variant="primary" onClick={onNext} autoFocus>
+        <Actions>
+          <Button variant="primary" onClick={onNext}>
             Continue
           </Button>
-        </div>
-      </div>
+          <button type="button" className={quietLink} onClick={onBack}>
+            Back
+          </button>
+        </Actions>
+      </section>
     )
   }
 
@@ -99,7 +102,6 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
     <>
       <form
         noValidate
-        className="flex flex-col gap-5"
         onSubmit={(e) => {
           e.preventDefault()
           if (!offline) {
@@ -107,40 +109,44 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
           }
         }}
       >
-        <StepHeading title="Add your news server">
-          This is where articles are downloaded from. Use the details from your provider.
-        </StepHeading>
-        <FormError message={failure} />
-        <ServerFields
-          draft={draft}
-          hasPassword={false}
-          showPriority={false}
-          showEnabled={false}
-          error={shown.error}
-          touch={shown.touch}
-          onChange={setDraft}
-        />
-        <div className="flex flex-col gap-2">
-          <div>
-            <Button
-              icon="retry"
-              loading={test.isPending}
-              disabled={offline || test.isPending}
-              onClick={runTest}
-            >
+        <SoloHeading title="Add a news server">
+          Use the account details from your Usenet provider.
+        </SoloHeading>
+        {failure !== null && (
+          <div className="mb-5">
+            <FormError message={failure} />
+          </div>
+        )}
+        <div className="flex flex-col gap-4">
+          <ServerFields
+            draft={draft}
+            hasPassword={false}
+            showPriority={false}
+            showEnabled={false}
+            error={shown.error}
+            touch={shown.touch}
+            onChange={setDraft}
+          />
+        </div>
+        <div className="mt-5 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button loading={test.isPending} disabled={offline || test.isPending} onClick={runTest}>
               Test connection
             </Button>
+            {!result && tested.error === null && !test.isPending && <NotTested />}
           </div>
           {tested.error !== null && <TestRunError message={tested.error} />}
           {result && <ServerTestOutcome result={result} configured={Number(draft.connections)} />}
         </div>
         {offline && <OfflineNote />}
-        <div className="flex items-center gap-3 border-t border-line pt-5">
-          <Button onClick={onBack}>Back</Button>
+        <Actions>
           <Button variant="primary" type="submit" loading={create.isPending} disabled={offline}>
-            Continue
+            Save and continue
           </Button>
-        </div>
+          <button type="button" className={quietLink} onClick={onBack}>
+            Back
+          </button>
+        </Actions>
       </form>
       <ConfirmDialog
         open={asking}

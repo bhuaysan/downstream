@@ -1,56 +1,56 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 
 import { useIndexers, usePaths } from '../../api/queries'
-import { Button } from '../../components/ui/Button'
-import { StepHeading } from './parts'
+import { buttonClasses } from '../../components/ui/buttonClasses'
+import { Actions, SoloHeading } from './SoloLayout'
 
-const link = 'text-fg underline decoration-line-strong underline-offset-2 hover:decoration-fg'
+const inline =
+  'rounded-part text-ink underline decoration-hair underline-offset-[3px] hover:decoration-current'
 
 export function DoneStep() {
-  const navigate = useNavigate()
   const { data: indexers } = useIndexers()
   const { data: paths } = usePaths()
   const hasIndexer = (indexers?.length ?? 0) > 0
 
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeading title="You're set up">
-        {hasIndexer
-          ? 'Search for a release and grab it to start your first download.'
-          : 'Without an indexer there is no search. Add an NZB file in the queue, and add an indexer later in Settings.'}
-      </StepHeading>
-      <div className="flex flex-col gap-2 text-sm text-muted">
-        <p>
-          {paths ? (
-            <>
-              Finished downloads go to{' '}
-              <span className="font-mono break-all text-fg">{paths.completed.path}</span>.
-            </>
-          ) : (
-            'Finished downloads go to the completed folder.'
-          )}{' '}
-          <Link to="/settings/$section" params={{ section: 'paths' }} className={link}>
-            Change this in Settings › Paths
-          </Link>
-          .
+    <section>
+      <SoloHeading title="Downstream is ready">
+        {paths ? (
+          <>
+            Finished downloads go to{' '}
+            <span className="break-all text-ink">{paths.completed.path}</span>.
+          </>
+        ) : (
+          'Finished downloads go to the completed folder.'
+        )}{' '}
+        You can change that in{' '}
+        <Link to="/settings/$section" params={{ section: 'paths' }} className={inline}>
+          Settings, under Paths
+        </Link>
+        .
+      </SoloHeading>
+      {!hasIndexer && (
+        <p className="max-w-[60ch] text-small text-mute">
+          Without an indexer there is no search. Add NZB files in the queue for now, and an indexer
+          later in Settings.
         </p>
-        <p>
-          Downloads are sorted by category.{' '}
-          <Link to="/settings/$section" params={{ section: 'categories' }} className={link}>
-            Review categories in Settings › Categories
+      )}
+      <Actions>
+        {hasIndexer ? (
+          <>
+            <Link to="/" className={buttonClasses('primary')}>
+              Go to Search
+            </Link>
+            <Link to="/queue" className={buttonClasses('outline')}>
+              Open the queue
+            </Link>
+          </>
+        ) : (
+          <Link to="/queue" className={buttonClasses('primary')}>
+            Open the queue
           </Link>
-          .
-        </p>
-      </div>
-      <div>
-        <Button
-          variant="primary"
-          autoFocus
-          onClick={() => void navigate({ to: hasIndexer ? '/' : '/queue' })}
-        >
-          {hasIndexer ? 'Start searching' : 'Go to the queue'}
-        </Button>
-      </div>
-    </div>
+        )}
+      </Actions>
+    </section>
   )
 }

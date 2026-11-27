@@ -1,21 +1,20 @@
 import { Button } from '../../components/ui/Button'
-import { StepHeading } from './parts'
+import { Actions, quietLink, SoloHeading } from './SoloLayout'
 
 export function WelcomeStep({ onStart, onSkip }: { onStart: () => void; onSkip: () => void }) {
   return (
-    <div className="flex flex-col gap-6">
-      <StepHeading title="Welcome to Downstream">
-        Downstream needs a news server to download from, and an indexer to search. Setting both up
-        takes a few minutes. You can add NZB files by hand without an indexer.
-      </StepHeading>
-      <div className="flex items-center gap-3">
-        <Button variant="primary" shortcut="⏎" onClick={onStart} autoFocus>
+    <section>
+      <SoloHeading title="Downstream needs a news server to download from, and an indexer to search.">
+        Both take a minute. You can add more of each later in Settings.
+      </SoloHeading>
+      <Actions>
+        <Button variant="primary" onClick={onStart} autoFocus>
           Set up
         </Button>
-        <Button variant="ghost" onClick={onSkip}>
+        <button type="button" className={quietLink} onClick={onSkip}>
           Skip for now
-        </Button>
-      </div>
-    </div>
+        </button>
+      </Actions>
+    </section>
   )
 }

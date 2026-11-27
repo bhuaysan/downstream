@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import type { Category } from '../../api/types'
-import { Input, Select } from '../../components/ui/Field'
-import { cn } from '../../lib/cn'
+import { Chip } from '../../components/ui/Chip'
+import { Radio } from '../../components/ui/Choice'
+import { Input } from '../../components/ui/Field'
 import { categoryOption, type HistoryFilters as Filters } from './historyParams'
 
 interface Props {
@@ -14,14 +15,112 @@ interface Props {
 
 const debounceMs = 250
 
-const chip =
-  'inline-flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-sm font-medium transition-colors'
+const statuses: { label: string; value: Filters['status'] }[] = [
+  { label: 'All', value: undefined },
+  { label: 'Completed', value: 'completed' },
+  { label: 'Failed', value: 'failed' },
+]
 
+const legend = 'mb-1 h-[22px] text-label font-medium text-mute'
+
+/** The filter column beside the list: status, category and a name filter. */
 export function HistoryFilters({ filters, failedCount, categories, onChange }: Props) {
+  const nameId = useId()
+  const [text, setText] = useNameFilter(filters, onChange)
+  const category = categoryOption(filters.category, categories)
+  const known = categories.some((c) => c.name === category)
+  const categoryNames = [
+    ...(category !== undefined && !known ? [category] : []),
+    ...categories.map((c) => c.name),
+  ]
+
+  return (
+    <>
+      <h2 className="mb-4 flex min-h-10 items-center text-title">Filters</h2>
+      <fieldset className="mb-4 min-w-0">
+        <legend className={legend}>Status</legend>
+        {statuses.map((s) => (
+          <Radio
+            key={s.label}
+            name="history-status"
+            label={s.label}
+            count={s.value === 'failed' && failedCount > 0 ? failedCount : undefined}
+            checked={filters.status === s.value}
+            onChange={() => {
+              onChange({ ...filters, status: s.value })
+            }}
+          />
+        ))}
+      </fieldset>
+      <fieldset className="mb-4 min-w-0">
+        <legend className={legend}>Category</legend>
+        <Radio
+          name="history-category"
+          label="All"
+          checked={category === undefined}
+          onChange={() => {
+            onChange({ ...filters, category: undefined })
+          }}
+        />
+        {categoryNames.map((name) => (
+          <Radio
+            key={name}
+            name="history-category"
+            label={name}
+            checked={category === name}
+            onChange={() => {
+              onChange({ ...filters, category: name })
+            }}
+          />
+        ))}
+      </fieldset>
+      <div className="min-w-0">
+        <label htmlFor={nameId} className={`${legend} block`}>
+          Name contains
+        </label>
+        <Input
+          id={nameId}
+          type="search"
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+          }}
+          placeholder="Filter by name"
+          autoComplete="off"
+        />
+      </div>
+    </>
+  )
+}
+
+/** The status filter as chips, for the phone, where the filter column is hidden. */
+export function StatusChips({ filters, failedCount, onChange }: Omit<Props, 'categories'>) {
+  return (
+    <div role="group" aria-label="Status" className="mb-3 flex flex-wrap gap-2 min-[760px]:hidden">
+      {statuses.map((s) => (
+        <Chip
+          key={s.label}
+          pressed={filters.status === s.value}
+          onClick={() => {
+            onChange({ ...filters, status: s.value })
+          }}
+        >
+          {s.value === 'failed' && failedCount > 0 ? `Failed (${String(failedCount)})` : s.label}
+        </Chip>
+      ))}
+    </div>
+  )
+}
+
+/**
+ * The name field's own text, pushed into the URL after a short pause so
+ * each key does not start a request. A URL change from elsewhere (for
+ * example "Show all entries") replaces the text.
+ */
+function useNameFilter(filters: Filters, onChange: (next: Filters) => void) {
   const [text, setText] = useState(filters.text ?? '')
   const pushed = useRef(filters.text ?? '')
 
-  // The URL changed from elsewhere (for example "Clear filters"): follow it.
   useEffect(() => {
     if ((filters.text ?? '') !== pushed.current) {
       pushed.current = filters.text ?? ''
@@ -47,70 +146,5 @@ export function HistoryFilters({ filters, failedCount, categories, onChange }: P
     }
   }, [text])
 
-  const category = categoryOption(filters.category, categories)
-  const known = categories.some((c) => c.name === category)
-
-  const chips: { label: string; value: Filters['status'] }[] = [
-    { label: 'All', value: undefined },
-    { label: 'Completed', value: 'completed' },
-    { label: failedCount > 0 ? `Failed (${String(failedCount)})` : 'Failed', value: 'failed' },
-  ]
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <div className="w-full sm:w-64">
-        <Input
-          type="search"
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value)
-          }}
-          placeholder="Filter by name"
-          aria-label="Filter by name"
-          className="h-8 text-sm"
-        />
-      </div>
-      <div role="group" aria-label="Status" className="flex gap-1.5">
-        {chips.map((c) => {
-          const active = filters.status === c.value
-          return (
-            <button
-              key={c.label}
-              type="button"
-              aria-pressed={active}
-              onClick={() => {
-                onChange({ ...filters, status: c.value })
-              }}
-              className={cn(
-                chip,
-                active
-                  ? 'border-accent bg-raised text-fg'
-                  : 'border-line-strong text-muted hover:bg-raised hover:text-fg',
-              )}
-            >
-              {c.label}
-            </button>
-          )
-        })}
-      </div>
-      <div className="w-40">
-        <Select
-          value={category ?? ''}
-          aria-label="Category"
-          onChange={(e) => {
-            onChange({ ...filters, category: e.target.value || undefined })
-          }}
-          className="h-8 text-sm"
-        >
-          <option value="">All categories</option>
-          {category !== undefined && !known && <option value={category}>{category}</option>}
-          {categories.map((c) => (
-            <option key={c.name} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </Select>
-      </div>
-    </div>
-  )
+  return [text, setText] as const
 }

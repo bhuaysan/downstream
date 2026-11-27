@@ -81,6 +81,7 @@ func (r *run) searching() bool {
 // snapshots never share mutable state with the run.
 func (r *run) build(now time.Time) Snapshot {
 	results := Dedupe(r.hits)
+	all := make([]Result, 0, len(results))
 	visible := make([]Result, 0, len(results))
 	for _, res := range results {
 		res.Info = ParseRelease(res.Title)
@@ -88,6 +89,7 @@ func (r *run) build(now time.Time) Snapshot {
 		key := NormalizeTitle(res.Title)
 		_, res.AlreadyDownloaded = r.names.completed[key]
 		_, res.InQueue = r.names.queued[key]
+		all = append(all, res)
 		if !Match(r.query, res, now) {
 			continue
 		}
@@ -124,7 +126,7 @@ func (r *run) build(now time.Time) Snapshot {
 		Running:  r.searching(),
 		Indexers: statuses,
 		Results:  visible,
-		Facets:   Facets(visible, now),
+		Facets:   Facets(r.query, all, now),
 		Problems: slices.Clone(r.query.Problems),
 	}
 }

@@ -11,11 +11,14 @@ export interface AddNzbOpener {
 
 export const AddNzbContext = createContext<AddNzbOpener | null>(null)
 
-/** Opens the Add NZB dialog, optionally pre-filled with dropped files or a pasted link. */
+/**
+ * Opens the Add NZB form in the queue sheet, optionally pre-filled with
+ * dropped files or a pasted link.
+ */
 export function useAddNzbDialog(): AddNzbOpener {
   const opener = useContext(AddNzbContext)
   if (!opener) {
-    throw new Error('useAddNzbDialog must be used inside <AddNzbHost>')
+    throw new Error('useAddNzbDialog must be used inside <SheetHost>')
   }
   return opener
 }

@@ -68,10 +68,10 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
       <div className="flex flex-col gap-5">
         {groups.map((g) => (
           <section key={g.title}>
-            <h3 className="mb-2 text-xs font-medium text-muted">{g.title}</h3>
+            <h3 className="mb-2 text-label font-medium text-mute">{g.title}</h3>
             <dl className="flex flex-col gap-1.5">
               {g.items.map(([keys, label]) => (
-                <div key={label} className="flex items-center justify-between gap-4 text-sm">
+                <div key={label} className="flex items-center justify-between gap-4 text-small">
                   <dt>{label}</dt>
                   <dd className="flex gap-1">
                     {keys.map((k) => (

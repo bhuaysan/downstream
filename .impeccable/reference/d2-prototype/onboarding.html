@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" data-page="onboarding">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Downstream · First run · D2 prototype (synthetic demo data)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Albert+Sans:wght@300..600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="proto.css">
+<script src="proto.js"></script>
+</head>
+<body>
+<div class="solo">
+  <aside class="side" aria-label="Setup steps">
+    <div class="brandrow"><span class="brand">Downstream</span></div>
+    <ol class="steps">
+      <li><span class="st idle"><span class="lbl">Welcome</span><span class="of"> · step 1 of 4</span></span></li>
+      <li><span class="st idle"><span class="lbl">News server</span><span class="of"> · step 2 of 4</span></span></li>
+      <li><span class="st idle"><span class="lbl">Indexer</span><span class="of"> · step 3 of 4</span></span></li>
+      <li><span class="st idle"><span class="lbl">Done</span><span class="of"> · step 4 of 4</span></span></li>
+    </ol>
+  </aside>
+  <main id="main" class="main">
+    <section data-step="welcome">
+      <h1 class="big">Downstream needs a news server to download from, and an indexer to search.</h1>
+      <p class="lead">Both take a minute. You can add more of each later in Settings.</p>
+      <div class="acts"><button class="btn pri" type="button" data-go="server">Set up</button><a class="link" href="index.html">Skip for now</a></div>
+    </section>
+
+    <section data-step="server" hidden>
+      <h1 class="big">Add a news server</h1>
+      <p class="lead">Use the account details from your Usenet provider.</p>
+      <form class="formgrid" novalidate>
+        <div class="f c2"><label for="o-name">Name</label><input class="input" id="o-name" value="Skerry News"></div>
+        <div class="f c4"><label for="o-host">Host</label><input class="input" id="o-host" value="news.skerry.example" spellcheck="false"></div>
+        <div class="f c2 half"><label for="o-port">Port</label><input class="input" id="o-port" inputmode="numeric" value="563"><span class="help">563 with TLS, 119 without</span></div>
+        <div class="f c2 half"><span class="lbl">Encryption</span><label class="check"><input type="checkbox" checked> Use TLS</label></div>
+        <div class="f c2"><label for="o-conn">Connections</label><input class="input" id="o-conn" inputmode="numeric" value="8"><span class="help">Your provider says how many</span></div>
+        <div class="f c3"><label for="o-user">Username</label><input class="input" id="o-user" autocomplete="username" spellcheck="false"></div>
+        <div class="f c3"><label for="o-pass">Password</label><span class="pw"><input class="input" id="o-pass" type="password" autocomplete="current-password"><button type="button" data-pw="o-pass" aria-label="Show password"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.5"/></svg></button></span></div>
+        <div class="f c6"><div class="testres"><button class="btn" type="button" data-otest="server">Test connection</button><span data-ores="server" aria-live="polite" class="mute">Not tested yet</span></div></div>
+      </form>
+      <div class="acts"><button class="btn pri" type="button" data-go="indexer">Save and continue</button><button class="link" type="button" data-go="welcome">Back</button></div>
+    </section>
+
+    <section data-step="indexer" hidden>
+      <h1 class="big">Add an indexer</h1>
+      <p class="lead">Search asks your indexers. Paste the API link from your indexer's profile page; Downstream moves the key into its own field.</p>
+      <form class="formgrid" novalidate>
+        <div class="f c2"><label for="ixname">Name</label><input class="input" id="ixname" value="Northwind"></div>
+        <div class="f c4"><label for="ixurl">URL</label><input class="input" id="ixurl" value="https://indexer.northwind.example/api" spellcheck="false"></div>
+        <div class="f c6"><label for="ixkey">API key</label><span class="pw"><input class="input" id="ixkey" type="password" autocomplete="off"><button type="button" data-pw="ixkey" aria-label="Show API key"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.5"/></svg></button></span><span class="help" data-split hidden>The key was moved out of the link into this field.</span></div>
+        <div class="f c6"><div class="testres"><button class="btn" type="button" data-otest="indexer">Test</button><span data-ores="indexer" aria-live="polite" class="mute">Not tested yet</span></div></div>
+      </form>
+      <div class="acts"><button class="btn pri" type="button" data-go="done">Save and continue</button><button class="link" type="button" data-go="done">Skip, I'll add NZBs by hand</button><button class="link" type="button" data-go="server">Back</button></div>
+    </section>
+
+    <section data-step="done" hidden>
+      <h1 class="big">Downstream is ready</h1>
+      <p class="lead">Finished downloads go to /media, in one folder per category. You can change that in Settings, under Paths.</p>
+      <div class="acts"><a class="btn pri" href="index.html">Go to Search</a><a class="btn out" href="queue.html">Open the queue</a></div>
+    </section>
+  </main>
+  <button class="iconbtn themebtn" type="button" data-theme-toggle><svg class="moon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/></svg><svg class="sun" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/></svg></button>
+</div>
+</body>
+</html>

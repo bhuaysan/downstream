@@ -1,203 +1,273 @@
 @import 'tailwindcss';
 
-/* Fonts are self-hosted (SIL OFL 1.1, licences next to the files). */
+/* Albert Sans, self-hosted (SIL OFL 1.1, licence next to the file). The only face in the UI. */
 @font-face {
-  font-family: 'Schibsted Grotesk';
-  src: url('./assets/fonts/schibsted-grotesk-latin-wght.woff2') format('woff2');
-  font-weight: 400 900;
+  font-family: 'Albert Sans';
+  src: url('./assets/fonts/albert-sans-latin-wght.woff2') format('woff2');
+  font-weight: 100 900;
   font-style: normal;
   font-display: swap;
 }
 
-@font-face {
-  font-family: 'Fira Code';
-  src: url('./assets/fonts/fira-code-latin-wght.woff2') format('woff2');
-  font-weight: 300 700;
-  font-style: normal;
-  font-display: swap;
-}
+/* Theme "Fjordkarte".
+   Dark "Fjord" is the default. The light theme "Papier" applies when the system
+   prefers light, unless <html data-theme="dark"> overrides it; data-theme="light"
+   forces Papier. lib/theme.ts sets and remembers the override.
 
-/* Theme: follows the system unless <html data-theme="light|dark"> overrides it. */
-@custom-variant dark {
-  &:where([data-theme='dark'], [data-theme='dark'] *) {
-    @slot;
-  }
-  @media (prefers-color-scheme: dark) {
-    &:where(:root:not([data-theme='light']), :root:not([data-theme='light']) *) {
-      @slot;
-    }
-  }
-}
-
-/* Light values. */
+   Surfaces are tonal steps (deep < page < rise in Fjord); hairlines divide them.
+   Frost means "running now" and the one primary button, nothing else.
+   States always pair a shape with a word (components/ui/State.tsx). */
 :root {
-  color-scheme: light;
-  --c-bg: #f6f6f4;
-  --c-surface: #ffffff;
-  --c-raised: #efefec;
-  --c-line: #dadad6;
-  --c-line-strong: #b9b9b3;
-  --c-control: #8f8f88;
-  --c-fg: #1d1d20;
-  --c-muted: #5c5c64;
-  --c-subtle: #69696f;
-  --c-accent: #23776d;
-  --c-on-accent: #ffffff;
-  --c-warn: #9a5f17;
-  --c-danger: #b23f57;
-  --c-info: #2c6aa3;
-  --c-ok: #3b7a37;
-  --c-selection: rgb(35 119 109 / 0.22);
+  color-scheme: dark;
+  --deep: #1c222b;
+  --page: #252c37;
+  --rise: #303a48;
+  --hair: #3b4657;
+  --ink: #eef1f5;
+  --ink-2: #d3dae4;
+  --mute: #a3aec0;
+  --frost: #86c3d4;
+  --on-frost: #1c222b;
+  --mid: #7499bd;
+  --far: #557aa3;
+  --done: #9fc79a;
+  --wait: #e6c384;
+  --fail: #e88f8a;
+  --edge: #798496;
+  --scrim: rgb(16 20 26 / 0.55);
+  --shadow-run-value: 0 14px 36px -10px rgb(0 0 0 / 0.55);
 }
 
-/* Dark values, used by the system preference or the explicit override. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    color-scheme: dark;
-    --c-bg: #18181b;
-    --c-surface: #202024;
-    --c-raised: #2a2a30;
-    --c-line: #2f2f35;
-    --c-line-strong: #45454d;
-    --c-control: #707079;
-    --c-fg: #e8e8ea;
-    --c-muted: #9b9ba3;
-    --c-subtle: #93939b;
-    --c-accent: #5eb3a8;
-    --c-on-accent: #0f1f1d;
-    --c-warn: #e0a85a;
-    --c-danger: #e07b8c;
-    --c-info: #6fa8dc;
-    --c-ok: #86c07f;
-    --c-selection: rgb(94 179 168 / 0.3);
+/* Papier. Kept in two blocks with the same values: one for the system
+   preference, one for the explicit override. Values that differ from the
+   prototype were adjusted for WCAG AA (see DesignPage, "Contrast"). */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    color-scheme: light;
+    --deep: #ebe6dc;
+    --page: #f8f6f1;
+    --rise: #e9e4d9;
+    --hair: #d3cbbc;
+    --ink: #1e2329;
+    --ink-2: #353c45;
+    --mute: #5f6772;
+    --frost: #2c6c8c;
+    --on-frost: #f8f6f1;
+    --mid: #5a8fab;
+    --far: #8fb4c7;
+    --done: #376f41;
+    --wait: #7f5c12;
+    --fail: #b23f3a;
+    --edge: #777b80;
+    --scrim: rgb(60 52 40 / 0.28);
+    --shadow-run-value: 0 14px 36px -10px rgb(60 48 30 / 0.28);
   }
 }
 
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --c-bg: #18181b;
-  --c-surface: #202024;
-  --c-raised: #2a2a30;
-  --c-line: #2f2f35;
-  --c-line-strong: #45454d;
-  --c-control: #707079;
-  --c-fg: #e8e8ea;
-  --c-muted: #9b9ba3;
-  --c-subtle: #93939b;
-  --c-accent: #5eb3a8;
-  --c-on-accent: #0f1f1d;
-  --c-warn: #e0a85a;
-  --c-danger: #e07b8c;
-  --c-info: #6fa8dc;
-  --c-ok: #86c07f;
-  --c-selection: rgb(94 179 168 / 0.3);
+:root[data-theme='light'] {
+  color-scheme: light;
+  --deep: #ebe6dc;
+  --page: #f8f6f1;
+  --rise: #e9e4d9;
+  --hair: #d3cbbc;
+  --ink: #1e2329;
+  --ink-2: #353c45;
+  --mute: #5f6772;
+  --frost: #2c6c8c;
+  --on-frost: #f8f6f1;
+  --mid: #5a8fab;
+  --far: #8fb4c7;
+  --done: #376f41;
+  --wait: #7f5c12;
+  --fail: #b23f3a;
+  --edge: #777b80;
+  --scrim: rgb(60 52 40 / 0.28);
+  --shadow-run-value: 0 14px 36px -10px rgb(60 48 30 / 0.28);
 }
 
 @theme inline {
   --color-*: initial;
   --color-transparent: transparent;
   --color-current: currentColor;
-  --color-bg: var(--c-bg);
-  --color-surface: var(--c-surface);
-  --color-raised: var(--c-raised);
-  --color-line: var(--c-line);
-  --color-line-strong: var(--c-line-strong);
-  --color-control: var(--c-control);
-  --color-fg: var(--c-fg);
-  --color-muted: var(--c-muted);
-  --color-subtle: var(--c-subtle);
-  --color-accent: var(--c-accent);
-  --color-on-accent: var(--c-on-accent);
-  --color-warn: var(--c-warn);
-  --color-danger: var(--c-danger);
-  --color-info: var(--c-info);
-  --color-ok: var(--c-ok);
+  --color-deep: var(--deep);
+  --color-page: var(--page);
+  --color-rise: var(--rise);
+  --color-hair: var(--hair);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-mute: var(--mute);
+  --color-frost: var(--frost);
+  --color-on-frost: var(--on-frost);
+  --color-mid: var(--mid);
+  --color-far: var(--far);
+  --color-done: var(--done);
+  --color-wait: var(--wait);
+  --color-fail: var(--fail);
+  --color-edge: var(--edge);
+  --color-scrim: var(--scrim);
+
+  /* The one shadow: under the run bar, the only layer that floats over the page. */
+  --shadow-*: initial;
+  --shadow-run: var(--shadow-run-value);
 }
 
 @theme {
-  --font-sans: 'Schibsted Grotesk', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'Fira Code', ui-monospace, 'SFMono-Regular', monospace;
+  --font-*: initial;
+  --font-sans: 'Albert Sans', ui-sans-serif, system-ui, sans-serif;
 
-  /* App type scale: dense UI, 14 px body. */
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
-  --text-xs: 0.75rem;
-  --text-xs--line-height: 1.125rem;
-  --text-sm: 0.8125rem;
-  --text-sm--line-height: 1.25rem;
-  --text-base: 0.875rem;
-  --text-base--line-height: 1.375rem;
-  --text-md: 1rem;
-  --text-md--line-height: 1.5rem;
-  --text-lg: 1.25rem;
-  --text-lg--line-height: 1.75rem;
-  --text-xl: 1.5rem;
-  --text-xl--line-height: 2rem;
+  /* Five sizes, nothing else: label, small (secondary), body, title, query. */
+  --text-*: initial;
+  --text-label: 0.78125rem;
+  --text-label--line-height: 1rem;
+  --text-small: 0.84375rem;
+  --text-small--line-height: 1.25rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.3125rem;
+  --text-title: 1.125rem;
+  --text-title--line-height: 1.5rem;
+  --text-query: 1.625rem;
+  --text-query--line-height: 2rem;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  /* 8 px surfaces, 6 px controls, 4 px small parts (bands, tags, keycaps). */
+  --radius-*: initial;
+  --radius-part: 4px;
+  --radius-control: 6px;
+  --radius-surface: 8px;
 
+  /* Motion: a short ease-out (160 ms default) on transitions, so a change can be interrupted
+     midway and reverse from where it is. Longer moves (closing sheets, the scrim) use
+     --motion-slow. --motion-travel is only for the queue sheet pulling up out of the run bar
+     (the prototype's 460 ms); the grab's flight is authored in shell/useFlight.ts. */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --default-transition-duration: 160ms;
   --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-slow: 280ms;
+  --motion-travel: 460ms;
 
-  --animate-shimmer: shimmer 1.4s linear infinite;
   --animate-flash: flash 900ms cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
 
-  @keyframes shimmer {
+  /* A changed row flashes once in the selection tint, then settles. */
+  @keyframes flash {
     from {
-      background-position: 100% 0;
-    }
-    to {
-      background-position: -100% 0;
+      background-color: var(--select);
     }
   }
 
-  /* A changed row reflows in place and flashes once. */
-  @keyframes flash {
-    from {
-      background-color: var(--c-selection);
+  /* Placeholders breathe instead of shimmering: no gradient sweep. */
+  @keyframes breathe {
+    50% {
+      opacity: 0.55;
     }
+  }
+}
+
+:root {
+  --select: color-mix(in srgb, var(--ink) 22%, transparent);
+  /* Fill and edge of secondary and outline buttons. A raised surface steps them one tone up. */
+  --btn: var(--rise);
+  --btn-hover: var(--hair);
+  --btn-edge: var(--hair);
+}
+
+/* A raised surface (notice, menu, toast, sheet). Controls on it step one tone up
+   so they stay visible against it. */
+@utility surface-rise {
+  background-color: var(--rise);
+  --btn: var(--hair);
+  --btn-hover: color-mix(in srgb, var(--hair) 70%, var(--ink));
+  --btn-edge: color-mix(in srgb, var(--hair) 60%, var(--mute));
+}
+
+/* Something that appears in place (a notice, a job's detail): it fades in and settles
+   4 px. A transition from @starting-style, so a quick change retargets it; with reduced
+   motion the base rule makes it instant. */
+@utility enter-rise {
+  transition-property: opacity, translate;
+  transition-duration: var(--default-transition-duration);
+  transition-timing-function: var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+
+/* An inline detail or editor opening under its row: it is uncovered from the top with a
+   clip, so nothing animates its height. The clip reaches 8 px past the box so focus rings
+   at the edge are never cut off. It is an animation, not a transition, so no clip is left
+   on the element afterwards and a menu inside can reach past the box. */
+@utility enter-reveal {
+  animation: reveal var(--motion-slow) var(--ease-out);
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    clip-path: inset(-8px -8px 100% -8px);
+  }
+  to {
+    clip-path: inset(-8px);
   }
 }
 
 @layer base {
   html {
-    background: var(--c-bg);
-    color: var(--c-fg);
+    background: var(--page);
+    color: var(--ink-2);
     font-family: var(--font-sans);
     font-size: 16px;
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
 
   body {
-    font-size: var(--text-base);
-    line-height: var(--text-base--line-height);
+    min-height: 100dvh;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
   }
 
-  ::selection {
-    background: var(--c-selection);
-    color: var(--c-fg);
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--c-accent);
-    outline-offset: 2px;
-  }
-
-  input,
-  textarea {
-    caret-color: var(--c-accent);
-  }
-
+  /* No monospace anywhere: file names and keys in running text keep Albert Sans
+     (Tailwind's preflight would give these elements the system mono face). */
   code,
   kbd,
   samp,
-  .font-mono {
-    font-variant-ligatures: none;
-    font-variant-numeric: tabular-nums;
+  pre {
+    font-family: inherit;
+  }
+
+  h1,
+  h2,
+  h3 {
+    color: var(--ink);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
+  ::selection {
+    background: var(--select);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  /* Focus targets moved to by code (a heading after a change) need no ring. */
+  [tabindex='-1']:focus {
+    outline: none;
+  }
+
+  input,
+  textarea,
+  select {
+    caret-color: var(--ink);
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--ink-2);
   }
 
   a {
@@ -206,7 +276,7 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: var(--c-line-strong) transparent;
+    scrollbar-color: var(--hair) transparent;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -216,6 +286,7 @@
       animation-duration: 0.01ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+      transition-delay: 0s !important;
     }
   }
 }

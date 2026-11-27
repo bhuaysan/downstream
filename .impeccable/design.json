@@ -1,572 +1,636 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-23T18:38:03+00:00",
+  "generatedAt": "2026-11-27T22:41:50+00:00",
   "title": "Design System: Downstream",
   "extensions": {
     "colorMeta": {
-      "bg": {
+      "deep": {
         "role": "neutral",
-        "displayName": "Paper Ground",
-        "canonical": "oklch(97.3% 0.003 106.4)",
+        "displayName": "Fjord Deep",
+        "canonical": "oklch(25.0% 0.019 258.4)",
         "tonalRamp": [
-          "#0b0b0a",
-          "#242423",
-          "#40403e",
-          "#5e5e5c",
-          "#80807e",
-          "#a5a5a3",
-          "#cacac9",
-          "#eeeeec"
+          "#070b13",
+          "#1f252f",
+          "#3c424c",
+          "#5b626c",
+          "#7b838e",
+          "#9ea6b1",
+          "#c2cad6",
+          "#e7effc"
         ]
       },
-      "surface": {
+      "page": {
         "role": "neutral",
-        "displayName": "Panel",
-        "canonical": "oklch(100.0% 0.000 89.9)",
+        "displayName": "Fjord Page",
+        "canonical": "oklch(29.1% 0.022 259.4)",
         "tonalRamp": [
-          "#0b0b0b",
-          "#242424",
-          "#404040",
-          "#5d5d5d",
-          "#808080",
-          "#a4a4a4",
-          "#cacaca",
-          "#eeeeee"
+          "#060b15",
+          "#1f2530",
+          "#3b424e",
+          "#5a626e",
+          "#7a8390",
+          "#9da6b4",
+          "#c1cad8",
+          "#e6effe"
         ]
       },
-      "raised": {
+      "rise": {
         "role": "neutral",
-        "displayName": "Raised Panel",
-        "canonical": "oklch(95.1% 0.004 106.5)",
+        "displayName": "Fjord Rise",
+        "canonical": "oklch(34.5% 0.028 256.8)",
         "tonalRamp": [
-          "#0b0b09",
-          "#242422",
-          "#40403d",
-          "#5e5e5b",
-          "#80807e",
-          "#a5a5a2",
-          "#cbcbc8",
-          "#efefec"
+          "#040b17",
+          "#1c2633",
+          "#394351",
+          "#576271",
+          "#788393",
+          "#9aa6b7",
+          "#becadc",
+          "#e5effe"
         ]
       },
-      "line": {
+      "hair": {
         "role": "neutral",
-        "displayName": "Seam",
-        "canonical": "oklch(88.7% 0.005 106.5)",
+        "displayName": "Hairline",
+        "canonical": "oklch(39.1% 0.032 259.0)",
         "tonalRamp": [
-          "#0b0b09",
-          "#242421",
-          "#40403d",
-          "#5e5e5a",
-          "#80807d",
-          "#a5a5a1",
-          "#cbcbc7",
-          "#efefeb"
+          "#040b19",
+          "#1b2535",
+          "#384353",
+          "#566274",
+          "#778396",
+          "#99a6ba",
+          "#bdcadf",
+          "#e6effe"
         ]
       },
-      "line-strong": {
-        "role": "neutral",
-        "displayName": "Strong Seam",
-        "canonical": "oklch(78.4% 0.008 106.6)",
-        "tonalRamp": [
-          "#0b0b08",
-          "#242420",
-          "#40403b",
-          "#5e5e59",
-          "#81817b",
-          "#a5a59f",
-          "#cbcbc5",
-          "#efefe9"
-        ]
-      },
-      "control": {
+      "edge": {
         "role": "neutral",
         "displayName": "Control Edge",
-        "canonical": "oklch(64.8% 0.010 106.7)",
+        "canonical": "oklch(61.1% 0.030 260.3)",
         "tonalRamp": [
-          "#0c0b07",
-          "#24241f",
-          "#40403a",
-          "#5e5e58",
-          "#81817a",
-          "#a5a59e",
-          "#cbcbc4",
-          "#efefe7"
+          "#050b18",
+          "#1c2534",
+          "#394252",
+          "#576273",
+          "#788395",
+          "#9aa6b9",
+          "#becadd",
+          "#e6effe"
         ]
       },
-      "fg": {
+      "ink": {
         "role": "neutral",
         "displayName": "Ink",
-        "canonical": "oklch(23.2% 0.006 285.9)",
+        "canonical": "oklch(95.7% 0.006 255.5)",
         "tonalRamp": [
-          "#0b0b0e",
-          "#242427",
-          "#3f3f43",
-          "#5d5d61",
-          "#808083",
-          "#a4a4a8",
-          "#cacace",
-          "#eeeef2"
+          "#090b0e",
+          "#232528",
+          "#404245",
+          "#5f6165",
+          "#808286",
+          "#a2a5a9",
+          "#c6c9cd",
+          "#eceff3"
         ]
       },
-      "muted": {
+      "ink-2": {
         "role": "neutral",
-        "displayName": "Pencil",
-        "canonical": "oklch(47.8% 0.013 285.9)",
+        "displayName": "Body Ink",
+        "canonical": "oklch(88.6% 0.016 257.2)",
         "tonalRamp": [
-          "#0b0a10",
-          "#23232a",
-          "#3f3f46",
-          "#5d5d65",
-          "#7f7f88",
-          "#a4a4ac",
-          "#c9c9d3",
-          "#ededf7"
+          "#070b12",
+          "#20252d",
+          "#3d424a",
+          "#5c626a",
+          "#7c838c",
+          "#9fa6af",
+          "#c3cad4",
+          "#e8eff9"
         ]
       },
-      "subtle": {
+      "mute": {
         "role": "neutral",
-        "displayName": "Hint",
-        "canonical": "oklch(52.3% 0.009 286.1)",
+        "displayName": "Muted Slate",
+        "canonical": "oklch(74.8% 0.029 260.3)",
         "tonalRamp": [
-          "#0b0b0f",
-          "#232328",
-          "#3f3f45",
-          "#5d5d63",
-          "#7f7f86",
-          "#a4a4aa",
-          "#cacad0",
-          "#eeeef5"
+          "#050b17",
+          "#1d2533",
+          "#394252",
+          "#586272",
+          "#798394",
+          "#9ba6b8",
+          "#bfcadc",
+          "#e6effe"
         ]
       },
-      "accent": {
+      "frost": {
         "role": "primary",
-        "displayName": "Prompt Teal",
-        "canonical": "oklch(51.7% 0.080 183.7)",
+        "displayName": "Frost",
+        "canonical": "oklch(78.2% 0.067 217.1)",
         "tonalRamp": [
-          "#00140f",
-          "#002f28",
-          "#004d44",
-          "#136c62",
-          "#409085",
-          "#67b5aa",
-          "#8ddcd0",
-          "#b1fff4"
+          "#000e13",
+          "#002a34",
+          "#024a59",
+          "#2e6b7a",
+          "#508c9d",
+          "#73b0c1",
+          "#97d5e6",
+          "#d4f5ff"
         ]
       },
-      "on-accent": {
-        "role": "neutral",
-        "displayName": "On Teal",
-        "canonical": "oklch(100.0% 0.000 89.9)",
+      "on-frost": {
+        "role": "primary",
+        "displayName": "On Frost",
+        "canonical": "oklch(25.0% 0.019 258.4)",
         "tonalRamp": [
-          "#0b0b0b",
-          "#242424",
-          "#404040",
-          "#5d5d5d",
-          "#808080",
-          "#a4a4a4",
-          "#cacaca",
-          "#eeeeee"
+          "#070b13",
+          "#1f252f",
+          "#3c424c",
+          "#5b626c",
+          "#7b838e",
+          "#9ea6b1",
+          "#c2cad6",
+          "#e7effc"
         ]
       },
-      "ok": {
-        "role": "status",
+      "mid": {
+        "role": "secondary",
+        "displayName": "Band Mid",
+        "canonical": "oklch(66.9% 0.068 248.2)",
+        "tonalRamp": [
+          "#000c1c",
+          "#032744",
+          "#224564",
+          "#416586",
+          "#6286a9",
+          "#84a9ce",
+          "#a7cef4",
+          "#e3f0fe"
+        ]
+      },
+      "far": {
+        "role": "secondary",
+        "displayName": "Band Far",
+        "canonical": "oklch(56.9% 0.076 251.7)",
+        "tonalRamp": [
+          "#000b1d",
+          "#012548",
+          "#204469",
+          "#40648b",
+          "#6085af",
+          "#82a9d4",
+          "#a5cdfa",
+          "#e3f0ff"
+        ]
+      },
+      "done": {
+        "role": "tertiary",
         "displayName": "Done Green",
-        "canonical": "oklch(52.1% 0.119 142.5)",
+        "canonical": "oklch(78.9% 0.076 141.9)",
         "tonalRamp": [
-          "#001400",
-          "#003000",
-          "#084e07",
-          "#2f6e2b",
-          "#53924e",
-          "#77b872",
-          "#9cdf96",
-          "#c0ffb9"
+          "#001000",
+          "#0a2e07",
+          "#294c25",
+          "#486c44",
+          "#688e64",
+          "#8ab285",
+          "#aed6a9",
+          "#d2fccd"
         ]
       },
-      "info": {
-        "role": "status",
-        "displayName": "Running Sky",
-        "canonical": "oklch(51.2% 0.111 249.3)",
+      "wait": {
+        "role": "tertiary",
+        "displayName": "Wait Amber",
+        "canonical": "oklch(83.3% 0.090 81.6)",
         "tonalRamp": [
-          "#000336",
-          "#002356",
-          "#004177",
-          "#226199",
-          "#4784bf",
-          "#6caae7",
-          "#91d0ff",
-          "#b4f5ff"
+          "#120900",
+          "#322201",
+          "#573d00",
+          "#7b5b1a",
+          "#9d7d3f",
+          "#c2a061",
+          "#e7c485",
+          "#ffeccb"
         ]
       },
-      "warn": {
-        "role": "status",
-        "displayName": "Waiting Amber",
-        "canonical": "oklch(54.0% 0.112 65.2)",
+      "fail": {
+        "role": "tertiary",
+        "displayName": "Fail Coral",
+        "canonical": "oklch(74.1% 0.109 23.5)",
         "tonalRamp": [
-          "#260000",
-          "#451000",
-          "#662f00",
-          "#874e00",
-          "#ad712e",
-          "#d49554",
-          "#fdbb7a",
-          "#ffdf9d"
+          "#1f0001",
+          "#4d0008",
+          "#712424",
+          "#954543",
+          "#bb6663",
+          "#e18984",
+          "#feb3ae",
+          "#fee9e7"
         ]
       },
-      "danger": {
-        "role": "status",
-        "displayName": "Failure Rose",
-        "canonical": "oklch(53.5% 0.150 11.2)",
-        "tonalRamp": [
-          "#2c0001",
-          "#4e0015",
-          "#711a2f",
-          "#943c4c",
-          "#bc5f6e",
-          "#e58392",
-          "#ffa9b7",
-          "#ffcdda"
-        ]
-      },
-      "bg-dark": {
+      "scrim": {
         "role": "neutral",
-        "displayName": "Graphite Ground (dark)",
-        "canonical": "oklch(21.0% 0.006 285.9)",
+        "displayName": "Scrim",
+        "canonical": "oklch(19.0% 0.014 258.4 / 55%)",
         "tonalRamp": [
-          "#0b0b0e",
-          "#242427",
-          "#3f3f43",
-          "#5d5d61",
-          "#808084",
-          "#a4a4a8",
-          "#cacace",
-          "#eeeef2"
+          "#080b11",
+          "#21252c",
+          "#3e4249",
+          "#5c6269",
+          "#7d838b",
+          "#a0a5ae",
+          "#c4cad2",
+          "#e9eff8"
         ]
       },
-      "surface-dark": {
+      "select": {
         "role": "neutral",
-        "displayName": "Panel (dark)",
-        "canonical": "oklch(24.5% 0.008 285.8)",
+        "displayName": "Selection Tint",
+        "canonical": "oklch(95.7% 0.006 255.5 / 22%)",
         "tonalRamp": [
-          "#0b0b0e",
-          "#242428",
-          "#3f3f44",
-          "#5d5d62",
-          "#808085",
-          "#a4a4a9",
-          "#cacacf",
-          "#eeeef3"
+          "#090b0e",
+          "#232528",
+          "#404245",
+          "#5f6165",
+          "#808286",
+          "#a2a5a9",
+          "#c6c9cd",
+          "#eceff3"
         ]
       },
-      "raised-dark": {
+      "deep-papier": {
         "role": "neutral",
-        "displayName": "Raised Panel (dark)",
-        "canonical": "oklch(28.7% 0.011 285.7)",
+        "displayName": "Papier Deep",
+        "canonical": "oklch(92.6% 0.014 84.6)",
         "tonalRamp": [
-          "#0b0b10",
-          "#232329",
-          "#3f3f45",
-          "#5d5d64",
-          "#7f7f87",
-          "#a4a4ab",
-          "#cacad1",
-          "#edeef6"
+          "#0e0b05",
+          "#28251d",
+          "#464239",
+          "#656158",
+          "#868279",
+          "#a9a49b",
+          "#cdc9bf",
+          "#f3eee4"
         ]
       },
-      "line-dark": {
+      "page-papier": {
         "role": "neutral",
-        "displayName": "Seam (dark)",
-        "canonical": "oklch(30.8% 0.011 285.8)",
+        "displayName": "Papier Page",
+        "canonical": "oklch(97.3% 0.007 88.6)",
         "tonalRamp": [
-          "#0b0b10",
-          "#232329",
-          "#3f3f45",
-          "#5d5d64",
-          "#7f7f86",
-          "#a4a4ab",
-          "#cacad1",
-          "#edeef6"
+          "#0c0b08",
+          "#262521",
+          "#43423e",
+          "#63615d",
+          "#84827e",
+          "#a7a5a0",
+          "#cbc9c4",
+          "#f0eee9"
         ]
       },
-      "line-strong-dark": {
+      "rise-papier": {
         "role": "neutral",
-        "displayName": "Strong Seam (dark)",
-        "canonical": "oklch(39.3% 0.013 285.8)",
+        "displayName": "Papier Rise",
+        "canonical": "oklch(92.0% 0.016 86.4)",
         "tonalRamp": [
-          "#0b0a11",
-          "#23232a",
-          "#3f3f47",
-          "#5d5d65",
-          "#7f7f88",
-          "#a3a4ad",
-          "#c9c9d3",
-          "#ededf7"
+          "#0e0b05",
+          "#28251c",
+          "#464239",
+          "#656157",
+          "#868278",
+          "#a9a59a",
+          "#cec9be",
+          "#f3eee3"
         ]
       },
-      "control-dark": {
+      "hair-papier": {
         "role": "neutral",
-        "displayName": "Control Edge (dark)",
-        "canonical": "oklch(54.8% 0.014 285.9)",
+        "displayName": "Hairline (Papier)",
+        "canonical": "oklch(84.4% 0.022 83.3)",
         "tonalRamp": [
-          "#0b0a11",
-          "#23232b",
-          "#3f3f47",
-          "#5d5d65",
-          "#7f7f88",
-          "#a3a3ad",
-          "#c9c9d3",
-          "#ededf8"
+          "#100a02",
+          "#2a2419",
+          "#484135",
+          "#676053",
+          "#898174",
+          "#aca496",
+          "#d0c8b9",
+          "#f6eede"
         ]
       },
-      "fg-dark": {
+      "edge-papier": {
         "role": "neutral",
-        "displayName": "Ink (dark)",
-        "canonical": "oklch(93.2% 0.003 286.3)",
+        "displayName": "Control Edge (Papier)",
+        "canonical": "oklch(58.1% 0.009 253.9)",
         "tonalRamp": [
-          "#0b0b0c",
-          "#242425",
-          "#3f3f41",
-          "#5d5d5f",
-          "#808082",
-          "#a4a4a6",
-          "#cacacc",
-          "#eeeef0"
+          "#090b0f",
+          "#222529",
+          "#3f4247",
+          "#5e6266",
+          "#7f8388",
+          "#a1a5ab",
+          "#c5cacf",
+          "#eaeff5"
         ]
       },
-      "muted-dark": {
+      "ink-papier": {
         "role": "neutral",
-        "displayName": "Pencil (dark)",
-        "canonical": "oklch(69.2% 0.012 286.1)",
+        "displayName": "Ink (Papier)",
+        "canonical": "oklch(25.4% 0.014 253.1)",
         "tonalRamp": [
-          "#0b0a10",
-          "#23232a",
-          "#3f3f46",
-          "#5d5d64",
-          "#7f7f87",
-          "#a4a4ac",
-          "#cacad2",
-          "#ededf6"
+          "#070c11",
+          "#20262c",
+          "#3d4349",
+          "#5c6269",
+          "#7d838a",
+          "#9fa6ae",
+          "#c3cad2",
+          "#e8eff8"
         ]
       },
-      "subtle-dark": {
+      "ink-2-papier": {
         "role": "neutral",
-        "displayName": "Hint (dark)",
-        "canonical": "oklch(66.6% 0.012 286.1)",
+        "displayName": "Body Ink (Papier)",
+        "canonical": "oklch(35.3% 0.018 254.8)",
         "tonalRamp": [
-          "#0b0a10",
-          "#23232a",
-          "#3f3f46",
-          "#5d5d64",
-          "#7f7f87",
-          "#a4a4ac",
-          "#c9cad2",
-          "#ededf6"
+          "#060c13",
+          "#1f262e",
+          "#3c434c",
+          "#5a626c",
+          "#7b838d",
+          "#9ea6b1",
+          "#c1cad5",
+          "#e6effb"
         ]
       },
-      "accent-dark": {
+      "mute-papier": {
+        "role": "neutral",
+        "displayName": "Muted Slate (Papier)",
+        "canonical": "oklch(51.1% 0.020 256.3)",
+        "tonalRamp": [
+          "#060b14",
+          "#1f262f",
+          "#3b434d",
+          "#5a626d",
+          "#7b838f",
+          "#9da6b2",
+          "#c1cad6",
+          "#e6effc"
+        ]
+      },
+      "frost-papier": {
         "role": "primary",
-        "displayName": "Prompt Teal (dark)",
-        "canonical": "oklch(71.0% 0.085 184.6)",
+        "displayName": "Frost (Papier)",
+        "canonical": "oklch(50.4% 0.082 233.5)",
         "tonalRamp": [
-          "#001410",
-          "#003029",
-          "#004d45",
-          "#016d63",
-          "#399186",
-          "#61b6ab",
-          "#88ddd1",
-          "#acfff5"
+          "#000d16",
+          "#01293b",
+          "#014865",
+          "#286988",
+          "#4c8bac",
+          "#6faed1",
+          "#93d3f7",
+          "#ddf2ff"
         ]
       },
-      "on-accent-dark": {
+      "on-frost-papier": {
+        "role": "primary",
+        "displayName": "On Frost (Papier)",
+        "canonical": "oklch(97.3% 0.007 88.6)",
+        "tonalRamp": [
+          "#0c0b08",
+          "#262521",
+          "#43423e",
+          "#63615d",
+          "#84827e",
+          "#a7a5a0",
+          "#cbc9c4",
+          "#f0eee9"
+        ]
+      },
+      "mid-papier": {
+        "role": "secondary",
+        "displayName": "Band Mid (Papier)",
+        "canonical": "oklch(62.4% 0.070 232.6)",
+        "tonalRamp": [
+          "#000d16",
+          "#00293b",
+          "#0e4861",
+          "#336883",
+          "#558aa6",
+          "#77adca",
+          "#9bd2f0",
+          "#ddf2ff"
+        ]
+      },
+      "far-papier": {
+        "role": "secondary",
+        "displayName": "Band Far (Papier)",
+        "canonical": "oklch(74.9% 0.048 230.5)",
+        "tonalRamp": [
+          "#000d15",
+          "#052938",
+          "#254757",
+          "#446778",
+          "#64889a",
+          "#86abbe",
+          "#aad0e3",
+          "#dcf3fe"
+        ]
+      },
+      "done-papier": {
+        "role": "tertiary",
+        "displayName": "Done Green (Papier)",
+        "canonical": "oklch(49.1% 0.094 148.0)",
+        "tonalRamp": [
+          "#001002",
+          "#002e0d",
+          "#154f23",
+          "#387042",
+          "#599262",
+          "#7cb684",
+          "#9fdaa7",
+          "#c9ffcf"
+        ]
+      },
+      "wait-papier": {
+        "role": "tertiary",
+        "displayName": "Wait Amber (Papier)",
+        "canonical": "oklch(49.9% 0.096 80.6)",
+        "tonalRamp": [
+          "#120900",
+          "#322200",
+          "#573d00",
+          "#7d5a0f",
+          "#a07c38",
+          "#c49f5c",
+          "#eac37f",
+          "#ffeccc"
+        ]
+      },
+      "fail-papier": {
+        "role": "tertiary",
+        "displayName": "Fail Coral (Papier)",
+        "canonical": "oklch(52.9% 0.151 26.1)",
+        "tonalRamp": [
+          "#1f0001",
+          "#4d0005",
+          "#7f040f",
+          "#a63330",
+          "#cd5850",
+          "#f57b72",
+          "#feb3ab",
+          "#ffe9e6"
+        ]
+      },
+      "scrim-papier": {
         "role": "neutral",
-        "displayName": "On Teal (dark)",
-        "canonical": "oklch(22.4% 0.022 185.7)",
+        "displayName": "Scrim (Papier)",
+        "canonical": "oklch(33.0% 0.023 77.8 / 28%)",
         "tonalRamp": [
-          "#020e0c",
-          "#172825",
-          "#334441",
-          "#50625f",
-          "#728582",
-          "#96a9a6",
-          "#bbcfcc",
-          "#dff4f0"
+          "#110a02",
+          "#2b2418",
+          "#494134",
+          "#696053",
+          "#8a8173",
+          "#ada495",
+          "#d2c8b9",
+          "#f7edde"
         ]
       },
-      "ok-dark": {
-        "role": "status",
-        "displayName": "Done Green (dark)",
-        "canonical": "oklch(75.1% 0.109 141.8)",
+      "select-papier": {
+        "role": "neutral",
+        "displayName": "Selection Tint (Papier)",
+        "canonical": "oklch(25.4% 0.014 253.1 / 22%)",
         "tonalRamp": [
-          "#001300",
-          "#002f00",
-          "#144d0f",
-          "#366d30",
-          "#589052",
-          "#7cb676",
-          "#a2dd9a",
-          "#c5ffbd"
-        ]
-      },
-      "info-dark": {
-        "role": "status",
-        "displayName": "Running Sky (dark)",
-        "canonical": "oklch(71.3% 0.097 247.1)",
-        "tonalRamp": [
-          "#000731",
-          "#00244f",
-          "#014270",
-          "#296191",
-          "#4d85b7",
-          "#71aade",
-          "#96d1ff",
-          "#baf5ff"
-        ]
-      },
-      "warn-dark": {
-        "role": "status",
-        "displayName": "Waiting Amber (dark)",
-        "canonical": "oklch(76.9% 0.116 73.7)",
-        "tonalRamp": [
-          "#240000",
-          "#431400",
-          "#633200",
-          "#845100",
-          "#a9741f",
-          "#d0994a",
-          "#f8bf71",
-          "#ffe394"
-        ]
-      },
-      "danger-dark": {
-        "role": "status",
-        "displayName": "Failure Rose (dark)",
-        "canonical": "oklch(69.9% 0.126 10.1)",
-        "tonalRamp": [
-          "#2c0002",
-          "#4e0016",
-          "#711a31",
-          "#943c4e",
-          "#bc5f70",
-          "#e48393",
-          "#ffa9b8",
-          "#ffcddc"
+          "#070c11",
+          "#20262c",
+          "#3d4349",
+          "#5c6269",
+          "#7d838a",
+          "#9fa6ae",
+          "#c3cad2",
+          "#e8eff8"
         ]
       }
     },
     "typographyMeta": {
+      "query": {
+        "displayName": "Query",
+        "purpose": "The search query field only; the largest text on any page (26 px, text-query)."
+      },
       "title": {
         "displayName": "Title",
-        "purpose": "First-run step headings."
-      },
-      "headline": {
-        "displayName": "Headline",
-        "purpose": "Settings section headings."
-      },
-      "heading": {
-        "displayName": "Heading",
-        "purpose": "Dialog, drawer and empty-state titles."
+        "purpose": "Page, section and dialog headings, the wordmark, the run bar speed (18 px, text-title)."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Default UI text, nav, inputs."
+        "purpose": "Base size: release and job names, table cells, field values (15 px, text-body)."
       },
-      "body-sm": {
-        "displayName": "Body small",
-        "purpose": "Table cells, labels, banners, toasts, menus."
+      "small": {
+        "displayName": "Small",
+        "purpose": "Secondary lines, state words, buttons, chips, notices, hints (13.5 px, text-small)."
       },
       "label": {
         "displayName": "Label",
-        "purpose": "Hints, notes, table headers, secondary row lines."
-      },
-      "caption": {
-        "displayName": "Caption",
-        "purpose": "Badges, keycaps, tab-bar labels, axis ticks."
-      },
-      "mono": {
-        "displayName": "Mono",
-        "purpose": "Release and file names, numbers, status line, key hints."
-      },
-      "prompt": {
-        "displayName": "Prompt",
-        "purpose": "Query bar text and the brand only."
+        "purpose": "Field labels, column heads, badges, keycaps, counts, band percentages (12.5 px, text-label)."
       }
     },
     "shadows": [
       {
-        "name": "overlay-dialog",
-        "value": "0 24px 64px -16px rgb(0 0 0 / 0.5)",
-        "purpose": "Centred dialogs only."
+        "name": "run",
+        "value": "0 14px 36px -10px rgb(0 0 0 / 0.55)",
+        "purpose": "Fjord: under the floating run bar only, removed while the queue sheet is open (shadow-run)."
       },
       {
-        "name": "overlay-menu",
-        "value": "0 12px 32px -12px rgb(0 0 0 / 0.45)",
-        "purpose": "Dropdown menus."
-      },
-      {
-        "name": "overlay-toast",
-        "value": "0 8px 24px -8px rgb(0 0 0 / 0.35)",
-        "purpose": "Toasts."
-      },
-      {
-        "name": "overlay-tooltip",
-        "value": "0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1)",
-        "purpose": "Chart tooltip (Tailwind shadow-sm)."
+        "name": "run-papier",
+        "value": "0 14px 36px -10px rgb(60 48 30 / 0.28)",
+        "purpose": "Papier value of the same run bar shadow."
       }
     ],
     "motion": [
       {
         "name": "ease-out",
         "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "The only easing; default for every transition."
+        "purpose": "The one easing for transitions, enter-rise, enter-reveal and flash."
       },
       {
-        "name": "duration-default",
+        "name": "default-transition-duration",
         "value": "160ms",
-        "purpose": "The only UI transition duration."
+        "purpose": "Every hover, colour and state transition; interruptible."
+      },
+      {
+        "name": "motion-slow",
+        "value": "280ms",
+        "purpose": "Closing the queue sheet, the scrim, dialogs and toasts, band width, enter-reveal."
+      },
+      {
+        "name": "motion-travel",
+        "value": "460ms",
+        "purpose": "The queue sheet pulling up out of the run bar, and the grab flight (useFlight)."
+      },
+      {
+        "name": "enter-rise",
+        "value": "opacity 0 and translate 0 4px from @starting-style, 160ms ease-out",
+        "purpose": "Something that appears in place: a Notice, the queue's job detail."
+      },
+      {
+        "name": "enter-reveal",
+        "value": "reveal keyframes: opacity 0 and clip-path inset(-8px -8px 100% -8px) to inset(-8px), 280ms ease-out",
+        "purpose": "An inline detail or editor opening under its row; leaves no clip-path behind."
       },
       {
         "name": "flash",
-        "value": "900ms cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "One highlight on a changed row, from the selection tint."
+        "value": "flash 900ms cubic-bezier(0.16, 1, 0.3, 1), from background var(--select)",
+        "purpose": "A changed row flashes once in the selection tint (animate-flash)."
       },
       {
-        "name": "shimmer",
-        "value": "1.4s linear infinite",
-        "purpose": "Skeleton loading."
+        "name": "breathe",
+        "value": "breathe 1.6s ease-in-out infinite, opacity 0.55 at 50%",
+        "purpose": "Skeletons and indeterminate bands breathe; no shimmer (animate-breathe)."
       },
       {
-        "name": "progress-width",
-        "value": "500ms",
-        "purpose": "Progress bar fill."
+        "name": "grab-flight",
+        "value": "WAAPI, 460ms cubic-bezier(.33,.6,.25,1), then 120ms fade and a 480ms settle on the target",
+        "purpose": "A grabbed release travels into the run bar; checks prefers-reduced-motion itself."
       },
       {
         "name": "reduced-motion",
-        "value": "0.01ms",
-        "purpose": "Global prefers-reduced-motion override for all animations and transitions."
+        "value": "animation-duration and transition-duration 0.01ms !important",
+        "purpose": "Global base rule under prefers-reduced-motion: reduce; script-driven motion needs its own check."
       }
     ],
     "breakpoints": [
       {
-        "name": "sm",
-        "value": "640px"
+        "name": "phone",
+        "value": "759px",
+        "note": "max-[759px]: / min-[760px]:. Tab bar, run bar above it, stacked side columns."
       },
       {
-        "name": "md",
-        "value": "768px"
+        "name": "connection-word",
+        "value": "760px-999px",
+        "note": "The connection word in the top bar is screen-reader only in this range."
       },
       {
-        "name": "lg",
-        "value": "1024px"
+        "name": "section-icons",
+        "value": "919px",
+        "note": "Below 920 px the top bar's section icons hide."
       },
       {
-        "name": "xl",
-        "value": "1280px"
+        "name": "wide",
+        "value": "1099px",
+        "note": "max-[1099px]: / min-[1100px]:. Run bar drops the queue summary and limit link; History category under the name; Queue list or detail."
       },
       {
-        "name": "2xl",
-        "value": "1536px"
+        "name": "top-bar-free-space",
+        "value": "1279px",
+        "note": "Below 1280 px the top bar drops the free-space figure."
+      },
+      {
+        "name": "editor-grid",
+        "value": "40rem (container)",
+        "note": "FieldGrid: six columns at @min-[40rem], two below."
       }
     ]
   },
@@ -575,140 +639,186 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Solid teal; one per view. Carries its keycap when the action has a shortcut.",
-      "html": "<button class=\"ds-btn ds-btn-primary\">Add NZB <kbd class=\"ds-kbd ds-kbd-on\">a</kbd></button>",
-      "css": ".ds-btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:1px solid transparent;border-radius:6px;font:500 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;transition:background-color 160ms cubic-bezier(0.16,1,0.3,1),filter 160ms cubic-bezier(0.16,1,0.3,1);cursor:pointer}.ds-btn:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}.ds-btn-primary{background:var(--c-accent);color:var(--c-on-accent)}.ds-btn-primary:hover{filter:brightness(1.1)}.ds-kbd{display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:20px;padding:0 4px;border:1px solid var(--c-line-strong);border-radius:4px;font:500 0.6875rem/1rem 'Fira Code',ui-monospace,monospace;color:var(--c-muted)}.ds-kbd-on{border-color:color-mix(in srgb,var(--c-on-accent) 40%,transparent);color:color-mix(in srgb,var(--c-on-accent) 80%,transparent);margin-right:-4px}"
+      "description": "Frost fill: the one main action of a view (Grab, Save, Add). Never repeated down a column at rest.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Grab</button>",
+      "css": ".ds-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; padding:0 14px; border:1px solid transparent; border-radius:6px; font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; font-size:0.84375rem; line-height:1.25rem; font-weight:500; white-space:nowrap; cursor:pointer; transition:background-color 160ms cubic-bezier(0.16,1,0.3,1), color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-btn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; } .ds-btn-primary { background:var(--frost); color:var(--on-frost); font-weight:600; } .ds-btn-primary:hover { background:color-mix(in srgb, var(--frost) 86%, var(--ink)); }"
     },
     {
       "name": "Secondary Button",
       "kind": "button",
       "refersTo": "button-secondary",
-      "description": "Default button: surface with a strong seam border.",
-      "html": "<button class=\"ds-btn2\">Try again</button>",
-      "css": ".ds-btn2{height:36px;padding:0 14px;border:1px solid var(--c-line-strong);border-radius:6px;background:var(--c-surface);color:var(--c-fg);font:500 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;transition:background-color 160ms cubic-bezier(0.16,1,0.3,1);cursor:pointer}.ds-btn2:hover{background:var(--c-raised)}.ds-btn2:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}"
+      "description": "The default button: a tonal fill one step above its surface, read from --btn so it steps up on raised surfaces.",
+      "html": "<button class=\"ds-btn ds-btn-secondary\">Retry</button>",
+      "css": ".ds-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; padding:0 14px; border:1px solid transparent; border-radius:6px; font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; font-size:0.84375rem; line-height:1.25rem; font-weight:500; white-space:nowrap; cursor:pointer; transition:background-color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-btn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; } .ds-btn-secondary { background:var(--btn, var(--rise)); color:var(--ink); } .ds-btn-secondary:hover { background:var(--btn-hover, var(--hair)); }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "A hairline edge for the second action, Open queue, Add NZB, and Grab on rows without hover.",
+      "html": "<button class=\"ds-btn ds-btn-outline\">Open queue</button>",
+      "css": ".ds-btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; height:36px; padding:0 14px; border:1px solid transparent; border-radius:6px; font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; font-size:0.84375rem; line-height:1.25rem; font-weight:500; white-space:nowrap; cursor:pointer; transition:background-color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-btn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; } .ds-btn-outline { background:transparent; border-color:var(--btn-edge, var(--hair)); color:var(--ink); } .ds-btn-outline:hover { background:var(--btn, var(--rise)); }"
     },
     {
       "name": "Danger Button",
       "kind": "button",
       "refersTo": "button-danger",
-      "description": "Outlined rose for destructive actions; never solid.",
-      "html": "<button class=\"ds-btn-danger\">Delete</button>",
-      "css": ".ds-btn-danger{height:36px;padding:0 14px;border:1px solid color-mix(in srgb,var(--c-danger) 50%,transparent);border-radius:6px;background:transparent;color:var(--c-danger);font:500 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;cursor:pointer}.ds-btn-danger:hover{background:color-mix(in srgb,var(--c-danger) 10%,transparent)}.ds-btn-danger:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}"
+      "description": "Deleting: an outline with the failed word; hover strengthens the edge instead of filling.",
+      "html": "<button class=\"ds-btn ds-btn-danger\">Delete with files</button>",
+      "css": ".ds-btn { display:inline-flex; align-items:center; justify-content:center; height:36px; padding:0 14px; border:1px solid transparent; border-radius:6px; font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; font-size:0.84375rem; line-height:1.25rem; font-weight:500; cursor:pointer; transition:border-color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-btn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; } .ds-btn-danger { background:transparent; border-color:var(--btn-edge, var(--hair)); color:var(--fail); } .ds-btn-danger:hover { border-color:var(--fail); }"
     },
     {
-      "name": "Input",
+      "name": "Field",
       "kind": "input",
-      "refersTo": "input",
-      "description": "Text field with the 3:1 control border and teal focus ring.",
-      "html": "<input class=\"ds-input\" placeholder=\"news.example.com\">",
-      "css": ".ds-input{height:36px;width:260px;padding:0 12px;border:1px solid var(--c-control);border-radius:6px;background:var(--c-surface);color:var(--c-fg);font:400 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;caret-color:var(--c-accent)}.ds-input::placeholder{color:var(--c-subtle)}.ds-input:hover{border-color:var(--c-muted)}.ds-input:focus-visible{outline:none;border-color:var(--c-accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--c-accent) 25%,transparent)}"
+      "refersTo": "field",
+      "description": "A sunken field with an edge border (3:1), label above, error with the failed square, hint below.",
+      "html": "<div class=\"ds-field\"><label class=\"ds-field-label\" for=\"ds-host\">Host</label><input id=\"ds-host\" class=\"ds-input\" placeholder=\"news.example.com\"><p class=\"ds-field-hint\">Port 563 uses TLS.</p></div>",
+      "css": ".ds-field { display:flex; flex-direction:column; gap:6px; font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; } .ds-field-label { font-size:0.78125rem; line-height:1rem; font-weight:500; color:var(--mute); } .ds-input { height:40px; padding:0 12px; border:1px solid var(--edge); border-radius:6px; background:var(--deep); color:var(--ink); font:inherit; font-size:0.9375rem; transition:border-color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-input::placeholder { color:var(--mute); } .ds-input:focus-visible { outline:2px solid var(--ink); outline-offset:1px; } .ds-input[aria-invalid=true] { border-color:var(--fail); } .ds-field-hint { margin:0; font-size:0.84375rem; line-height:1.25rem; color:var(--mute); }"
     },
     {
-      "name": "Query Bar",
+      "name": "Query Box",
       "kind": "input",
-      "refersTo": "query-bar",
-      "description": "The prompt: mono text with live operator colouring and an Enter keycap.",
-      "html": "<div class=\"ds-query\"><span class=\"ds-query-p\">›</span><span class=\"ds-query-t\">dune <span style=\"color:var(--c-warn)\">res:2160p</span> <span style=\"color:var(--c-danger)\">-hevc</span></span><kbd class=\"ds-kbd\">⏎</kbd></div>",
-      "css": ".ds-query{display:flex;align-items:center;gap:12px;height:48px;width:440px;padding:0 8px 0 16px;border:1px solid var(--c-control);border-radius:8px;background:var(--c-surface);font:400 15px/46px 'Fira Code',ui-monospace,monospace;color:var(--c-fg)}.ds-query:focus-within{border-color:color-mix(in srgb,var(--c-accent) 70%,transparent)}.ds-query-p{color:var(--c-accent)}.ds-query-t{flex:1}.ds-kbd{display:inline-flex;align-items:center;justify-content:center;height:20px;min-width:20px;padding:0 4px;border:1px solid var(--c-line-strong);border-radius:4px;font:500 0.6875rem/1rem 'Fira Code',ui-monospace,monospace;color:var(--c-muted)}"
+      "refersTo": "query-box",
+      "description": "The 64 px search field with the largest type on the page; the focus ring is drawn on the box.",
+      "html": "<label class=\"ds-query\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M7 12.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11ZM11 11l3.5 3.5\"/></svg><input aria-label=\"Search\" value=\"expanse s02 res:1080p -hevc\"></label>",
+      "css": ".ds-query { display:flex; align-items:center; gap:16px; height:64px; padding:0 12px 0 20px; border:1px solid var(--hair); border-radius:8px; background:var(--deep); color:var(--mute); transition:border-color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-query:focus-within { border-color:var(--mute); } .ds-query:has(input:focus-visible) { outline:2px solid var(--ink); outline-offset:2px; } .ds-query input { flex:1; min-width:0; border:0; background:transparent; color:var(--ink); font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; font-size:1.625rem; line-height:2rem; letter-spacing:-0.01em; outline:none; }"
     },
     {
-      "name": "Rail Navigation",
-      "kind": "nav",
-      "refersTo": "nav-item",
-      "description": "Left rail items with their g-shortcut; active item is raised.",
-      "html": "<nav class=\"ds-rail\"><div class=\"ds-brand\"><span>~/</span>downstream</div><a class=\"ds-nav ds-nav-on\" href=\"#\">Search<span>g s</span></a><a class=\"ds-nav\" href=\"#\">Queue<span>g q</span></a><a class=\"ds-nav\" href=\"#\">History<span>g h</span></a></nav>",
-      "css": ".ds-rail{display:flex;flex-direction:column;gap:2px;width:196px;padding:16px 10px;background:var(--c-bg);border-right:1px solid var(--c-line)}.ds-brand{padding:0 10px 24px;font:500 15px 'Fira Code',ui-monospace,monospace;color:var(--c-fg)}.ds-brand span{color:var(--c-accent)}.ds-nav{display:flex;justify-content:space-between;padding:6px 10px;border-radius:6px;color:var(--c-muted);text-decoration:none;font:400 0.875rem/1.375rem 'Schibsted Grotesk',system-ui,sans-serif;transition:background-color 160ms cubic-bezier(0.16,1,0.3,1)}.ds-nav span{font:400 0.6875rem 'Fira Code',ui-monospace,monospace;color:var(--c-subtle)}.ds-nav:hover,.ds-nav-on{background:var(--c-raised);color:var(--c-fg)}.ds-nav:focus-visible{outline:2px solid var(--c-accent);outline-offset:2px}"
-    },
-    {
-      "name": "Status Dot and Label",
-      "kind": "custom",
-      "refersTo": "status-dot",
-      "description": "Shape plus word: circle running/ok, dashed ring waiting, square failed.",
-      "html": "<div class=\"ds-states\"><span><i class=\"ds-dot ds-run\"></i>Downloading</span><span><i class=\"ds-dot ds-wait\"></i>Paused</span><span><i class=\"ds-dot ds-fail\"></i>Failed</span><span><i class=\"ds-dot ds-ok\"></i>Completed</span><span><i class=\"ds-dot ds-idle\"></i>Queued</span></div>",
-      "css": ".ds-states{display:flex;gap:16px;font:400 0.8125rem/1.25rem 'Schibsted Grotesk',system-ui,sans-serif;color:var(--c-fg)}.ds-states span{display:inline-flex;align-items:center;gap:8px}.ds-dot{display:inline-block;width:8px;height:8px;border-radius:9999px}.ds-run{background:var(--c-info)}.ds-ok{background:var(--c-ok)}.ds-wait{border:1.5px dashed var(--c-warn)}.ds-fail{background:var(--c-danger);border-radius:2px}.ds-idle{border:1.5px solid var(--c-line-strong)}"
-    },
-    {
-      "name": "Badge",
+      "name": "Chip",
       "kind": "chip",
-      "refersTo": "badge",
-      "description": "Outlined tag for release attributes; never filled.",
-      "html": "<span class=\"ds-badge\">2160p</span> <span class=\"ds-badge\">WEB-DL</span> <span class=\"ds-badge\">HDR</span>",
-      "css": ".ds-badge{display:inline-flex;align-items:center;height:20px;padding:0 6px;border:1px solid var(--c-line-strong);border-radius:4px;color:var(--c-muted);font:500 0.6875rem/1rem 'Schibsted Grotesk',system-ui,sans-serif;white-space:nowrap}"
+      "refersTo": "chip",
+      "description": "A filter or action chip; pressed leads with a check mark and fills rise.",
+      "html": "<div class=\"ds-chips\"><button class=\"ds-chip\" aria-pressed=\"false\">Failed</button><button class=\"ds-chip ds-chip-pressed\" aria-pressed=\"true\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 8.5l3.25 3.25L13 5\"/></svg>Completed</button></div>",
+      "css": ".ds-chips { display:flex; gap:8px; } .ds-chip { display:inline-flex; align-items:center; gap:8px; height:32px; padding:0 12px; border:1px solid var(--hair); border-radius:6px; background:transparent; color:var(--ink-2); font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; font-size:0.84375rem; cursor:pointer; transition:background-color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-chip:hover { background:var(--rise); } .ds-chip:focus-visible { outline:2px solid var(--ink); outline-offset:2px; } .ds-chip-pressed { border-color:transparent; background:var(--rise); color:var(--ink); font-weight:500; }"
     },
     {
-      "name": "Warning Banner",
-      "kind": "card",
-      "refersTo": "container",
-      "description": "10% status tint with a 40% border: what happened, what Downstream did, what to do.",
-      "html": "<div class=\"ds-banner\" role=\"status\">Disk space is low. <span>Downloads keep running. Free some space before the queue grows.</span></div>",
-      "css": ".ds-banner{padding:10px 16px;border:1px solid color-mix(in srgb,var(--c-warn) 40%,transparent);border-radius:8px;background:color-mix(in srgb,var(--c-warn) 10%,transparent);color:var(--c-fg);font:400 0.8125rem/1.25rem 'Schibsted Grotesk',system-ui,sans-serif;max-width:560px}.ds-banner span{color:var(--c-muted)}"
+      "name": "State",
+      "kind": "custom",
+      "description": "Every state is a shape plus a word: done dot, running frost ring, waiting dashed ring, failed square, paused bars.",
+      "html": "<div class=\"ds-states\"><span class=\"ds-state\"><i class=\"ds-dot ds-ok\"></i>Completed</span><span class=\"ds-state\"><i class=\"ds-dot ds-run\"></i>Downloading</span><span class=\"ds-state\"><i class=\"ds-dot ds-wait\"></i>Queued</span><span class=\"ds-state\"><i class=\"ds-dot ds-fail\"></i>Repair failed</span><span class=\"ds-state\"><i class=\"ds-dot ds-paused\"></i>Paused</span></div>",
+      "css": ".ds-states { display:flex; flex-wrap:wrap; gap:16px; } .ds-state { display:inline-flex; align-items:center; gap:8px; font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; font-size:0.84375rem; color:var(--ink-2); white-space:nowrap; } .ds-dot { display:inline-block; width:9px; height:9px; flex-shrink:0; box-sizing:border-box; } .ds-ok { border-radius:9999px; background:var(--done); } .ds-run { border-radius:9999px; border:2px solid var(--frost); } .ds-wait { border-radius:9999px; border:1.5px dashed var(--wait); } .ds-fail { border-radius:1px; background:var(--fail); } .ds-paused { width:8px; border-left:3px solid var(--wait); border-right:3px solid var(--wait); }"
+    },
+    {
+      "name": "Depth Band",
+      "kind": "custom",
+      "refersTo": "depth-band",
+      "description": "Progress as stepped depth tints over the hairline track, with the percentage as text; running ends in frost.",
+      "html": "<div class=\"ds-band\"><div class=\"ds-track\" role=\"progressbar\" aria-valuenow=\"64\" aria-label=\"Sintel, downloading\"><i style=\"width:21.3%;background:var(--far)\"></i><i style=\"width:21.3%;background:var(--mid)\"></i><i style=\"width:21.3%;background:var(--frost)\"></i></div><span>64%</span></div>",
+      "css": ".ds-band { display:flex; align-items:center; gap:12px; font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; font-variant-numeric:tabular-nums; } .ds-track { display:flex; flex:1; height:8px; overflow:hidden; border-radius:4px; background:var(--hair); } .ds-track i { display:block; height:100%; transition:width 280ms cubic-bezier(0.16,1,0.3,1); } .ds-band span { width:4ch; text-align:right; font-size:0.78125rem; color:var(--mute); }"
+    },
+    {
+      "name": "Top Bar Navigation",
+      "kind": "nav",
+      "refersTo": "nav-segment-active",
+      "description": "The segmented section control in the 48 px top bar; the running count is the only frost in it.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Sections\"><a href=\"#\" aria-current=\"page\" class=\"ds-nav-link ds-nav-active\">Search</a><a href=\"#\" class=\"ds-nav-link\">Queue <span class=\"ds-count\">2</span></a><a href=\"#\" class=\"ds-nav-link\">History</a><a href=\"#\" class=\"ds-nav-link\">Settings</a></nav>",
+      "css": ".ds-nav { display:inline-flex; gap:2px; padding:3px; border-radius:8px; background:var(--page); font-family:'Albert Sans',ui-sans-serif,system-ui,sans-serif; } .ds-nav-link { display:flex; align-items:center; gap:8px; height:28px; padding:0 14px; border-radius:6px; color:var(--mute); font-size:0.84375rem; text-decoration:none; transition:color 160ms cubic-bezier(0.16,1,0.3,1); } .ds-nav-link:hover { color:var(--ink); } .ds-nav-link:focus-visible { outline:2px solid var(--ink); outline-offset:2px; } .ds-nav-active { background:var(--rise); color:var(--ink); font-weight:500; } .ds-count { height:18px; min-width:18px; padding:0 5px; border-radius:9999px; background:var(--frost); color:var(--on-frost); font-size:0.78125rem; line-height:18px; font-weight:600; text-align:center; }"
     }
   ],
   "narrative": {
-    "northStar": "The Well-Made Terminal",
-    "overview": "Downstream looks and behaves like a good modern terminal. The query is a prompt, search results read like a command palette, and every action shows its key. Surfaces are graphite (or warm paper in light mode), separated by hairline seams instead of shadows. Colour is rare and always means something: teal is where you are, and four status colours say what the pipeline is doing.\n\nThe UI is dense and quiet because downloads run unattended. People come to find something, grab it and leave; the status line tells them how it is going without a visit to the queue. Light and dark are equal citizens and follow the system; the theme toggle only overrides it.\n\nThis system rejects the category default: **pastel status pills in rounded cards on a grey admin dashboard.** It also rejects neon, glow and anything that looks like a gaming rig.",
+    "northStar": "The Fjord Chart",
+    "overview": "Downstream is a calm evening workspace where depth replaces frames. Surfaces are tonal steps of fjord blue (deep under page under rise in the dark theme \"Fjord\"; warm paper in the light theme \"Papier\"), divided by single hairlines instead of boxes. Anything that is running shows as a stepped band of depth tints, and frost blue means \"running now\" and nothing else. The system rejects the category default of a grey admin dashboard with a navigation sidebar, one main card and pastel status pills, and it keeps nothing of the retired D1 terminal look: no Schibsted Grotesk, no Fira Code, no left rail, no keycap styling as decoration.\n\nThe density is airier than D1: 56 px table rows, a 26 px query, 15 px body text. The layout is \"Laufleiste\": full pages under one 48 px top bar edge to edge, a 288 px side column where a page needs filters or sections, and a run bar floating 16 px over the bottom of every page that pulls up into the queue as a sheet. The feel is calm, harmonious and modern, not playful or colourful, not cold or technical, and never a copy of macOS or Windows. Dark Fjord is the default and was designed first; Papier is a complete alternative. `lib/theme.ts` follows the system preference with a remembered three-way override (System, Light, Dark) via `<html data-theme>`.\n\nMotion is short and explains what changed. There is one authored move, a grabbed release travelling into the run bar and the queue pulling up out of it; every other change is a 160 ms ease-out transition that can be interrupted midway and reverse from where it is.\n\nThe source of truth is the code: tokens in `web/src/index.css`, primitives in `web/src/components/ui/`, the shell in `web/src/components/shell/`, and the living token page `web/src/pages/DesignPage.tsx`, which also computes every contrast pair below in both themes.",
     "keyCharacteristics": [
-      "Two faces: Schibsted Grotesk for UI words, Fira Code for release names, numbers, the query and key hints.",
-      "Flat. Tonal layers (bg, surface, raised) and 1px seams; shadows only on floating overlays.",
-      "One accent (teal) with a short, closed list of jobs.",
-      "Keys are part of the UI: keycaps on actions, shortcuts in the rail, \"grab ⏎\" on the focused row.",
-      "Dense rows (36px), 14px body text, one motion curve."
+      "Tonal steps and hairlines, no cards, gradients, glass or glow; one shadow, under the run bar.",
+      "Frost is rare: running work and the one primary button per view.",
+      "Every state carries a shape and a word, never colour alone.",
+      "Albert Sans only, five sizes, tabular numerals, no monospace anywhere.",
+      "Radii 8 / 6 / 4: surfaces, controls, small parts.",
+      "The page scrolls as a window; side columns stick under the top bar; the run bar floats over everything.",
+      "Phone below 760 px: the sections move to a bottom tab bar and the run bar sits above it."
     ],
     "rules": [
       {
-        "name": "The Short List Rule",
-        "body": "Teal does exactly six jobs: prompt, focus ring, selection, active navigation, primary button, brand `~/`. A seventh use needs a change to this file first.",
+        "name": "The Layout Contract Rule",
+        "body": "`<main id=\"main\">` is a flex column without padding (`flex min-h-[calc(100dvh-var(--shell-top))] flex-col`). Each page sets its own padding: 32 px horizontally and 24 px on top (`px-8 pt-6`), 16 px on the phone (`max-[759px]:px-4 max-[759px]:pt-4`), and ends every scrolling column with `pb-(--shell-bottom)` so the run bar never covers the last line. Anything sticky at the bottom sits at `bottom-[var(--runbar-clear)]` (today the toast region). A side column is a page grid `grid-cols-[288px_minmax(0,1fr)]` with one `border-r border-hair`, sticky at `top-(--shell-top)`; when it is taller than the window (search filters, history filters, the queue's job detail) it may scroll on its own inside `max-h-[calc(100dvh-var(--shell-top))]`, but the window is the main scroller and there is no inner page scroll container. Offline, `<main>` is `inert` and its content keeps full contrast; it is not dimmed.",
+        "section": "overview"
+      },
+      {
+        "name": "The Shell Metrics Rule",
+        "body": "`useShellMetrics` measures the shell and publishes `--shell-top` (top bar plus offline banner), `--runbar-h`, `--runbar-clear` (window bottom to 12 px above the run bar) and `--shell-bottom` (window bottom to 32 px above the run bar) on `<html>`. Pages consume these variables; they never hard-code the bar heights.",
+        "section": "overview"
+      },
+      {
+        "name": "The 760 Rule",
+        "body": "The phone breakpoint is 760 px, written `max-[759px]:` and `min-[760px]:`. Tailwind's `sm:` / `md:` / `lg:` are not the system's breakpoints. The steps as built:\n- below 760: phone. The top bar keeps wordmark, connection and an icon-only Add NZB; sections move to the 60 px `TabBar`; the theme choice lives in Settings; the run bar shows pause, the job with a one-line state, and an icon opener; side columns stack or become bottom sheets.\n- below 1100 (`max-[1099px]:` / `min-[1100px]:`): the run bar drops the queue summary and the \"limit X\" link; History moves the category under the name; the Queue page switches from list beside detail to list or detail; the top bar grid becomes `auto 1fr auto`; secondary table columns in Settings hide.\n- below 1280: the top bar drops the free-space figure.\n- 760 to 999: the connection word becomes screen-reader only (`min-[760px]:max-[999px]:sr-only`); the shape stays, and the phone bar shows the word again.\n- below 920: the section icons in the top bar's segmented navigation hide.",
+        "section": "overview"
+      },
+      {
+        "name": "The Editor Grid Rule",
+        "body": "Settings editors and the first-run server and indexer forms use `FieldGrid` (`pages/settings/editorGrid.tsx`): a container query at 40 rem, six columns when the form is wider (`@min-[40rem]:grid-cols-6`), two when narrower, gaps 20 px by 16 px. Fields take spans from `editorSpans.ts` (`half`, `third`, `wideHalf`, `twoThirds`, `full`). Layout follows the form's width, not the window's.",
+        "section": "overview"
+      },
+      {
+        "name": "The Long Name Rule",
+        "body": "Release names and paths have no spaces. Render them through `breakName` (`lib/breakName.tsx`), which inserts `<wbr>` after `.`, `_`, `-` and `/`, so they wrap at those points instead of mid-word. History's final path takes a full row (`col-span-full`).",
+        "section": "overview"
+      },
+      {
+        "name": "The Frost Rule",
+        "body": "Frost means running now, plus the one primary button per view. Links, active chips, toggles, focus, the query box and the onboarding step markers are never frost. The Switch's on state is ink-2, not frost. A queue count turns plain (hair fill) when the queue is paused or the daemon is offline.",
         "section": "colors"
       },
       {
-        "name": "The Words Stay Ink Rule",
-        "body": "Text never takes a status colour, except short status labels (\"paused\", \"downloading\"), status and error messages, and query token colouring. Body copy, names and numbers stay `fg`, `muted` or `subtle`.",
+        "name": "The Grab Rule",
+        "body": "In search results the frost Grab is the primary button, so it may not repeat down a column at rest. With a fine pointer (`pointer-fine:`) Grab and its category menu appear on row hover or focus-within only, and a \"Downloaded\" state shows in their place at rest when the release was fetched before. Without a fine pointer (`not-pointer-fine:`, touch or no pointer) every row shows Grab, outlined (`--btn-edge` border, transparent fill, ink text) on every row that is not focused; frost stays on the focused or busy row only. On the phone Grab is always the outlined 44 px form. The Queue's per-row pause button follows the same reveal pattern.",
         "section": "colors"
       },
       {
-        "name": "The Tint, Not Pill Rule",
-        "body": "Status surfaces are a 10% tint of the status colour with a 40% border (`bg-warn/10 border-warn/40`). Never a solid status fill behind text, never a pastel pill.",
+        "name": "The Contrast Floor Rule",
+        "body": "Text reaches 4.5:1 and band ends and control edges 3:1 against deep, page and rise in both themes (DesignPage, \"Contrast\"). Papier `done`, `wait`, `mid`, `far`, `on-frost` and `edge` differ from the prototype to get there. Papier `mid` stays at 2.19:1 against the hair track because darker it would merge with frost, so every depth band shows its percentage as text beside it (`Band`). Never show a band without its number.",
         "section": "colors"
       },
       {
-        "name": "The Machine Text Rule",
-        "body": "If a machine produced it or the user types it as syntax (release names, file names, numbers, the query, keys), it is Fira Code. Everything a person reads as language is Schibsted Grotesk.",
+        "name": "The One Face Rule",
+        "body": "Albert Sans is the only face. The base layer sets `code, kbd, samp, pre { font-family: inherit }`, because Tailwind's preflight would otherwise give them the system mono; file names, keys, query operators and tool output stay in Albert Sans. `font-mono` is never used.",
         "section": "typography"
       },
       {
-        "name": "The No Kicker Rule",
-        "body": "No uppercase eyebrows, letter-spaced labels or section kickers above headings. A heading is enough.",
+        "name": "The Five Sizes Rule",
+        "body": "Use only `text-label`, `text-small`, `text-body`, `text-title`, `text-query`. A new size means a change to `index.css` and this file first.",
         "section": "typography"
       },
       {
-        "name": "The Only Floaters Rule",
-        "body": "A shadow means \"this floats above the page and will go away\". If it does not float (a card, a banner, a selected row, a button), it has no shadow. If a surface needs to stand out, give it `raised` or a border.",
+        "name": "The Reduced Motion Rule",
+        "body": "The base layer cuts every CSS animation and transition to 0.01 ms under `prefers-reduced-motion: reduce`, which covers everything above that is CSS. Script-driven motion is not covered by that rule: anything animated from JavaScript (WAAPI, as in `useFlight`) must check `matchMedia('(prefers-reduced-motion: reduce)')` itself and skip the move.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Flat By Default Rule",
+        "body": "If a surface needs a shadow to read as separate, it is on the wrong tone. Step it to rise and give it a hairline instead.",
         "section": "elevation"
       }
     ],
     "dos": [
-      "Do use the `--c-*` tokens through their Tailwind names (`bg-surface`, `text-muted`, `border-control`) and nothing else for colour.",
-      "Do keep teal to its six jobs: prompt, focus ring, selection, active nav, primary button, brand `~/`.",
-      "Do use `info` for anything running, `ok` for done, `warn` for waiting or a warning, `danger` for failure, and always pair the colour with a word and, for dots, a shape.",
-      "Do show the keycap on every action that has a shortcut, and keep `docs/ux-flows.md` and the `?` dialog in sync when you add one.",
-      "Do set release and file names in Fira Code, break release names with `breakName()`, and middle-truncate file names.",
-      "Do use `control` (3:1) for borders of anything typed into or toggled, and `line`/`line-strong` only for decoration.",
-      "Do write banners and errors as: what happened, what Downstream already did, what you can do.",
-      "Do use the 160ms ease-out transition and let the global reduced-motion rule handle accessibility.",
-      "Do check new screens in light and dark, at phone, tablet and desktop widths, and add new components to `/design`."
+      "**Do** use the theme tokens through Tailwind (`bg-page`, `text-ink-2`, `border-hair`, `rounded-control`, `text-small`) and the `--btn*` variables; never a literal hex in a component.",
+      "**Do** keep frost for running work and the one primary button per view; give everything else ink, ink-2 or mute.",
+      "**Do** pair every state with its shape and word through `State` or `StatusDot`.",
+      "**Do** mark selection as `bg-rise` plus `outline-1 -outline-offset-1 outline-edge`.",
+      "**Do** border fields and switches with `edge`, because `hair` is under 3:1 against the page.",
+      "**Do** show a band's percentage as text beside it (`Band`).",
+      "**Do** keep the 2 px ink focus ring, offset 2 px, on everything focusable; draw it on the box for composite fields with `has-[input:focus-visible]`.",
+      "**Do** follow the layout contract: padding per page (32 / 16 px), `pb-(--shell-bottom)` at the end of every scrolling column, side columns at 288 px with one `border-r border-hair`, sticky at `top-(--shell-top)`.",
+      "**Do** write breakpoints as `max-[759px]:` / `min-[760px]:` and `max-[1099px]:` / `min-[1100px]:`.",
+      "**Do** render release names and paths through `breakName`.",
+      "**Do** give any JavaScript-driven animation its own `prefers-reduced-motion` check.",
+      "**Do** change this file and `index.css` first when the system needs a new token, size or component."
     ],
     "donts": [
-      "Don't build pastel status pills in rounded cards on a grey admin dashboard. Status is a dot and a word, or an outlined badge.",
-      "Don't use neon, glow, gradients on surfaces or glassmorphism. The reference is a modern terminal, not a gaming rig.",
-      "Don't put shadows on anything that does not float. Only dialogs, menus, toasts and tooltips get one.",
-      "Don't use more than one solid teal primary button per view, and never use solid status fills for buttons.",
-      "Don't colour body text, names or numbers with status colours.",
-      "Don't use teal for decoration, links, headings, icons or data series.",
-      "Don't add uppercase eyebrows, letter-spaced kickers or bold (600+) weights.",
-      "Don't add raw hex values, Tailwind palette colours, new radii or one-off font sizes in screens.",
-      "Don't place inputs or switches on a `raised` panel; the control border drops below 3:1 there.",
-      "Don't add a legend to a single-series chart or encode a second series without a design change here first.",
-      "Don't poll for live data or add per-component motion opt-outs."
+      "**Don't** bring back anything of the D1 terminal look: not its colours, fonts (Schibsted Grotesk, Fira Code), keycap styling or the left rail with one main area.",
+      "**Don't** build a grey admin dashboard with a navigation sidebar, one main card and pastel status pills.",
+      "**Don't** use cards, gradients, glass, backdrop blur or glow; don't add a second shadow.",
+      "**Don't** make it look like a copy of macOS or Windows, and don't make it playful or colourful, or cold and technical.",
+      "**Don't** use frost for links, chips, toggles, focus, step markers or anything that is not running now.",
+      "**Don't** show a frost Grab on every row at rest.",
+      "**Don't** mark selection or state with a coloured side stripe or a leading bar.",
+      "**Don't** rely on colour alone for a state, a pressed chip or a selected row.",
+      "**Don't** use monospace anywhere, or a type size outside the five.",
+      "**Don't** use `sm:`, `md:` or `lg:` as layout breakpoints.",
+      "**Don't** add an inner scroll container for a page, or padding on `<main>`.",
+      "**Don't** animate height; reveal with `enter-reveal` and enter with `enter-rise`.",
+      "**Don't** shimmer placeholders; they breathe.",
+      "**Don't** dim the page when offline; make it inert and say so in the banner.",
+      "**Don't** pull in an icon package or a glyph as an icon; add a path to `Icon.tsx`."
     ]
   }
 }

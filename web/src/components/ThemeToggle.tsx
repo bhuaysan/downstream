@@ -3,18 +3,21 @@ import { useThemePreference, type ThemePreference } from '../lib/theme'
 import { Icon, type IconName } from './ui/Icon'
 
 const options: { value: ThemePreference; label: string; icon: IconName }[] = [
-  { value: 'system', label: 'System', icon: 'monitor' },
-  { value: 'light', label: 'Light', icon: 'sun' },
-  { value: 'dark', label: 'Dark', icon: 'moon' },
+  { value: 'system', label: 'Follow the system', icon: 'monitor' },
+  { value: 'light', label: 'Papier (light)', icon: 'sun' },
+  { value: 'dark', label: 'Fjord (dark)', icon: 'moon' },
 ]
 
-export function ThemeToggle() {
+// Three-way theme choice in the segmented style of the top bar. "System"
+// follows prefers-color-scheme (Fjord when the system states no preference);
+// a pick overrides it and is remembered in this browser (lib/theme.ts).
+export function ThemeToggle({ className }: { className?: string }) {
   const [pref, setPref] = useThemePreference()
   return (
     <div
       role="radiogroup"
       aria-label="Theme"
-      className="inline-flex rounded-md border border-line p-0.5"
+      className={cn('inline-flex gap-0.5 rounded-surface border border-hair p-0.5', className)}
     >
       {options.map((o) => (
         <button
@@ -28,8 +31,8 @@ export function ThemeToggle() {
             setPref(o.value)
           }}
           className={cn(
-            'rounded-sm p-1.5 transition-colors',
-            pref === o.value ? 'bg-raised text-fg' : 'text-subtle hover:text-fg',
+            'inline-flex size-7 items-center justify-center rounded-control transition-colors pointer-coarse:size-11',
+            pref === o.value ? 'bg-rise text-ink' : 'text-mute hover:text-ink',
           )}
         >
           <Icon name={o.icon} size={14} />

@@ -1,134 +1,101 @@
 import type { Server } from '../../api/types'
 import { Icon } from '../../components/ui/Icon'
-import { Td, Tr } from '../../components/ui/Table'
+import { State } from '../../components/ui/State'
+import { cn } from '../../lib/cn'
 import { formatAge } from '../../lib/format'
-import { RowActions } from './RowActions'
-import { StatusCell } from './StatusCell'
+import { EditToggle } from './EditorRow'
+import { serverStates } from './states'
+import type { InlineEditor } from './useInlineEditor'
 
 export interface ServerRowHandlers {
   onFocus: (id: string) => void
-  onEdit: (server: Server) => void
-  onTest: (server: Server) => void
   onMove: (server: Server, delta: -1 | 1) => void
-  onDelete: (server: Server) => void
 }
 
 interface Props {
   server: Server
-  index: number
-  count: number
-  focused: boolean
+  first: boolean
+  last: boolean
+  /** The row j and k point at; it shows while the list has keyboard focus. */
+  current: boolean
   disabled: boolean
+  editor: InlineEditor
   handlers: ServerRowHandlers
 }
 
-const problems: Partial<Record<Server['status'], string>> = {
-  'login-failed': 'Login failed. Downloads use your other servers.',
-  unreachable: "Can't be reached. Downstream keeps retrying.",
-}
+// Priority, name with host, state, connections and the row's actions. The
+// columns fold away as the window narrows; the state moves under the name.
+export const serverRowGrid =
+  'grid items-center gap-x-4 grid-cols-[40px_minmax(0,1fr)_180px_150px_auto] max-[1099px]:grid-cols-[40px_minmax(0,1fr)_160px_auto] max-[759px]:grid-cols-[28px_minmax(0,1fr)_auto]'
 
-export function ServerRow({ server, index, count, focused, disabled, handlers }: Props) {
-  const problem = problems[server.status]
-  const muted = !server.enabled
-  const hostPort = `${server.host}:${String(server.port)}`
+export function ServerRow({ server, first, last, current, disabled, editor, handlers }: Props) {
+  const [word, state] = serverStates[server.status]
+  const details = [
+    server.host,
+    `port ${String(server.port)}`,
+    ...(server.tls ? ['TLS'] : []),
+  ].join(' · ')
+  const tested = server.lastTestedAt
+    ? `tested ${formatAge(server.lastTestedAt)} ago`
+    : 'never tested'
+  const iconButton =
+    'inline-flex size-8 items-center justify-center rounded-control text-mute transition-colors hover:bg-(--btn) hover:text-ink disabled:pointer-events-none disabled:opacity-35 pointer-coarse:size-11'
   return (
-    <Tr
+    <div
       id={`server-${server.id}`}
-      selected={focused}
       onClick={() => {
         handlers.onFocus(server.id)
       }}
-      className="cursor-default"
+      className={cn(
+        serverRowGrid,
+        'min-h-16 border-t border-rise transition-colors max-[759px]:py-3',
+        current && 'group-focus-visible:bg-rise',
+      )}
     >
-      <Td mono muted className="w-8 pr-0 text-right">
-        {index + 1}
-      </Td>
-      <Td wrap className="max-w-0 py-2">
+      <span className="text-right text-small text-mute" aria-label={`Priority ${String(server.priority)}`}>
+        {server.priority}
+      </span>
+      <span className="min-w-0">
+        <span className={cn('block truncate', server.enabled ? 'text-ink' : 'text-mute')}>
+          {server.name}
+        </span>
+        <span className="block truncate text-small text-mute">{details}</span>
+        <State state={state} className="mt-1 min-[760px]:hidden">
+          {word}
+        </State>
+      </span>
+      <State state={state} className="max-[759px]:hidden">
+        {word}
+      </State>
+      <span className="text-small text-mute max-[1099px]:hidden">
+        {server.enabled ? `${String(server.connections)} connections` : 'Not used'}
+        <span className="block">{tested}</span>
+      </span>
+      <span className="flex items-center justify-end gap-1">
         <button
           type="button"
+          aria-label={`Move ${server.name} up`}
+          disabled={disabled || first}
           onClick={() => {
-            handlers.onEdit(server)
+            handlers.onMove(server, -1)
           }}
-          className={`block max-w-full truncate text-left font-medium hover:underline ${muted ? 'text-muted' : ''}`}
+          className={iconButton}
         >
-          {server.name}
+          <Icon name="chevronUp" />
         </button>
-        <p className="mt-0.5 truncate font-mono text-2xs text-muted md:hidden">{hostPort}</p>
-        {problem && (
-          <p className="mt-0.5 flex items-start gap-1 text-xs text-danger">
-            <Icon name="alert" size={12} className="mt-0.5 shrink-0" />
-            {problem}
-          </p>
-        )}
-        <p className="mt-1 text-xs sm:hidden">
-          <StatusCell status={server.status} />
-        </p>
-      </Td>
-      <Td mono muted className="hidden md:table-cell">
-        {hostPort}
-      </Td>
-      <Td muted className="hidden lg:table-cell">
-        {server.tls ? 'TLS' : 'No TLS'}
-      </Td>
-      <Td mono muted className="hidden text-right sm:table-cell">
-        {server.connections}
-      </Td>
-      <Td className="hidden sm:table-cell">
-        <StatusCell status={server.status} />
-      </Td>
-      <Td muted className="hidden xl:table-cell">
-        {server.lastTestedAt ? `${formatAge(server.lastTestedAt)} ago` : 'Never'}
-      </Td>
-      <Td className="text-right">
-        <RowActions
-          label={`Actions for ${server.name}`}
-          disabled={disabled}
-          items={[
-            {
-              label: 'Edit',
-              hint: '⏎',
-              onSelect: () => {
-                handlers.onEdit(server)
-              },
-            },
-            {
-              label: 'Test connection',
-              onSelect: () => {
-                handlers.onTest(server)
-              },
-            },
-            ...(index > 0
-              ? [
-                  {
-                    label: 'Move up',
-                    hint: '⇧↑',
-                    onSelect: () => {
-                      handlers.onMove(server, -1)
-                    },
-                  },
-                ]
-              : []),
-            ...(index < count - 1
-              ? [
-                  {
-                    label: 'Move down',
-                    hint: '⇧↓',
-                    onSelect: () => {
-                      handlers.onMove(server, 1)
-                    },
-                  },
-                ]
-              : []),
-            {
-              label: 'Delete…',
-              hint: 'Del',
-              onSelect: () => {
-                handlers.onDelete(server)
-              },
-            },
-          ]}
-        />
-      </Td>
-    </Tr>
+        <button
+          type="button"
+          aria-label={`Move ${server.name} down`}
+          disabled={disabled || last}
+          onClick={() => {
+            handlers.onMove(server, 1)
+          }}
+          className={iconButton}
+        >
+          <Icon name="chevronDown" />
+        </button>
+        <EditToggle editor={editor} id={server.id} name={server.name} className="ml-1" />
+      </span>
+    </div>
   )
 }

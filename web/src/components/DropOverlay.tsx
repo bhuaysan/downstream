@@ -64,11 +64,11 @@ export function DropOverlay({ onDropFiles }: { onDropFiles: (files: File[]) => v
     return null
   }
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 bg-bg/85 p-4">
-      <div className="flex h-full flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed border-accent">
-        <Icon name="upload" size={24} className="text-accent" />
-        <p className="text-lg font-medium">Drop to add to queue</p>
-        <p className="text-sm text-muted">
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-50 bg-page/85 p-4">
+      <div className="flex h-full flex-col items-center justify-center gap-3 rounded-surface border-2 border-dashed border-frost">
+        <Icon name="upload" size={24} className="text-frost" />
+        <p className="text-title font-medium">Drop to add to queue</p>
+        <p className="text-small text-mute">
           NZB files (.nzb or .nzb.gz). You can pick a category next.
         </p>
       </div>

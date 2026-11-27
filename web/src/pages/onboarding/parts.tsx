@@ -1,80 +1,77 @@
-import type { ReactNode } from 'react'
-
-import { Icon } from '../../components/ui/Icon'
+import { StatusDot } from '../../components/ui/State'
 import { cn } from '../../lib/cn'
 
 export type StepId = 'welcome' | 'server' | 'indexer' | 'done'
 
-const steps: { id: Exclude<StepId, 'welcome'>; label: string }[] = [
-  { id: 'server', label: 'Server' },
+const steps: { id: StepId; label: string }[] = [
+  { id: 'welcome', label: 'Welcome' },
+  { id: 'server', label: 'News server' },
   { id: 'indexer', label: 'Indexer' },
   { id: 'done', label: 'Done' },
 ]
 
-// "Server · Indexer · Done": the current step is bold with a filled dot,
-// finished steps carry a check, so the position never rests on colour.
-export function Progress({ current }: { current: Exclude<StepId, 'welcome'> }) {
+// The setup steps in the side column. Finished steps carry the done dot,
+// the current one a heavier ring in ink with its label in ink, later ones
+// a plain ring. Frost stays out: it means "running now" and nothing else.
+// On the phone only the current step shows, as "Indexer · step 3 of 4".
+export function Steps({ current }: { current: StepId }) {
   const at = steps.findIndex((s) => s.id === current)
   return (
-    <ol aria-label="Setup progress" className="flex items-center gap-4 text-sm">
+    <ol className="grid gap-1 max-[759px]:pb-2">
       {steps.map((s, i) => (
         <li
           key={s.id}
           aria-current={i === at ? 'step' : undefined}
           className={cn(
-            'flex items-center gap-1.5',
-            i === at ? 'font-medium text-fg' : 'text-muted',
+            'flex min-h-10 items-center gap-3 text-body max-[759px]:min-h-8 max-[759px]:text-small',
+            i === at ? 'font-medium text-ink' : 'text-mute max-[759px]:hidden',
           )}
         >
-          {i < at ? (
-            <Icon name="check" size={12} />
-          ) : (
+          {i === at ? (
             <span
               aria-hidden="true"
-              className={cn(
-                'size-2 rounded-full',
-                i === at ? 'bg-accent' : 'border border-line-strong',
-              )}
+              className="inline-block size-[9px] shrink-0 rounded-full border-2 border-ink"
             />
+          ) : (
+            <StatusDot state={i < at ? 'ok' : 'idle'} />
           )}
-          {s.label}
-          {i < at && <span className="sr-only"> (finished)</span>}
+          <span>
+            {s.label}
+            {i < at && <span className="sr-only">, finished</span>}
+            <span className="font-normal text-mute min-[760px]:sr-only">
+              {' '}
+              · step {i + 1} of {steps.length}
+            </span>
+          </span>
         </li>
       ))}
-      <li className="ml-auto font-mono text-xs text-muted">
-        {at + 1} of {steps.length}
-      </li>
     </ol>
-  )
-}
-
-export function StepHeading({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <h1 className="text-xl font-medium text-balance">{title}</h1>
-      {children && <p className="max-w-[60ch] text-muted">{children}</p>}
-    </div>
   )
 }
 
 export function OfflineNote() {
   return (
-    <p className="flex items-center gap-2 text-sm text-muted">
-      <Icon name="alert" size={14} className="shrink-0 text-warn" />
-      Can't reach Downstream. Testing and saving are paused until it is back.
+    <p className="mt-5 flex items-center gap-2 text-small text-ink-2">
+      <StatusDot state="failed" />
+      Can't reach Downstream. Testing and saving wait until it is back.
     </p>
   )
 }
 
-/** A step that was already finished: shows what is saved instead of the form. */
+/** A step that was already finished: says what is saved instead of showing the form. */
 export function SavedNote({ what, detail }: { what: string; detail: string }) {
   return (
-    <div className="flex items-start gap-2 rounded-md border border-line px-3 py-2 text-sm">
-      <Icon name="check" size={14} className="mt-0.5 shrink-0 text-ok" />
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <p className="font-medium">{what} is saved.</p>
-        <p className="truncate font-mono text-xs text-muted">{detail}</p>
-      </div>
-    </div>
+    <p className="flex min-w-0 items-baseline gap-2 text-body">
+      <StatusDot state="ok" className="self-center" />
+      <span className="min-w-0">
+        <span className="font-medium text-ink">{what}</span> is saved
+        <span className="text-mute"> · {detail}</span>
+      </span>
+    </p>
   )
+}
+
+/** "Not tested yet" until a test has answered, as in the prototype. */
+export function NotTested() {
+  return <span className="text-small text-mute">Not tested yet</span>
 }

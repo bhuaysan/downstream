@@ -17,6 +17,7 @@ import type {
   ServerEvent,
   QueryProblem,
 } from '../types'
+import type { Filter } from './searchQuery'
 
 export type Scenario =
   | 'normal'
@@ -46,8 +47,13 @@ export interface SearchRun {
   query: string
   sort: SearchSort
   problems: QueryProblem[]
-  /** Every result with every source; snapshots only show finished indexers. */
+  /**
+   * Every result with every source, before the local filter; snapshots
+   * only show finished indexers and results that pass `filters`.
+   */
   results: SearchResult[]
+  /** The query's local filters (docs/search.md, Facets). */
+  filters: Filter[]
   indexers: Map<string, IndexerRun>
   /** Grows only when the snapshot changes (docs/api.md, Search). */
   revision: number

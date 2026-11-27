@@ -31,7 +31,7 @@ const devRoutes = import.meta.env.DEV
 
 const routeTree = rootRoute.addChildren([
   searchRoute,
-  // /queue/<id> is the queue with that job's detail drawer open.
+  // /queue/<id> is the queue with that job's detail column open.
   createRoute({ getParentRoute: () => rootRoute, path: '/queue', component: QueuePage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/queue/$jobId', component: QueuePage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/history', component: HistoryPage }),

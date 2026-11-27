@@ -1,6 +1,7 @@
 import type { Facet, SearchResult } from '../types'
 import { GB } from './rng'
-import { ageDays, canonical, displayName, norm, tagsOf } from './searchQuery'
+import { matches } from './searchResults'
+import { ageDays, canonical, displayName, norm, tagsOf, type Filter } from './searchQuery'
 
 interface Bucket {
   value: string
@@ -92,8 +93,8 @@ function bucketFacet(
   label: string,
   buckets: Bucket[],
   results: SearchResult[],
+  now: number,
 ): Facet {
-  const now = Date.now()
   return {
     key,
     label,
@@ -107,39 +108,64 @@ function bucketFacet(
   }
 }
 
-/** Facets over exactly the results that are visible. */
-export function computeFacets(results: SearchResult[]): Facet[] {
+/** The filter key each facet leaves out of its own counts; null: none. */
+const ownFilter: Record<Facet['key'], Filter['key'] | null> = {
+  category: 'cat',
+  resolution: 'res',
+  source: 'source',
+  codec: 'codec',
+  hdr: 'hdr',
+  audio: 'audio',
+  group: 'group',
+  indexer: null,
+  size: 'size',
+  age: 'age',
+}
+
+/**
+ * Facets like the daemon's (docs/search.md, Facets): each facet counts the
+ * results that pass every filter except its own positive values, so a
+ * ticked value keeps its siblings. `results` are all results before the
+ * local filter; negations of the facet's own key still apply.
+ */
+export function computeFacets(results: SearchResult[], filters: Filter[], now: number): Facet[] {
+  const poolFor = (key: Facet['key']) =>
+    results.filter((r) =>
+      filters.every(
+        (f) => (f.key === ownFilter[key] && !('negated' in f && f.negated)) || matches(r, f, now),
+      ),
+    )
   const facets = [
     valueFacet(
       'category',
       'Category',
       'cat',
-      results.map((r) => r.suggestedCategory),
+      poolFor('category').map((r) => r.suggestedCategory),
     ),
     valueFacet(
       'resolution',
       'Resolution',
       'res',
-      results.map((r) => r.info.resolution),
+      poolFor('resolution').map((r) => r.info.resolution),
     ),
-    canonicalFacet('source', 'Source', 'source', results),
-    canonicalFacet('codec', 'Codec', 'codec', results),
-    canonicalFacet('hdr', 'HDR', 'hdr', results),
-    canonicalFacet('audio', 'Audio', 'audio', results),
+    canonicalFacet('source', 'Source', 'source', poolFor('source')),
+    canonicalFacet('codec', 'Codec', 'codec', poolFor('codec')),
+    canonicalFacet('hdr', 'HDR', 'hdr', poolFor('hdr')),
+    canonicalFacet('audio', 'Audio', 'audio', poolFor('audio')),
     valueFacet(
       'group',
       'Group',
       'group',
-      results.map((r) => r.info.group),
+      poolFor('group').map((r) => r.info.group),
     ),
     valueFacet(
       'indexer',
       'Indexer',
       'indexer',
-      results.flatMap((r) => r.sources.map((s) => s.indexerName)),
+      poolFor('indexer').flatMap((r) => r.sources.map((s) => s.indexerName)),
     ),
-    bucketFacet('size', 'Size', sizeBuckets, results),
-    bucketFacet('age', 'Age', ageBuckets, results),
+    bucketFacet('size', 'Size', sizeBuckets, poolFor('size'), now),
+    bucketFacet('age', 'Age', ageBuckets, poolFor('age'), now),
   ]
   return facets.filter((f) => f.values.length > 0)
 }

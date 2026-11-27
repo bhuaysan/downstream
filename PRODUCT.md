@@ -28,12 +28,19 @@ Search is built in. Downstream searches every configured indexer at the same tim
 - If one indexer fails or times out, search still shows the others' results and reports the error.
 - Live updates come from SSE; the UI never polls.
 - Stack: React, TypeScript, Vite, Tailwind, TanStack Query in `web/`, pnpm. New npm dependencies need the owner's approval.
-- Undecided: how the browser gets the API key (M5).
+- The browser logs in once with the API key and gets a session cookie; the key is never stored in the browser.
+- Downstream also answers the SABnzbd API, so Sonarr, Radarr, Lidarr and Prowlarr can use it as a download client.
 
 ## Brand Commitments
 The name is Downstream. No logo has been set.
-- Visual reference chosen by the owner (2026-11-23): a modern terminal. Dark by feel, technical, with clear accent colours; no neon. Light and dark themes stay equal and follow the system.
-- The chosen direction and its contract live in `.impeccable/surfaces/web-src-router-tsx.md`.
+- Look: the "Fjordkarte" redesign, chosen by the owner on 2026-11-27 and built in D2. It replaced the D1 terminal look completely: none of its colours, fonts, keycap styling or the left rail with one main area carried over.
+- Shell: full pages under one 48 px top bar that holds the navigation. Search is a page of its own with a filter column. What is running stays visible on every page in a run bar floating at the bottom, which pulls up into the queue as a sheet. It must not read as a copy of macOS or Windows.
+- Colours: the dark theme "Fjord" (blue-grey ground, close to Nord) and the light theme "Papier" (warm paper white with deep fjord blue). Frost blue means "running now" and marks the one primary button; nothing else uses it.
+- Feel: calm, harmonious and modern, with short motion that explains what changed (a grabbed release travels into the run bar; the queue pulls up out of it). Not playful or colourful, and not cold or technical.
+- Typography carries the calm: Albert Sans only, with tabular numerals and no monospace.
+- Scene: evenings at the desk on a large monitor. Dark is the main theme and was designed first; light is a complete alternative.
+- Density: airier than the D1 UI, with 56 px rows and larger type. Fewer results per screen is an accepted cost.
+- The direction contract is `.impeccable/surfaces/web-src-router-tsx.md`; the design system as built is `DESIGN.md`.
 
 ## Evidence on Hand
 No users, screenshots, testimonials or benchmarks exist. Do not invent any.

@@ -83,7 +83,7 @@ export function RowMenu({ job, count, categories, handlers, open, onOpenChange, 
           aria-label={`Actions for ${job.name}`}
           disabled={disabled}
           {...t}
-          className="h-7 rounded-md border border-transparent px-1.5 text-muted hover:bg-raised hover:text-fg disabled:opacity-45"
+          className="inline-flex size-8 items-center justify-center rounded-control text-mute transition-colors hover:bg-(--btn) hover:text-ink disabled:opacity-50 pointer-coarse:size-11"
         >
           <Icon name="more" size={16} />
         </button>

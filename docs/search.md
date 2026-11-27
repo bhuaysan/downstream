@@ -131,7 +131,7 @@ Everything else is filtered locally by `Match` (`filter.go`): words, phrases, ex
 6. Indexer status in the store is updated from each outcome (table above) together with `last_search_at` when the indexer answered at all (done or failed with an `APIError`). Rate limits are kept in memory per indexer: until `RetryAfter` (or 1 h when absent) the indexer is not asked and is reported `failed` with its rate-limit message; a retry asks anyway.
 7. The POST returns the snapshot as it is after step 3 (or after step 5 for runs answered entirely from caches, which then return with `running: false`).
 
-**Snapshot build** (pure, deterministic for a given hit order): `Dedupe(hits)` → for each result: `ParseRelease(title)`, `SuggestCategory`, library flags → `Match` → `Score` → `SortResults(sort)` → `Facets(visible results)`. `resultCount` per indexer counts visible results that have a source from that indexer. Problems come from `Parse`.
+**Snapshot build** (pure, deterministic for a given hit order): `Dedupe(hits)` → for each result: `ParseRelease(title)`, `SuggestCategory`, library flags → `Match` → `Score` → `SortResults(sort)`; `Facets(query, all parsed results)` counts over every result before `Match` (see "Facets"). `resultCount` per indexer counts visible results that have a source from that indexer. Problems come from `Parse`.
 
 **Library flags on reads.** `Snapshot(id)` (GET) recomputes the library flags; when they changed, it increments `revision`, publishes and returns the new snapshot. The UI re-GETs after a grab, so `inQueue` shows up there.
 
@@ -181,7 +181,21 @@ Ties, after the primary key of every sort: score descending, then `PublishedAt` 
 
 ### Facets (`facets.go`)
 
-Computed over the visible (filtered) results, like the mock (`web/src/api/mock/searchFacets.ts`). Facet order and labels: Category, Resolution, Source, Codec, HDR, Audio, Group, Indexer, Size, Age. Values are counted per result (HDR, audio: per value, so a `DV HDR10` result counts for both; indexer: per source indexer). Values sort by count descending, then value ascending, except size and age, which keep their bucket order (as the mock does); facets without values and buckets with count 0 are left out.
+**Disjunctive counting.** The UI ticks several values of one facet at once (`res:1080p res:2160p`, the same as `res:1080p,2160p`), so a facet must keep showing the values its own selection hides. Each facet counts the results that pass the full local filter of the query (`Match`) **except that facet's own positive values**:
+
+| Facet | Left out of the filter for its own counts |
+|---|---|
+| category | positive `cat:` values (`Query.Categories`) |
+| resolution, source, codec, hdr, audio, group | the facet's include list (`res:2160p`) |
+| indexer | nothing (`indexer:` is not a local filter, see below) |
+| size | `size:` |
+| age | `age:` |
+
+Everything else still applies: negations of the same facet (`-res:720p` keeps 720p out of the resolution facet), every other facet's filter, free text, season, episode, year and IMDb id. With no facet filter in the query every facet counts exactly the visible results. The mock (`web/src/api/mock/searchFacets.ts`) counts the same way.
+
+**Limit: filters sent to the indexers.** Facets can only count what the indexers returned. A filter that `Plan` turned into a Newznab parameter has already narrowed the hits before the local filter runs, so its siblings cannot be counted beyond that: `cat:movies` is sent as the Newznab `cat` parameter when the indexer's caps list its ids, so the category facet shows no TV results even though `cat:` is left out of its own counts; an upper age bound (`age:<7d`) is sent as `maxage`, so the "Last month" and "Older" buckets hold only what the indexer returned anyway (usually nothing older than the bound); `indexer:` narrows which indexers are asked, so the indexer facet lists only the asked indexers. The same holds for `season:`/`episode:`/`imdb:` (sent as `season`, `ep`, `imdbid`), which are not facets. Ticking a second value starts a new search, which asks again with both values.
+
+Facet order and labels: Category, Resolution, Source, Codec, HDR, Audio, Group, Indexer, Size, Age. Values are counted per result (HDR, audio: per value, so a `DV HDR10` result counts for both; indexer: per source indexer). Values sort by count descending, then value ascending, except size and age, which keep their bucket order (as the mock does); facets without values and buckets with count 0 are left out.
 
 | Facet | Value | Operator |
 |---|---|---|
@@ -202,6 +216,7 @@ Details:
 - Canonical operator spellings: res `480p` … `2160p` as is; source `remux`, `bluray`, `web-dl`, `webrip`, `hdtv`, `dvdrip`, `dvd`; codec `h264`, `h265`, `av1`, `xvid`, `mpeg2`, `vc1`; hdr `dv`, `hdr10+`, `hdr10`, `hdr`, `hlg`; audio `aac`, `ac3`, `eac3`, `dts`, `dts-hd`, `dtsx`, `truehd`, `atmos`, `flac`, `opus`, `mp3`. A display value that is not in these tables uses `opnorm(value)`; a value that is empty after `opnorm` is left out.
 - Category values are counted per `suggestedCategory`; the operator is `cat:<opnorm(name)>`.
 - `Facets` returns `nil` when no facet has a value.
+- `resultCount` per indexer in the snapshot stays a count of the visible results (see "Snapshot build"), not of the indexer facet's pool.
 
 ### Library flags
 

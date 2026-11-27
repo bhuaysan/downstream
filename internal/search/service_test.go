@@ -742,3 +742,38 @@ func TestServiceSubscribers(t *testing.T) {
 		}
 	})
 }
+
+// docs/search.md "Snapshot build" and Facets "Disjunctive counting": the
+// results and resultCount hold only what passes the local filter, while the
+// resolution facet still counts the 1080p release that res:2160p hides.
+func TestServiceFacetsCountHiddenSiblings(t *testing.T) {
+	r := newSvcRig(t, 0)
+	fa := newSvcNewznab(t, svcDuneItems("a")...)
+	fb := newSvcNewznab(t, svcDuneItems("b")[0]) // only the 1080p release
+	alpha := r.addIndexer("Alpha", fa)
+	bravo := r.addIndexer("Bravo", fb)
+	w := r.watch()
+	r.start()
+
+	snap := r.mustSearch("dune res:2160p", SortRelevance)
+	final := w.waitDone(snap.ID)
+
+	const uhd = "Dune.Part.Two.2024.2160p.WEB-DL.x265-GRP"
+	if got := svcTitles(final); len(got) != 1 || got[0] != uhd {
+		t.Fatalf("results = %v, want only %q", got, uhd)
+	}
+	// resultCount counts visible results only (search.md Facets "Details").
+	if ix := svcIndexer(t, final, alpha); ix.ResultCount != 1 {
+		t.Errorf("Alpha resultCount = %d, want 1 (the visible 2160p result)", ix.ResultCount)
+	}
+	if ix := svcIndexer(t, final, bravo); ix.ResultCount != 0 {
+		t.Errorf("Bravo resultCount = %d, want 0 (its only result is hidden)", ix.ResultCount)
+	}
+	facetCheck(t, final.Facets, map[FacetKey]string{
+		// Its own selection is left out: the deduped 1080p result counts.
+		FacetResolution: "1080p=1, 2160p=1",
+		// Every other facet counts the 2160p result only.
+		FacetIndexer: "Alpha=1",
+		FacetSize:    "Over 20 GB=1",
+	})
+}

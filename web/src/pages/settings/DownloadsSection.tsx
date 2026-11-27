@@ -5,11 +5,12 @@ import { useDownloadSettings } from '../../api/queries'
 import { useUpdateDownloadSettings } from '../../api/settingsMutations'
 import type { DownloadSettings } from '../../api/types'
 import { useConnection } from '../../api/useConnection'
-import { ThemeToggle } from '../../components/ThemeToggle'
+import { Checkbox } from '../../components/ui/Choice'
 import { Field, Input } from '../../components/ui/Field'
-import { Switch } from '../../components/ui/Switch'
-import { SectionError, FormError, SectionHeader, SectionSkeleton } from './SettingsStates'
-import { UnsavedBar } from './UnsavedBar'
+import { LeaveGuard } from './LeaveGuard'
+import { SaveBar } from './SaveBar'
+import { FormError, SectionError, SectionHead, SectionSkeleton } from './SettingsStates'
+import { ToolsTable } from './ToolsTable'
 import { usePageForm } from './usePageForm'
 import { useShownErrors } from './useShownErrors'
 
@@ -59,7 +60,7 @@ export function DownloadsSection() {
   const shown = useShownErrors(draft ? validate(draft) : {})
 
   const submit = () => {
-    if (!draft || !query.data || !shown.submit()) {
+    if (!draft || !query.data || offline || !shown.submit()) {
       return
     }
     setFailure(null)
@@ -78,20 +79,12 @@ export function DownloadsSection() {
   }
 
   return (
-    <section className="flex flex-1 flex-col gap-4" aria-label="Downloads">
-      <SectionHeader
+    <section aria-labelledby="downloads-h" className="max-w-[1088px]">
+      <SectionHead
+        id="downloads-h"
         title="Downloads"
-        description="How fast Downstream downloads, what it deletes after a job succeeds, and how the app looks."
+        lead="How fast Downstream downloads and what it deletes once a job is done."
       />
-      <div className="flex items-start justify-between gap-6 border-b border-line pb-5">
-        <div className="flex flex-col gap-0.5">
-          <h3 className="text-sm font-medium">Appearance</h3>
-          <p className="text-xs text-muted">
-            Follows your system unless you pick one. Applies at once and is kept in this browser.
-          </p>
-        </div>
-        <ThemeToggle />
-      </div>
       {draft === undefined ? (
         query.isError ? (
           <SectionError
@@ -105,28 +98,28 @@ export function DownloadsSection() {
       ) : (
         <form
           noValidate
-          className="flex flex-1 flex-col gap-5"
+          className="flex max-w-[640px] flex-col gap-5"
           onSubmit={(e) => {
             e.preventDefault()
             submit()
           }}
         >
           <FormError message={failure} />
-          <div className="max-w-56">
-            <Field
-              label="Speed limit (MB/s)"
-              error={shown.error('mb')}
-              hint="Empty or 0 means no limit."
-            >
-              {(f) => (
+          <Field
+            label="Speed limit"
+            error={shown.error('mb')}
+            hint="Leave it empty or 0 for no limit."
+          >
+            {(f) => (
+              <span className="flex items-center gap-2">
                 <Input
                   id={f.id}
-                  mono
                   inputMode="decimal"
                   aria-invalid={f.invalid}
                   aria-describedby={f.describedBy}
                   value={draft.mb}
                   placeholder="No limit"
+                  className="max-w-40"
                   onChange={(e) => {
                     form.edit({ ...draft, mb: e.target.value })
                   }}
@@ -134,29 +127,38 @@ export function DownloadsSection() {
                     shown.touch('mb')
                   }}
                 />
-              )}
-            </Field>
-          </div>
-          <Switch
-            checked={draft.cleanup}
-            onChange={(cleanup) => {
-              form.edit({ ...draft, cleanup })
-            }}
-            label="Clean up after success"
-            description="Delete par2 files and archives once a job has been unpacked successfully."
-          />
-          <UnsavedBar
+                <span className="text-mute">MB/s</span>
+              </span>
+            )}
+          </Field>
+          <fieldset className="flex min-w-0 flex-col">
+            <legend className="mb-1.5 text-label font-medium text-mute">
+              After a job completes
+            </legend>
+            <Checkbox
+              className="min-h-10"
+              label="Delete the par2 files and the archives once they are unpacked"
+              checked={draft.cleanup}
+              onChange={(e) => {
+                form.edit({ ...draft, cleanup: e.target.checked })
+              }}
+            />
+          </fieldset>
+          <SaveBar
             dirty={form.dirty}
             saving={save.isPending}
             justSaved={form.justSaved}
             disabled={offline}
+            saveLabel="Save"
             onDiscard={() => {
               form.discard()
               setFailure(null)
             }}
           />
+          <LeaveGuard dirty={form.dirty} />
         </form>
       )}
+      <ToolsTable />
     </section>
   )
 }

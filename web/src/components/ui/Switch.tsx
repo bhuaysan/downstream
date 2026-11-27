@@ -10,15 +10,16 @@ interface Props {
   disabled?: boolean
 }
 
+// On is ink, not frost: frost only means "running now".
 export function Switch({ checked, onChange, label, description, disabled = false }: Props) {
   const id = useId()
   return (
     <div className="flex items-start justify-between gap-6">
       <div className="flex flex-col gap-0.5">
-        <label htmlFor={id} className="text-sm font-medium text-fg">
+        <label htmlFor={id} className="text-body text-ink">
           {label}
         </label>
-        {description && <p className="text-xs text-muted">{description}</p>}
+        {description && <p className="text-small text-mute">{description}</p>}
       </div>
       <button
         id={id}
@@ -30,14 +31,14 @@ export function Switch({ checked, onChange, label, description, disabled = false
           onChange(!checked)
         }}
         className={cn(
-          'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-45',
-          checked ? 'border-accent bg-accent' : 'border-control bg-raised',
+          'relative mt-px inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+          checked ? 'border-ink-2 bg-ink-2' : 'border-edge bg-deep',
         )}
       >
         <span
           className={cn(
-            'size-3.5 rounded-full transition-transform',
-            checked ? 'translate-x-[18px] bg-on-accent' : 'translate-x-[2px] bg-muted',
+            'size-3.5 rounded-full transition-[translate,background-color]',
+            checked ? 'translate-x-[18px] bg-page' : 'translate-x-[2px] bg-mute',
           )}
         />
       </button>
