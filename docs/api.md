@@ -184,7 +184,7 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - `job.updated` carries the `Job` only. Files, stages and the log come from `GET /api/jobs/{id}`; when a `job.updated` changes a job's `state`, an open detail view fetches it again.
 - `search.snapshot` goes to every open stream, not only to the tab that started the search; the UI ignores ids it does not show.
 - A stream that falls 256 events behind is closed by the daemon; the browser reconnects and refetches as below.
-- The UI never polls. It tracks `connecting` until the stream first opens, `reconnecting` while the browser retries after a drop, and `offline` after about 10 seconds without a connection; the top bar shows each of the three as a state word and shows nothing while connected. Every time the stream (re)opens, the UI refetches what is on screen, because events sent before that are lost.
+- The UI never polls. It tracks `connecting` until the stream first opens, `reconnecting` while the browser retries after a drop, and `offline` after about 10 seconds without a connection; the top bar shows each of the three as a state and nothing while connected, and `offline` also brings the offline banner and the run bar's last-seen state. Every time the stream (re)opens, the UI refetches what is on screen, because events sent before that are lost.
 
 ## Error texts
 

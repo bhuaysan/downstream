@@ -233,6 +233,8 @@ The source of truth is the code: tokens in `web/src/index.css`, primitives in `w
 **The 760 Rule.** The phone breakpoint is 760 px, written `max-[759px]:` and `min-[760px]:`. Tailwind's `sm:` / `md:` / `lg:` are not the system's breakpoints. The steps as built:
 - below 760: phone. The top bar keeps the wordmark, the connection state when it is not open, and an icon-only Add NZB; sections move to the 60 px `TabBar`; the theme choice lives in Settings; the run bar shows pause, the job with a one-line state, and an icon opener; side columns stack or become bottom sheets.
 - below 1100 (`max-[1099px]:` / `min-[1100px]:`): the run bar drops the queue summary and the "limit X" link; History moves the category under the name; the Queue page switches from list beside detail to list or detail; the top bar grid becomes `auto 1fr auto`; secondary table columns in Settings hide.
+- 760 to 999: the connection word becomes screen-reader only (`min-[760px]:max-[999px]:sr-only`); the shape stays, and the phone bar shows the word again.
+- below 1000: the theme choice leaves the top bar (`max-[999px]:hidden`); it stays in Settings › Appearance.
 - below 920: the section icons in the top bar's segmented navigation hide.
 
 **The Editor Grid Rule.** Settings editors and the first-run server and indexer forms use `FieldGrid` (`pages/settings/editorGrid.tsx`): a container query at 40 rem, six columns when the form is wider (`@min-[40rem]:grid-cols-6`), two when narrower, gaps 20 px by 16 px. Fields take spans from `editorSpans.ts` (`half`, `third`, `wideHalf`, `twoThirds`, `full`). Layout follows the form's width, not the window's.
