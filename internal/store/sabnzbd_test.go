@@ -865,8 +865,13 @@ func TestForgetDownload(t *testing.T) {
 		if err != nil {
 			t.Fatalf("HistoryEntry after: %v", err)
 		}
-		if after != entryBefore {
-			t.Errorf("HistoryEntry after = %+v, want unchanged %+v", after, entryBefore)
+		// HistoryEntry.Damaged is derived from the damaged counts that
+		// ForgetDownload clears (TestForgetDownloadDamageFromFinish), so it
+		// reads false now; everything else stays.
+		want := entryBefore
+		want.Damaged = false
+		if after != want {
+			t.Errorf("HistoryEntry after = %+v, want %+v", after, want)
 		}
 	})
 
