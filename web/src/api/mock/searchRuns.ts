@@ -5,7 +5,7 @@ import { ApiError } from '../client'
 import type { Indexer, SearchResult, SearchSnapshot, SearchSort } from '../types'
 import { computeFacets } from './searchFacets'
 import { ageDays, parseQuery } from './searchQuery'
-import { generateResults } from './searchResults'
+import { generateResults, matches } from './searchResults'
 import { createRng, hashString } from './rng'
 import { newId, type IndexerRun, type MockContext, type SearchRun } from './state'
 
@@ -52,13 +52,16 @@ function sortResults(results: SearchResult[], sort: SearchSort): SearchResult[] 
 
 export function snapshotOf(ctx: MockContext, run: SearchRun): SearchSnapshot {
   const done = new Set([...run.indexers].filter(([, r]) => r.state === 'done').map(([id]) => id))
-  const visible: SearchResult[] = []
+  const now = Date.now()
+  // Results from finished indexers; the visible ones also pass the filter.
+  const answered: SearchResult[] = []
   for (const result of run.results) {
     const sources = result.sources.filter((s) => done.has(s.indexerId))
     if (sources.length > 0) {
-      visible.push({ ...result, sources, inQueue: ctx.state.grabbed.has(result.id) })
+      answered.push({ ...result, sources, inQueue: ctx.state.grabbed.has(result.id) })
     }
   }
+  const visible = answered.filter((r) => run.filters.every((f) => matches(r, f, now)))
   const results = sortResults(visible, run.sort)
   const snapshot: SearchSnapshot = {
     id: run.id,
@@ -83,7 +86,7 @@ export function snapshotOf(ctx: MockContext, run: SearchRun): SearchSnapshot {
         }
       }),
     results,
-    facets: computeFacets(results),
+    facets: computeFacets(answered, run.filters, now),
     problems: run.problems,
   }
   // The revision grows only when the snapshot changed, so a GET never
@@ -154,6 +157,7 @@ export function startRun(ctx: MockContext, rawQuery: string, sort: SearchSort): 
     sort,
     problems: parsed.problems,
     results: generateResults(createRng(hashString(query.toLowerCase())), parsed, asked, query),
+    filters: parsed.filters,
     indexers: new Map(),
     revision: 0,
     lastKey: '',

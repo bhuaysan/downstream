@@ -112,7 +112,8 @@ function valuesOf(result: SearchResult, key: ValueKey): string[] {
   }
 }
 
-function matches(result: SearchResult, filter: Filter, now: number): boolean {
+/** Whether a result passes one local filter (docs/search-syntax.md). */
+export function matches(result: SearchResult, filter: Filter, now: number): boolean {
   if ('range' in filter) {
     const value = filter.key === 'size' ? result.sizeBytes : ageDays(result.publishedAt, now)
     return inRange(value, filter.range)
@@ -168,6 +169,7 @@ export function generateResults(
       })
     }
   }
-  const filtered = results.filter((r) => q.filters.every((f) => matches(r, f, now)))
-  return filtered.slice(0, 80)
+  // Like an indexer's page limit, the cap comes before the local filter:
+  // the snapshot filters (and the facets count) what is left.
+  return results.slice(0, 80)
 }
