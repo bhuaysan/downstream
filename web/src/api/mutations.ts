@@ -91,6 +91,13 @@ export function useStartSearch() {
     mutationFn: (v: { query: string; sort: SearchSort }) => api.startSearch(v.query, v.sort),
     onSuccess: (snapshot) => {
       putSnapshot(qc, snapshot)
+      // On a page load the event stream may connect between this POST and its
+      // answer: its refetch then ran before this snapshot was cached, and a fast
+      // indexer's events were sent before the stream was there. One GET when
+      // the search is still running closes that gap; events carry it from there.
+      if (snapshot.running) {
+        void qc.invalidateQueries({ queryKey: queryKeys.search(snapshot.id) })
+      }
       void qc.invalidateQueries({ queryKey: queryKeys.recentSearches })
     },
   })
