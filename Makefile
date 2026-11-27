@@ -38,9 +38,10 @@ docker:
 	$(DOCKER) build --build-arg VERSION=$(VERSION) -t downstream:$(VERSION) -t downstream:latest .
 
 ## e2e: run the container end-to-end test against an image built by make docker
-## (DOWNSTREAM_E2E_IMAGE overrides the image, default downstream:latest)
+## (DOWNSTREAM_E2E_IMAGE overrides the image, default downstream:latest).
+## The image must report VERSION, so run make docker on the same commit.
 e2e:
-	$(GO) test -tags e2e -count=1 -v -timeout 5m ./test/e2e/...
+	DOWNSTREAM_E2E_VERSION=$(VERSION) $(GO) test -tags e2e -count=1 -v -timeout 5m ./test/e2e/...
 
 ## dev: Go server with live reload (air) + Vite dev server proxying /api.
 ## Stops both when either exits or on Ctrl+C.

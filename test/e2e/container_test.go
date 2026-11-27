@@ -65,6 +65,8 @@ func TestContainerDownload(t *testing.T) {
 	c := startContainer(t, docker, image, dataDir)
 
 	waitHealthy(t, c)
+	// TLS news servers and HTTPS indexers need the system CA bundle.
+	c.exec(t, "test", "-s", "/etc/ssl/certs/ca-certificates.crt")
 	checkUI(t, c)
 	checkTools(t, c)
 
@@ -101,8 +103,12 @@ func checkVersion(t *testing.T, docker, image string) {
 		t.Fatalf("--version: %v: %s", err, out)
 	}
 	v := strings.TrimSpace(string(out))
-	if !regexp.MustCompile(`^downstream \S+$`).MatchString(v) {
-		t.Fatalf("--version printed %q, want \"downstream <version>\"", v)
+	if !regexp.MustCompile(`^downstream \S+$`).MatchString(v) || v == "downstream dev" {
+		t.Fatalf("--version printed %q, want \"downstream <version>\" set by the build", v)
+	}
+	// make e2e passes the version it would build; compare when it is set.
+	if want := os.Getenv("DOWNSTREAM_E2E_VERSION"); want != "" && v != "downstream "+want {
+		t.Fatalf("--version printed %q, want \"downstream %s\" (rebuild with make docker)", v, want)
 	}
 	t.Logf("image version: %s", v)
 }
@@ -136,7 +142,7 @@ func startContainer(t *testing.T, docker, image, dataDir string) *container {
 		client: &http.Client{Timeout: 10 * time.Second},
 	}
 	args := []string{
-		"run", "-d", "--name", c.name,
+		"run", "-d", "--name", c.name, "--label", "downstream-e2e",
 		"--network", "host",
 		"-e", "DOWNSTREAM_API_KEY=" + testKey,
 		"-e", "DOWNSTREAM_LISTEN=127.0.0.1:" + strconv.Itoa(port),
