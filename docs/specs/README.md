@@ -9,6 +9,7 @@ These notes summarize the external formats and protocols Downstream depends on. 
 | [nzb.md](nzb.md) | NZB 1.1 XML format | `internal/nzb` |
 | [newznab.md](newznab.md) | Newznab indexer API | `internal/indexer`, `internal/search` |
 | [external-tools.md](external-tools.md) | par2, unrar, 7z invocation and exit codes | `internal/postproc` |
+| [sabnzbd.md](sabnzbd.md) | The SABnzbd API subset that Sonarr, Radarr, Lidarr and Prowlarr call | `internal/api` (`sabnzbd*.go`) |
 | [rar5.md](rar5.md) | RAR5 store-method layout, for test fixtures only | `internal/postproc` tests |
 
 ## Rules for using these notes

@@ -2,11 +2,11 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0 to M6 and D1 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API), and indexers and search (`indexer`, `search`; Newznab client, query and release-name parsers, fan-out, dedupe/ranking, indexer and search API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. The web UI runs against the real daemon (browser login with a session cookie, every screen on real data, the mock stays for UI work). Downstream ships as a container image (`make docker`, `docker-compose.example.yml`) with `par2`, `unrar` and `7z`, and `--version` reports the git version. Every scheduled milestone is done; next work comes from the Later list. D1 left a few deferred items, listed under D1.
+**Status:** M0 to M6 and D1 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API), and indexers and search (`indexer`, `search`; Newznab client, query and release-name parsers, fan-out, dedupe/ranking, indexer and search API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. The web UI runs against the real daemon (browser login with a session cookie, every screen on real data, the mock stays for UI work). Downstream ships as a container image (`make docker`, `docker-compose.example.yml`) with `par2`, `unrar` and `7z`, and `--version` reports the git version. M0 to M6 are done; **M7** (SABnzbd API for Sonarr and Radarr, from the Later list) is being prepared on `feat/m7-sabnzbd`. D1 left a few deferred items, listed under D1.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag, resolved; M4: Newznab error codes and subcategories, resolved).
 
-**Order:** M0 first. Then the backend milestones M1 → M4 run in sequence, and the design track **D1** runs in parallel to them in its own worktree (branch `feat/d1-ui-design`). M5 connects the D1 prototype to the real API and needs both D1 and M4. M6 comes last.
+**Order:** M0 first. Then the backend milestones M1 → M4 run in sequence, and the design track **D1** runs in parallel to them in its own worktree (branch `feat/d1-ui-design`). M5 connects the D1 prototype to the real API and needs both D1 and M4. M6 came last of the scheduled milestones; M7 and later come from the Later list.
 
 ---
 
@@ -250,6 +250,29 @@ Decisions (2026-11-27): no separate plan session (four items, contract fixed in 
 
 ---
 
+## M7: SABnzbd API for Sonarr and Radarr (`feat/m7-sabnzbd`)
+Taken from the Later list on 2026-11-27. Sonarr, Radarr, Lidarr and Prowlarr can add Downstream as a "SABnzbd" download client. Only the modes they call are built; the reference is [docs/specs/sabnzbd.md](docs/specs/sabnzbd.md), written from the Sonarr, Radarr, Prowlarr and SABnzbd 4.5.5 source.
+
+Decisions (2026-11-27):
+- Served at `/api` itself when a `mode` parameter is present, so the *arr URL base stays empty. Errors there follow SABnzbd (HTTP 200 with `status: false`), not the REST conventions.
+- A separate **SABnzbd key**, generated and stored in SQLite, is the only key this endpoint accepts. It is shown in Settings and can be regenerated. The main API key stays out of URLs. The SABnzbd key can add NZBs and list and remove jobs, nothing else.
+- Deleting from the SABnzbd history **archives** the entry: it leaves the SABnzbd history but stays in Downstream's own history. `del_files=1` only removes what is left in the incomplete folder, never the completed output.
+- An unknown category on add is refused with a plain error instead of SABnzbd's silent fall-back to Default.
+- Jobs from this API keep the sources `upload` and `url`; no new source value.
+
+Tasks:
+- [ ] Contracts (main): `docs/api.md` (SABnzbd key routes, the `/api?mode=` exception to "never a key in a URL"), migration `0003` (`history.archived_at`), store stubs (SABnzbd key, archive, history by offset without archived entries), handler stubs in `internal/api/sabnzbd.go`, router
+- [ ] Store: SABnzbd key (created on first read, regenerate), archive history entries, history page by offset that skips archived entries; Downstream's `GET /api/history` keeps listing archived entries
+- [ ] SABnzbd handler (`internal/api`): auth and error texts, `version`, `get_config`, `addfile`, `addurl`, `queue` (list, `name=delete`), `history` (list, `name=delete`), state and field mapping exactly as in the spec; `GET /api/settings/sabnzbd` and `POST /api/settings/sabnzbd/key`
+- [ ] Retrying an archived failed job from Downstream's history works after `del_files=1` removed its incomplete folder (downloads again from scratch)
+- [ ] Web UI: Settings section for Sonarr, Radarr and Prowlarr (URL to enter, the SABnzbd key with copy and regenerate, category hint); `types.ts`, real client and mock
+- [ ] README: connecting Sonarr, Radarr and Prowlarr (URL, key, category, remote path mapping for containers, root folder not inside the completed folder)
+- [ ] Compatibility check against real Sonarr, Radarr and Prowlarr containers with the fake NNTP and Newznab servers from M5 T11
+
+**Done when:** `make test` and `make lint` green. Table-driven tests pin every response shape and status mapping in the spec, including empty lists, a wrong or missing key, an unknown mode and category, and `timeleft` over a day. Against real Sonarr and Radarr containers: the Test button passes without warnings; a release grabbed from a fake indexer downloads, is imported and disappears from the SABnzbd history while it stays in Downstream's; a failed download is reported as failed in Sonarr. Prowlarr's Test button passes and it can send an NZB. The query string with the key never appears in Downstream's log. Whole-branch review plus one re-review.
+
+---
+
 ## Later (not scheduled)
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
 
@@ -308,7 +331,6 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 
 ### Features
 - RSS watchlists that grab automatically
-- A SABnzbd-compatible API for Sonarr and Radarr
 - Notifications (ntfy, Discord, email)
 - Renaming obfuscated files using par2 hashes
 - Unpacking while the download is still running
