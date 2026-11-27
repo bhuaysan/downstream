@@ -26,7 +26,7 @@ Status: **M5 contract**, built. The daemon and the web UI both follow it. It was
 | GET | `/api/status` | | `Status` |
 | GET | `/api/tools` | | `ToolStatus[]` (par2, unrar, 7z) |
 
-`Status` is what the global status bar shows: current speed, the last 60 speed samples (one per second), paused flag, speed limit, active jobs, bytes left, ETA, the current stage of the top job, the download path with its free space, and a list of `StatusWarning`s (`no-server`, `server-login-failed`, `server-unreachable`, `disk-low`, `disk-full`, `job-paused`), each with a plain message. `subjectId` is the server id for server warnings, the job id for `job-paused`, else null.
+`Status` is what the global status bar shows: current speed, the last 60 speed samples (one per second), paused flag, speed limit, active jobs, bytes left, ETA, the current stage of the top job, the download path with its free space (no longer shown by the UI), and a list of `StatusWarning`s (`no-server`, `server-login-failed`, `server-unreachable`, `disk-low`, `disk-full`, `job-paused`), each with a plain message. `subjectId` is the server id for server warnings, the job id for `job-paused`, else null.
 
 ### Session
 
@@ -184,7 +184,7 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - `job.updated` carries the `Job` only. Files, stages and the log come from `GET /api/jobs/{id}`; when a `job.updated` changes a job's `state`, an open detail view fetches it again.
 - `search.snapshot` goes to every open stream, not only to the tab that started the search; the UI ignores ids it does not show.
 - A stream that falls 256 events behind is closed by the daemon; the browser reconnects and refetches as below.
-- The UI never polls. It shows `connecting` until the stream first opens, `reconnecting` while the browser retries after a drop, and `offline` after about 10 seconds without a connection. Every time the stream (re)opens, the UI refetches what is on screen, because events sent before that are lost.
+- The UI never polls. It tracks `connecting` until the stream first opens, `reconnecting` while the browser retries after a drop, and `offline` after about 10 seconds without a connection; only `offline` is shown (offline banner, run bar), the other two show nothing once data has loaded. Every time the stream (re)opens, the UI refetches what is on screen, because events sent before that are lost.
 
 ## Error texts
 

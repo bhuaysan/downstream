@@ -346,7 +346,7 @@ Quiet, tonal and small; the frost one is rare.
 A quiet tag, never a coloured pill: rise fill, `rounded-part`, 20 px, `text-label` 500. Tones `neutral` and `info` are ink-2 (info is not frost); `ok`, `warn`, `danger` colour the word done, wait, fail. On a hovered or selected row it picks up `--tag-edge` as an inset 1 px outline.
 
 ### State
-The shape and the word together (`State`), or the shape alone (`StatusDot`, 9 px) where the word sits elsewhere. ok: filled done dot. running: 2 px frost ring. waiting: dashed wait ring. failed: fail square. idle: mute ring. paused: two wait bars. `wrap` lets a long state line wrap. Every state in the UI uses this, including the connection in the top bar, run bar warnings and field errors.
+The shape and the word together (`State`), or the shape alone (`StatusDot`, 9 px) where the word sits elsewhere. ok: filled done dot. running: 2 px frost ring. waiting: dashed wait ring. failed: fail square. idle: mute ring. paused: two wait bars. `wrap` lets a long state line wrap. Every state in the UI uses this, including the run bar's state, run bar warnings and field errors.
 
 ### Depth band
 `ProgressBar`: an 8 px hair track (`rounded-part`) with the done part drawn as equal stepped segments. Tone `info` (running) steps far, mid, frost; `muted` (waiting) far, mid; `ok` / `warn` / `danger` end in done / wait / fail. No value means an indeterminate breathing band. Width changes take `--motion-slow`. `Band` (shell) pairs it with the percentage in `text-label` mute; use `Band` wherever a band stands for a job.

@@ -9,7 +9,7 @@ import { useSheet } from './sheetContext'
 // 48 px, edge to edge: wordmark, the sections in the middle, then the
 // theme and Add NZB. Narrower windows drop the section icons; on the phone
 // the sections move to the tab bar and the theme choice to Settings
-// (Appearance). The connection shows in the offline banner and the run bar.
+// (Appearance). A lost connection shows in the offline banner and the run bar.
 export function TopBar({ counts, conn }: { counts: SectionCounts; conn: ConnectionState }) {
   const sheet = useSheet()
   return (

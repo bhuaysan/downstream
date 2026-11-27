@@ -104,7 +104,7 @@ Each problem says what happened, what Downstream already did about it, and what 
 | **Disk low / disk full** | Run bar warning or error row | Downloads pause when writing fails or the disk is full; the message says how much is free and what the job needs, with "Resume". |
 | **Job paused by Downstream** (its folder vanished or its files changed) | Run bar row, the job's notice in the queue and its detail | "*name* was paused: its folder was removed from the disk." with "Open the job"; the detail has "Resume job". |
 | **Session ended** | Login page | Any 401 replaces the app with the login page; the event stream stops reconnecting. |
-| **Daemon offline** | Banner under the top bar, connection state, run bar | See "Offline" below. |
+| **Daemon offline** | Banner under the top bar, run bar | See "Offline" below. |
 
 ## Screen inventory and states
 
@@ -203,12 +203,11 @@ A section column (Servers, Indexers and Categories with counts; Paths, Downloads
 Welcome, News server, Indexer, Done (see flow 1). Each step: idle, testing, test passed, test failed (with reason), saving.
 
 ### Offline
-When the event stream is lost the top bar says "Reconnecting"; after a few seconds without it, "Offline". A banner under the top bar says "Can't reach Downstream. Retrying every few seconds. What you see is from HH:MM and stays read-only until it is back." The page is inert but not dimmed, running work loses its frost colour, the run bar shows "Last seen", and the queue sheet cannot open. Everything refreshes on its own when the daemon is back.
+When the event stream has been lost for a few seconds, the UI goes offline. A banner under the top bar says "Can't reach Downstream. Retrying every few seconds. What you see is from HH:MM and stays read-only until it is back." The page is inert but not dimmed, running work loses its frost colour, the run bar shows "Last seen", and the queue sheet cannot open. Everything refreshes on its own when the daemon is back.
 
 ### Global
 | Element | States |
 |---|---|
-| Connection | Connected, Reconnecting, Offline (dot and word) |
 | Toasts | Success (closes on its own), error (stays until closed), with an optional action |
 | Not found | Simple page with a link to Search |
 
