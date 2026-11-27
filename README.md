@@ -161,3 +161,8 @@ Tests never touch the real network: NNTP is faked with `internal/nntp/nntptest`,
 - [docs/search.md](docs/search.md): indexers, fan-out, dedupe, ranking
 - [DESIGN.md](DESIGN.md): the UI design system
 - [ROADMAP.md](ROADMAP.md): what is done and what is next
+
+## License
+
+Downstream is free software under the GNU General Public License, version 3
+or (at your option) any later version. See [LICENSE](LICENSE).
