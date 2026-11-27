@@ -29,12 +29,13 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 
 ## Reference
 
-Chosen sketches: `.impeccable/reference/d2-fjord.html` (dark) and `.impeccable/reference/d2-papier.html` (light). Both show the Search page only, with synthetic demo data. The D1 sketches `r5-graphite.html` and `r5-light.html` are the retired look.
+- Approved prototype (2026-11-27): `.impeccable/reference/d2-prototype/`, static HTML with synthetic demo data; `start.html` lists every screen and state in both themes. Built as D2 T1–T9 and checked against a running daemon in T10.
+- First sketches of the direction: `.impeccable/reference/d2-fjord.html` (dark) and `.impeccable/reference/d2-papier.html` (light), Search page only. The prototype supersedes them where they differ.
+- The D1 sketches of the retired terminal look were removed in D2 T10.
 
 ## Open
 
-- Queue with job detail, History, Settings, onboarding and login are not designed yet; neither are the phone layout and the motion.
-- `DESIGN.md` still describes the D1 terminal look. It is replaced at the end of D2 from the built UI.
-- The per-file segment strip from the Fjordkarte sketch (finished segments as depth tints) is a candidate for the job detail.
-- Albert Sans must be self-hosted in `web/` (font files, no npm package unless the owner approves one).
-- Whether an open job gets its own navigation entry, and whether the file list of a release can be shown before grabbing (it needs the NZB, which counts against indexer limits).
+- `DESIGN.md` and its sidecar `.impeccable/design.json` still describe the D1 look. They are rewritten from the built UI in D2 T10b.
+- Whether the file list of a release can be shown before grabbing. It needs the NZB, which counts against indexer limits; not built in D2 and not scheduled.
+
+Settled during D2, kept here so they are not reopened: the other screens, the phone layout and the motion are in the prototype; Albert Sans is self-hosted in `web/src/assets/fonts/`; an open job is a column of the Queue page (`/queue/$jobId`) and a finished one an inline panel in History, with no navigation entry of its own; the per-file segment strip is not in D2 (under "Later" in `ROADMAP.md`).
