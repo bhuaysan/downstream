@@ -65,13 +65,14 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
     stateKind = 'paused'
     stateWord = 'Paused'
     stateLine = 'All downloads'
-    speed = <Speed value={formatSpeed(0)} line="Queue paused" />
+    speed = <Speed value={formatSpeed(0)} line="Queue paused" limit={status.speedLimit} />
   } else {
     ;[stateKind, stateWord] = jobStateWord(cur, paused)
     stateLine = runLine(cur)
     speed = (
       <Speed
         value={formatSpeed(status.speed)}
+        limit={status.speedLimit}
         line={
           status.etaSeconds !== null ? `Queue done in ${formatDuration(status.etaSeconds)}` : ''
         }
@@ -143,7 +144,8 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
         <small className="mt-0.5 block truncate text-small text-mute">{stateLine}</small>
       </div>
 
-      <div className="min-w-0">
+      {/* A grabbed release lands here when the summary is hidden (useFlight). */}
+      <div data-flight-target="now" className="min-w-0">
         {now}
         <small className="mt-1 hidden truncate text-label text-mute max-[759px]:block">
           {stateWord} · {stateLine}
@@ -153,6 +155,7 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
       <div className="ml-4 whitespace-nowrap max-[759px]:hidden">{speed}</div>
 
       <div
+        data-flight-target="summary"
         className={cn(
           'mx-2 text-small whitespace-nowrap text-ink-2 max-[1099px]:hidden',
           !status && 'invisible',
@@ -199,10 +202,23 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
   )
 }
 
-function Speed({ value, line }: { value: string; line: string }) {
+// The speed, with the limit beside it when one is set (it links to where
+// it is changed), and the line under it.
+function Speed(props: { value: string; line: string; limit?: number | null }) {
+  const { value, line, limit = null } = props
   return (
     <>
       <b className="text-title font-medium text-ink">{value}</b>
+      {limit !== null && (
+        <Link
+          to="/settings/$section"
+          params={{ section: 'downloads' }}
+          title="Change the speed limit"
+          className="ml-2 text-small text-mute underline decoration-hair underline-offset-3 hover:text-ink hover:decoration-current"
+        >
+          limit {formatSpeed(limit)}
+        </Link>
+      )}
       {line && <small className="mt-0.5 block text-small text-mute">{line}</small>}
     </>
   )
