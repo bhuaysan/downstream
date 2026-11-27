@@ -1,12 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+} from 'react'
 
 interface Props<T> {
   items: readonly T[]
   rowKey: (item: T) => string
-  /** Must return exactly one `<tr>`. */
+  /** Must return exactly one `<li>`. */
   renderRow: (item: T) => ReactNode
-  /** Columns of the table, for the spacer rows. */
-  colSpan: number
   /** Key of the focused row; it is scrolled into view when it changes. */
   activeKey: string | null
   /** Lists up to this length render every row. */
@@ -17,7 +22,7 @@ interface Props<T> {
   overscan?: number
 }
 
-/** The part of the list that is on screen, in px from the top of the tbody. */
+/** The part of the list that is on screen, in px from the top of the list. */
 interface View {
   top: number
   height: number
@@ -50,8 +55,10 @@ function scrollBy(scroller: HTMLElement | null, delta: number): void {
 }
 
 /** The rendered item rows, without the spacers. */
-function itemRows(body: HTMLTableSectionElement): HTMLTableRowElement[] {
-  return Array.from(body.rows).filter((r) => !r.hasAttribute('data-spacer'))
+function itemRows(body: HTMLUListElement): HTMLElement[] {
+  return Array.from(body.children).filter(
+    (r): r is HTMLElement => r instanceof HTMLElement && !r.hasAttribute('data-spacer'),
+  )
 }
 
 /** Index of the row that contains y: offsets[i] <= y < offsets[i + 1], clamped to the list. */
@@ -70,19 +77,29 @@ function rowAt(offsets: readonly number[], y: number): number {
 }
 
 /**
- * The `<tbody>` of a table that may hold hundreds of rows. Up to
+ * A `<ul>` that may hold hundreds of rows. Up to
  * `windowAbove` items it renders every row. Above that it renders only the
  * rows in the scroll container's viewport plus `overscan` on each side, with
- * a spacer row above and below that stands in for the rest. Rows are
+ * a spacer item above and below that stands in for the rest. Rows are
  * measured as they render (names wrap, phones show fewer columns); rows
  * never rendered count with the average measured height.
  */
-export function WindowedRows<T>(props: Props<T>) {
-  const { items, rowKey, renderRow, colSpan, activeKey } = props
-  const { windowAbove = 100, estimate = 37, overscan = 8 } = props
+export function WindowedList<T>(
+  props: Props<T> & Omit<HTMLAttributes<HTMLUListElement>, 'children'>,
+) {
+  const {
+    items,
+    rowKey,
+    renderRow,
+    activeKey,
+    windowAbove = 100,
+    estimate = 96,
+    overscan = 8,
+    ...rest
+  } = props
   const windowed = items.length > windowAbove
 
-  const bodyRef = useRef<HTMLTableSectionElement>(null)
+  const bodyRef = useRef<HTMLUListElement>(null)
   const scrollerRef = useRef<HTMLElement | null>(null)
   const [view, setView] = useState<View>({ top: 0, height: window.innerHeight })
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(new Map())
@@ -237,17 +254,13 @@ export function WindowedRows<T>(props: Props<T>) {
   }, [activeKey])
 
   const spacer = (height: number, key: string) =>
-    height > 0 ? (
-      <tr key={key} aria-hidden="true" data-spacer="" style={{ height }}>
-        <td colSpan={colSpan} className="p-0" />
-      </tr>
-    ) : null
+    height > 0 ? <li key={key} aria-hidden="true" data-spacer="" style={{ height }} /> : null
 
   return (
-    <tbody ref={bodyRef}>
+    <ul ref={bodyRef} {...rest}>
       {spacer(offsets[start] ?? 0, 'spacer-top')}
       {items.slice(start, end).map(renderRow)}
       {spacer(total - (offsets[end] ?? total), 'spacer-bottom')}
-    </tbody>
+    </ul>
   )
 }

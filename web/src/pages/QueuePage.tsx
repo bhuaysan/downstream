@@ -1,23 +1,26 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { useRef, useState, type JSX } from 'react'
+import { useCallback, useState, type JSX } from 'react'
 
 import { ApiError } from '../api/client'
 import { useCategories, useQueue, useStatus } from '../api/queries'
 import type { Category, Job } from '../api/types'
 import { useConnection } from '../api/useConnection'
-import { useAddNzbDialog } from '../components/addNzbContext'
 import { DeleteJobsDialog } from '../components/DeleteJobsDialog'
-import { JobDetailDrawer } from '../components/JobDetailDrawer'
+import { currentJob, totals } from '../components/shell/jobView'
 import { useJobActions } from '../components/useJobActions'
 import { useQueuePause } from '../components/useQueuePause'
-import { BulkBar, QueueHeader } from './queue/QueueHeader'
-import { QueueTable } from './queue/QueueTable'
+import { cn } from '../lib/cn'
+import { formatBytes } from '../lib/format'
+import { BulkBar } from './queue/BulkBar'
+import { JobDetailPane } from './queue/JobDetailPane'
+import { JobList } from './queue/JobList'
 import {
-  PausedBanner,
+  EnginePausedNotice,
+  PausedNotice,
   QueueEmpty,
   QueueError,
   QueueSkeleton,
-  WarningBanners,
+  WarningNotices,
 } from './queue/QueueStates'
 import { useRowHandlers } from './queue/useRowHandlers'
 import { useStateFlash } from './queue/useStateFlash'
@@ -31,6 +34,10 @@ function jobIdFrom(pathname: string): string | null {
   return match?.[1] ? decodeURIComponent(match[1]) : null
 }
 
+// The Queue page of the D2 prototype (proto.js initQueue): the job list
+// beside the detail column. Below 1100 px the two take turns: /queue shows
+// the list, /queue/<id> the detail with a way back. On wide screens /queue
+// shows the running job's detail.
 export function QueuePage(): JSX.Element {
   const navigate = useNavigate()
   // Read from the pathname: the typed route API loops back through the router types.
@@ -40,14 +47,13 @@ export function QueuePage(): JSX.Element {
   const categories = useCategories()
   const pause = useQueuePause()
   const actions = useJobActions()
-  const addNzb = useAddNzbDialog()
   const offline = useConnection() === 'offline'
 
   const [focusedId, setFocusedId] = useState<string | null>(null)
+  const [focusRequest, setFocusRequest] = useState<string | null>(null)
   const [checkedIds, setCheckedIds] = useState<ReadonlySet<string>>(new Set())
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<Job[]>([])
-  const listRef = useRef<HTMLDivElement>(null)
 
   const jobs = queue.data?.jobs
   const flashing = useStateFlash(jobs)
@@ -55,7 +61,8 @@ export function QueuePage(): JSX.Element {
   const checked = new Set((jobs ?? []).filter((j) => checkedIds.has(j.id)).map((j) => j.id))
   const selected = (jobs ?? []).filter((j) => checked.has(j.id))
   const warnings = status.data?.warnings ?? []
-  const diskFull = warnings.some((w) => w.kind === 'disk-full')
+  const stopped = (jobs ?? []).filter((j) => j.state === 'paused' && j.pausedReason !== null)
+  const shownId = openId ?? currentJob(queue.data)?.id ?? jobs?.[0]?.id ?? null
   const resume = () => {
     pause.setPaused(false)
   }
@@ -64,6 +71,7 @@ export function QueuePage(): JSX.Element {
     jobs,
     actions,
     setFocusedId,
+    requestFocus: setFocusRequest,
     toggleChecked: (id) => {
       setCheckedIds((s) => {
         const next = new Set(s)
@@ -74,98 +82,139 @@ export function QueuePage(): JSX.Element {
       })
     },
     open: (job) => {
-      void navigate({ to: '/queue/$jobId', params: { jobId: job.id } })
+      void navigate({ to: '/queue/$jobId', params: { jobId: job.id }, replace: openId !== null })
     },
     setDeleting,
-    // The table scrolls the focused row into view itself.
-    focusList: () => {
-      listRef.current?.focus({ preventScroll: true })
-    },
   })
-  const resumeJob = (id: string) => {
-    const job = jobs?.find((j) => j.id === id)
-    if (job) {
-      void actions.setPaused([job], false)
+  const onFocused = useCallback(() => {
+    setFocusRequest(null)
+  }, [])
+
+  const backToList = (id: string | null) => {
+    void navigate({ to: '/queue' })
+    if (id !== null) {
+      setFocusedId(id)
+      setFocusRequest(id)
     }
   }
 
-  return (
-    <div className="flex flex-col gap-4 px-4 pt-5 pb-(--shell-bottom) md:px-6">
-      <h1 className="sr-only">Queue</h1>
-      <QueueHeader
-        jobs={jobs}
-        paused={paused}
-        disabled={offline || !status.data}
-        onTogglePaused={() => {
-          pause.setPaused(!paused)
-        }}
-        onAdd={() => {
-          addNzb.open()
-        }}
-      />
-      <WarningBanners
-        warnings={warnings}
-        paused={paused}
-        onResume={resume}
-        jobIds={jobs?.map((j) => j.id)}
-        onResumeJob={resumeJob}
-        disabled={offline}
-      />
-      {paused && !diskFull && <PausedBanner onResume={resume} disabled={offline} />}
+  if (jobs?.length === 0) {
+    return <QueueEmpty disabled={offline} />
+  }
 
-      {jobs === undefined ? (
-        queue.isError ? (
-          <QueueError
-            unreachable={queue.error instanceof ApiError && queue.error.status === 0}
-            message={queue.error.message}
-            onRetry={() => {
-              void queue.refetch()
-            }}
-          />
-        ) : (
-          <QueueSkeleton />
-        )
-      ) : jobs.length === 0 ? (
-        <QueueEmpty disabled={offline} />
-      ) : (
-        <div className="flex flex-col gap-3">
-          {selected.length > 0 && (
-            <BulkBar
-              selected={selected}
+  const t = totals(jobs ?? [])
+  return (
+    <div className="grid flex-1 grid-cols-[minmax(0,600px)_minmax(0,1fr)] items-start max-[1099px]:grid-cols-1">
+      <section
+        aria-labelledby="queue-title"
+        className={cn(
+          'min-w-0 self-stretch border-r border-hair px-8 pt-6 pb-(--shell-bottom)',
+          'max-[1099px]:border-r-0 max-[759px]:px-4 max-[759px]:pt-4',
+          openId !== null && 'max-[1099px]:hidden',
+        )}
+      >
+        <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <h1 id="queue-title" className="text-title text-ink">
+            Queue
+          </h1>
+          {jobs && (
+            <span className="text-small text-mute">
+              {String(t.active)} active · {String(t.waiting)} waiting ·{' '}
+              {formatBytes(status.data?.queueLeftBytes ?? 0)} left
+            </span>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 [&:not(:empty)]:mb-3">
+          <WarningNotices warnings={warnings} />
+          {paused && <PausedNotice onResume={resume} disabled={offline} />}
+          {stopped.map((job) => (
+            <EnginePausedNotice
+              key={job.id}
+              job={job}
               disabled={offline}
-              onPause={() => void actions.setPaused(selected, true)}
-              onResume={() => void actions.setPaused(selected, false)}
-              onTop={() => void actions.moveToTop(selected)}
-              onDelete={() => {
-                setDeleting(selected)
-              }}
-              onClear={() => {
-                setCheckedIds(new Set())
+              onResume={() => void actions.setPaused([job], false)}
+            />
+          ))}
+        </div>
+
+        {jobs === undefined ? (
+          queue.isError ? (
+            <QueueError
+              unreachable={queue.error instanceof ApiError && queue.error.status === 0}
+              message={queue.error.message}
+              onRetry={() => {
+                void queue.refetch()
               }}
             />
-          )}
-          <QueueTable
+          ) : (
+            <QueueSkeleton />
+          )
+        ) : (
+          <>
+            {selected.length > 0 && (
+              <BulkBar
+                selected={selected}
+                disabled={offline}
+                onPause={() => void actions.setPaused(selected, true)}
+                onResume={() => void actions.setPaused(selected, false)}
+                onTop={() => void actions.moveToTop(selected)}
+                onDelete={() => {
+                  setDeleting(selected)
+                }}
+                onClear={() => {
+                  setCheckedIds(new Set())
+                }}
+              />
+            )}
+            <JobList
+              jobs={jobs}
+              focusedId={focusedId}
+              focusRequest={focusRequest}
+              onFocused={onFocused}
+              openId={shownId}
+              openMark={openId !== null ? 'always' : 'wide'}
+              checked={checked}
+              flashing={flashing}
+              disabled={offline}
+              queuePaused={paused}
+              replace={openId !== null}
+              categories={categories.data ?? noCategories}
+              handlers={handlers}
+              menuFor={menuFor}
+              onMenu={setMenuFor}
+            />
+          </>
+        )}
+      </section>
+
+      <div
+        className={cn(
+          'min-w-0 px-8 pt-6 pb-(--shell-bottom) max-[759px]:px-4 max-[759px]:pt-4',
+          // Beside a long list the detail stays in view and scrolls on its own.
+          'min-[1100px]:sticky min-[1100px]:top-(--shell-top) min-[1100px]:max-h-[calc(100dvh-var(--shell-top))] min-[1100px]:overflow-y-auto min-[1100px]:overscroll-contain',
+          openId === null && 'max-[1099px]:hidden',
+        )}
+      >
+        {shownId !== null && jobs && (
+          <JobDetailPane
+            jobId={shownId}
+            queueJob={jobs.find((j) => j.id === shownId)}
             jobs={jobs}
             queuePaused={paused}
-            focusedId={focusedId}
-            checked={checked}
-            flashing={flashing}
             disabled={offline}
-            categories={categories.data ?? noCategories}
-            handlers={handlers}
-            menuFor={menuFor}
-            onMenu={setMenuFor}
-            containerRef={listRef}
+            onBack={() => {
+              backToList(openId)
+            }}
+            onDeleted={() => {
+              const index = jobs.findIndex((j) => j.id === shownId)
+              const rest = jobs.filter((j) => j.id !== shownId)
+              const next = rest[index] ?? rest.at(-1)
+              backToList(next?.id ?? null)
+            }}
           />
-        </div>
-      )}
+        )}
+      </div>
 
-      <JobDetailDrawer
-        jobId={openId}
-        onClose={() => {
-          void navigate({ to: '/queue' })
-        }}
-      />
       <DeleteJobsDialog
         jobs={offline ? [] : deleting}
         onClose={() => {
@@ -174,6 +223,7 @@ export function QueuePage(): JSX.Element {
         onConfirm={(deleteFiles) => {
           const targets = deleting
           setDeleting([])
+          setCheckedIds(new Set())
           void actions.remove(targets, deleteFiles)
         }}
       />

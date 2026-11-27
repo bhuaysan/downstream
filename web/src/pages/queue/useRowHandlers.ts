@@ -8,10 +8,10 @@ interface Deps {
   jobs: Job[] | undefined
   actions: ReturnType<typeof useJobActions>
   setFocusedId: (id: string) => void
+  requestFocus: (id: string) => void
   toggleChecked: (id: string) => void
   open: (job: Job) => void
   setDeleting: (jobs: Job[]) => void
-  focusList: () => void
 }
 
 /**
@@ -28,7 +28,10 @@ export function useRowHandlers(deps: Deps): RowHandlers {
     () => ({
       onFocus: (id) => {
         latest.current.setFocusedId(id)
-        latest.current.focusList()
+      },
+      onFocusRow: (id) => {
+        latest.current.setFocusedId(id)
+        latest.current.requestFocus(id)
       },
       onCheck: (id) => {
         latest.current.toggleChecked(id)

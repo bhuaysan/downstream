@@ -1,65 +1,69 @@
-import { useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 
-import type { StatusWarning, WarningKind } from '../../api/types'
+import type { Job, StatusWarning, WarningKind } from '../../api/types'
 import { useAddNzbDialog } from '../../components/addNzbContext'
 import { Button } from '../../components/ui/Button'
-import { EmptyState } from '../../components/ui/EmptyState'
-import { Icon } from '../../components/ui/Icon'
+import { buttonClasses } from '../../components/ui/buttonClasses'
+import { Notice } from '../../components/ui/Notice'
 import { Skeleton } from '../../components/ui/Skeleton'
+import type { StateKind } from '../../components/ui/State'
+import { breakName } from '../../lib/breakName'
 
 export function QueueSkeleton() {
   return (
-    <div
-      className="flex flex-col gap-3 rounded-surface border border-hair p-3"
-      aria-busy="true"
-      aria-label="Loading the queue"
-    >
+    <div aria-busy="true" aria-label="Loading the queue" className="flex flex-col">
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex items-center gap-4">
-          <Skeleton className="h-3.5 w-4" />
-          <Skeleton className="h-3.5 flex-1" />
-          <Skeleton className="h-3.5 w-20" />
-          <Skeleton className="hidden h-1.5 w-32 md:block" />
-          <Skeleton className="hidden h-3.5 w-24 sm:block" />
+        <div key={i} className="flex flex-col gap-2.5 border-t border-rise py-4">
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-2 w-full" />
+          <Skeleton className="h-3 w-1/2" />
         </div>
       ))}
     </div>
   )
 }
 
+// The empty queue (proto.js initQueue, no jobs): a side column that says so
+// and a drop zone. Files dropped anywhere on the page are added by the
+// shell's drop overlay; the zone says where they can go.
 export function QueueEmpty({ disabled }: { disabled: boolean }) {
-  const navigate = useNavigate()
   const addNzb = useAddNzbDialog()
   return (
-    <EmptyState
-      icon="upload"
-      title="The queue is empty"
-      actions={
-        <>
-          <Button
-            variant="primary"
-            icon="plus"
-            shortcut="a"
-            disabled={disabled}
-            onClick={() => {
-              addNzb.open()
-            }}
-          >
-            Add NZB
-          </Button>
-          <Button
-            icon="search"
-            onClick={() => {
-              void navigate({ to: '/' })
-            }}
-          >
-            Go to search
-          </Button>
-        </>
-      }
-    >
-      Drop NZB files here, paste a link, or search for something.
-    </EmptyState>
+    <div className="grid flex-1 grid-cols-[288px_minmax(0,1fr)] max-[759px]:grid-cols-1">
+      <aside
+        aria-label="Queue"
+        className="border-r border-hair px-8 pt-6 max-[759px]:border-r-0 max-[759px]:px-4 max-[759px]:pt-4"
+      >
+        <h2 className="text-title text-ink">Queue</h2>
+        <p className="mt-2 text-small text-mute">Nothing to download.</p>
+      </aside>
+      <section
+        aria-label="Add something"
+        className="px-8 pt-6 pb-(--shell-bottom) max-[759px]:px-4 max-[759px]:pt-4"
+      >
+        <div className="grid min-h-60 place-items-center gap-3 rounded-surface border border-dashed border-hair p-8 text-center text-mute max-[759px]:p-5">
+          <div>
+            <h3 className="text-title text-ink">
+              Drop NZB files here, paste a link, or search for something
+            </h3>
+            <p className="mt-1.5 text-small">New jobs start right away.</p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button
+              disabled={disabled}
+              onClick={() => {
+                addNzb.open()
+              }}
+            >
+              Add NZB
+            </Button>
+            <Link to="/" className={buttonClasses('outline')}>
+              Go to Search
+            </Link>
+          </div>
+        </div>
+      </section>
+    </div>
   )
 }
 
@@ -69,147 +73,124 @@ export function QueueError(props: {
   unreachable: boolean
   onRetry: () => void
 }) {
-  const { message, unreachable, onRetry } = props
   return (
-    <div
+    <Notice
+      state="failed"
+      title="Queue not loaded"
       role="alert"
-      className="flex flex-wrap items-center gap-3 rounded-surface border border-fail/40 bg-fail/10 px-4 py-3 text-small"
+      actions={
+        <Button size="sm" icon="retry" onClick={props.onRetry}>
+          Try again
+        </Button>
+      }
     >
-      <Icon name="alert" size={14} className="text-fail" />
-      {unreachable ? (
-        <span>
-          {message} <span className="text-mute">The queue loads once the connection is back.</span>
-        </span>
-      ) : (
-        <span>The queue could not be loaded: {message}</span>
-      )}
-      <Button size="sm" icon="retry" onClick={onRetry}>
-        Try again
-      </Button>
-    </div>
+      {props.unreachable
+        ? `${props.message} The queue loads once the connection is back.`
+        : props.message}
+    </Notice>
   )
 }
 
-export function PausedBanner({ onResume, disabled }: { onResume: () => void; disabled: boolean }) {
+export function PausedNotice({ onResume, disabled }: { onResume: () => void; disabled: boolean }) {
   return (
-    <div
+    <Notice
+      state="paused"
+      title="All downloads are paused"
       role="status"
-      className="flex flex-wrap items-center gap-3 rounded-surface border border-wait/40 bg-wait/10 px-4 py-2.5 text-small"
+      actions={
+        <Button size="sm" icon="play" disabled={disabled} onClick={onResume}>
+          Resume
+        </Button>
+      }
     >
-      <Icon name="pause" size={14} className="text-wait" />
-      <span>All downloads paused. Jobs keep their own state until you resume.</span>
-      <Button size="sm" icon="play" shortcut="p" disabled={disabled} onClick={onResume}>
-        Resume
-      </Button>
-    </div>
+      Jobs keep their place. Post-processing goes on.
+    </Notice>
   )
 }
 
-const followUp: Record<WarningKind, { text: string; settings: boolean; severe: boolean }> = {
-  'disk-full': {
-    text: 'Downstream paused the queue so nothing is lost. Free some space, then resume.',
-    settings: false,
-    severe: true,
-  },
-  'disk-low': {
-    text: 'Downloads keep running. Free some space before the queue grows.',
-    settings: false,
-    severe: false,
-  },
-  'no-server': {
-    text: 'Nothing can download until a server is added.',
-    settings: true,
-    severe: true,
-  },
-  'server-login-failed': {
-    text: 'Check the username and password in Settings.',
-    settings: true,
-    severe: false,
-  },
-  'server-unreachable': {
-    text: 'Downstream keeps trying. If it stays down, check the host in Settings.',
-    settings: true,
-    severe: false,
-  },
-  'job-paused': {
-    text: 'Check the files of the job, then resume it.',
-    settings: false,
-    severe: false,
-  },
-}
-
-/** Warnings from the status stream: what happened, what Downstream did, what to do. */
-export function WarningBanners(props: {
-  warnings: StatusWarning[]
-  paused: boolean
-  onResume: () => void
-  /** Jobs in the queue, so a job-paused warning only offers "Resume job" for a job that is there. */
-  jobIds: string[] | undefined
-  onResumeJob: (id: string) => void
-  disabled: boolean
-}) {
-  const navigate = useNavigate()
+/** One notice per job the engine paused on its own (Job.pausedReason). */
+export function EnginePausedNotice(props: { job: Job; disabled: boolean; onResume: () => void }) {
   return (
-    <>
-      {props.warnings.map((w) => {
-        const info = followUp[w.kind]
-        const pausedJob =
-          w.kind === 'job-paused' && w.subjectId !== null && props.jobIds?.includes(w.subjectId)
-            ? w.subjectId
-            : null
-        const tone = info.severe ? 'border-fail/40 bg-fail/10' : 'border-wait/40 bg-wait/10'
-        return (
-          <div
-            key={`${w.kind}-${w.subjectId ?? ''}`}
-            role={info.severe ? 'alert' : 'status'}
-            className={`flex flex-wrap items-start gap-x-3 gap-y-2 rounded-surface border px-4 py-2.5 text-small ${tone}`}
-          >
-            <Icon
-              name="alert"
-              size={14}
-              className={`mt-[3px] shrink-0 ${info.severe ? 'text-fail' : 'text-wait'}`}
-            />
-            {/* Release names have no spaces: let them break anywhere, and push
-                the buttons onto their own line on narrow screens. */}
-            <span className="min-w-0 flex-1 basis-56 wrap-anywhere">
-              {w.message} <span className="text-mute">{info.text}</span>
-            </span>
-            {w.kind === 'disk-full' && props.paused && (
-              <Button
-                size="sm"
-                icon="play"
-                shortcut="p"
-                disabled={props.disabled}
-                onClick={props.onResume}
-              >
-                Resume
-              </Button>
-            )}
-            {pausedJob !== null && (
-              <Button
-                size="sm"
-                icon="play"
-                disabled={props.disabled}
-                onClick={() => {
-                  props.onResumeJob(pausedJob)
-                }}
-              >
-                Resume job
-              </Button>
-            )}
-            {info.settings && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  void navigate({ to: '/settings' })
-                }}
-              >
-                Open Settings
-              </Button>
-            )}
-          </div>
-        )
-      })}
-    </>
+    <Notice
+      state="paused"
+      title="Paused by Downstream"
+      role="status"
+      actions={
+        <Button size="sm" icon="play" disabled={props.disabled} onClick={props.onResume}>
+          Resume job
+        </Button>
+      }
+    >
+      <span className="[overflow-wrap:anywhere]">
+        {breakName(props.job.name)}: {props.job.pausedReason}
+      </span>
+    </Notice>
   )
+}
+
+const words: Record<Exclude<WarningKind, 'job-paused'>, [StateKind, string, string]> = {
+  'disk-full': ['failed', 'Disk almost full', 'Free some space, then resume.'],
+  'disk-low': [
+    'waiting',
+    'Disk space low',
+    'Downloads keep running. Free some space before the queue grows.',
+  ],
+  'server-login-failed': [
+    'waiting',
+    'Server login failed',
+    'Check the username and password in Settings.',
+  ],
+  'server-unreachable': ['waiting', 'Server unreachable', 'Downstream keeps trying.'],
+  'no-server': ['waiting', 'No news server', 'Nothing can download until a server is added.'],
+}
+
+// The run bar's order (components/shell/RunBar.tsx): it shows the first
+// two and sends the rest here, so this lists only those.
+const order: WarningKind[] = [
+  'disk-full',
+  'server-login-failed',
+  'server-unreachable',
+  'no-server',
+  'disk-low',
+  'job-paused',
+]
+const inRunBar = 2
+
+/**
+ * The status warnings the run bar has no room for, most severe first.
+ * Job-paused warnings show as the job's own notice instead.
+ */
+export function WarningNotices({ warnings }: { warnings: StatusWarning[] }) {
+  const list = [...warnings]
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+    .slice(inRunBar)
+    .filter((w) => w.kind !== 'job-paused')
+  return list.map((w, i) => {
+    if (w.kind === 'job-paused') {
+      return null
+    }
+    const [state, title, next] = words[w.kind]
+    const settings = w.kind === 'disk-full' || w.kind === 'disk-low' ? 'paths' : 'servers'
+    return (
+      <Notice
+        key={`${w.kind}-${w.subjectId ?? String(i)}`}
+        state={state}
+        title={title}
+        role={w.kind === 'disk-full' ? 'alert' : 'status'}
+        actions={
+          <Link
+            to="/settings/$section"
+            params={{ section: settings }}
+            className={buttonClasses('secondary', 'sm')}
+          >
+            Open Settings
+          </Link>
+        }
+      >
+        <span className="[overflow-wrap:anywhere]">
+          {w.message} <span className="text-mute">{next}</span>
+        </span>
+      </Notice>
+    )
+  })
 }
