@@ -125,6 +125,9 @@ function ShellLayout() {
       >
         <Outlet />
       </main>
+      {/* The floor: page ground from the window bottom to 12 px above the run
+          bar, so the page ends above the bar instead of running under it. */}
+      <div aria-hidden className="fixed inset-x-0 bottom-0 z-[31] h-(--runbar-clear) bg-page" />
       <QueueSheet />
       <RunBar
         ref={runbar}

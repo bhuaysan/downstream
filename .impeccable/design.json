@@ -608,11 +608,6 @@
         "note": "max-[759px]: / min-[760px]:. Tab bar, run bar above it, stacked side columns."
       },
       {
-        "name": "connection-word",
-        "value": "760px-999px",
-        "note": "The connection word in the top bar is screen-reader only in this range."
-      },
-      {
         "name": "section-icons",
         "value": "919px",
         "note": "Below 920 px the top bar's section icons hide."
@@ -621,11 +616,6 @@
         "name": "wide",
         "value": "1099px",
         "note": "max-[1099px]: / min-[1100px]:. Run bar drops the queue summary and limit link; History category under the name; Queue list or detail."
-      },
-      {
-        "name": "top-bar-free-space",
-        "value": "1279px",
-        "note": "Below 1280 px the top bar drops the free-space figure."
       },
       {
         "name": "editor-grid",
@@ -730,7 +720,7 @@
     "rules": [
       {
         "name": "The Layout Contract Rule",
-        "body": "`<main id=\"main\">` is a flex column without padding (`flex min-h-[calc(100dvh-var(--shell-top))] flex-col`). Each page sets its own padding: 32 px horizontally and 24 px on top (`px-8 pt-6`), 16 px on the phone (`max-[759px]:px-4 max-[759px]:pt-4`), and ends every scrolling column with `pb-(--shell-bottom)` so the run bar never covers the last line. Anything sticky at the bottom sits at `bottom-[var(--runbar-clear)]` (today the toast region). A side column is a page grid `grid-cols-[288px_minmax(0,1fr)]` with one `border-r border-hair`, sticky at `top-(--shell-top)`; when it is taller than the window (search filters, history filters, the queue's job detail) it may scroll on its own inside `max-h-[calc(100dvh-var(--shell-top))]`, but the window is the main scroller and there is no inner page scroll container. Offline, `<main>` is `inert` and its content keeps full contrast; it is not dimmed.",
+        "body": "`<main id=\"main\">` is a flex column without padding (`flex min-h-[calc(100dvh-var(--shell-top))] flex-col`). Each page sets its own padding: 32 px horizontally and 24 px on top (`px-8 pt-6`), 16 px on the phone (`max-[759px]:px-4 max-[759px]:pt-4`), and ends every scrolling column with `pb-(--shell-bottom)` so the run bar never covers the last line. The shell lays a floor of `bg-page` from the window bottom up to `--runbar-clear` (z 31, over the page and the top bar, under the queue sheet), so the page visibly ends 12 px above the run bar and nothing scrolls under it. Anything sticky at the bottom sits at `bottom-[var(--runbar-clear)]` (today the toast region). A side column is a page grid `grid-cols-[288px_minmax(0,1fr)]` with one `border-r border-hair`, sticky at `top-(--shell-top)`; when it is taller than the window (search filters, history filters, the queue's job detail) it may scroll on its own inside `max-h-[calc(100dvh-var(--shell-top))]`, but the window is the main scroller and there is no inner page scroll container. Offline, `<main>` is `inert` and its content keeps full contrast; it is not dimmed.",
         "section": "overview"
       },
       {
@@ -740,7 +730,7 @@
       },
       {
         "name": "The 760 Rule",
-        "body": "The phone breakpoint is 760 px, written `max-[759px]:` and `min-[760px]:`. Tailwind's `sm:` / `md:` / `lg:` are not the system's breakpoints. The steps as built:\n- below 760: phone. The top bar keeps wordmark, connection and an icon-only Add NZB; sections move to the 60 px `TabBar`; the theme choice lives in Settings; the run bar shows pause, the job with a one-line state, and an icon opener; side columns stack or become bottom sheets.\n- below 1100 (`max-[1099px]:` / `min-[1100px]:`): the run bar drops the queue summary and the \"limit X\" link; History moves the category under the name; the Queue page switches from list beside detail to list or detail; the top bar grid becomes `auto 1fr auto`; secondary table columns in Settings hide.\n- below 1280: the top bar drops the free-space figure.\n- 760 to 999: the connection word becomes screen-reader only (`min-[760px]:max-[999px]:sr-only`); the shape stays, and the phone bar shows the word again.\n- below 920: the section icons in the top bar's segmented navigation hide.",
+        "body": "The phone breakpoint is 760 px, written `max-[759px]:` and `min-[760px]:`. Tailwind's `sm:` / `md:` / `lg:` are not the system's breakpoints. The steps as built:\n- below 760: phone. The top bar keeps the wordmark and an icon-only Add NZB; sections move to the 60 px `TabBar`; the theme choice lives in Settings; the run bar shows pause, the job with a one-line state, and an icon opener; side columns stack or become bottom sheets.\n- below 1100 (`max-[1099px]:` / `min-[1100px]:`): the run bar drops the queue summary and the \"limit X\" link; History moves the category under the name; the Queue page switches from list beside detail to list or detail; the top bar grid becomes `auto 1fr auto`; secondary table columns in Settings hide.\n- below 920: the section icons in the top bar's segmented navigation hide.",
         "section": "overview"
       },
       {

@@ -11,7 +11,7 @@ import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { State, type StateKind } from '../ui/State'
 import { Band } from './Band'
-import { bandValue, currentJob, isRunning, jobStateWord, runLine, totals } from './jobView'
+import { activeSummary, bandValue, currentJob, isRunning, jobStateWord, runLine, totals } from './jobView'
 import { sortWarnings, warningsInRunBar } from './warningOrder'
 import { useSheet } from './sheetContext'
 
@@ -161,7 +161,7 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
           !status && 'invisible',
         )}
       >
-        {String(t.active)} active · {String(t.waiting)} waiting
+        {activeSummary(t)}
         <small className="mt-0.5 block text-small text-mute">
           {formatBytes(status?.queueLeftBytes ?? 0)} left
         </small>
