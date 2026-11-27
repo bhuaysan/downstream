@@ -194,16 +194,19 @@
 
 /* An inline detail or editor opening under its row: it is uncovered from the top with a
    clip, so nothing animates its height. The clip reaches 8 px past the box so focus rings
-   at the edge are never cut off. The clip stays after the reveal, so a popover placed
-   inside must not reach more than 8 px past the box (none does today). */
+   at the edge are never cut off. It is an animation, not a transition, so no clip is left
+   on the element afterwards and a menu inside can reach past the box. */
 @utility enter-reveal {
-  clip-path: inset(-8px);
-  transition-property: opacity, clip-path;
-  transition-duration: var(--motion-slow);
-  transition-timing-function: var(--ease-out);
-  @starting-style {
+  animation: reveal var(--motion-slow) var(--ease-out);
+}
+
+@keyframes reveal {
+  from {
     opacity: 0;
     clip-path: inset(-8px -8px 100% -8px);
+  }
+  to {
+    clip-path: inset(-8px);
   }
 }
 
@@ -222,6 +225,15 @@
     min-height: 100dvh;
     font-size: var(--text-body);
     line-height: var(--text-body--line-height);
+  }
+
+  /* No monospace anywhere: file names and keys in running text keep Albert Sans
+     (Tailwind's preflight would give these elements the system mono face). */
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: inherit;
   }
 
   h1,
