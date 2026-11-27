@@ -720,8 +720,8 @@ func newForgetFixture(t *testing.T) forgetFixture {
 	for _, j := range []store.Job{failed, other} {
 		files := jobFiles(t, st, j.ID)
 		err := st.SaveProgress(t.Context(), store.Progress{Files: []store.FileProgress{
-			{FileID: files[0].ID, FileSize: 650, Done: files[0].Done, Missing: files[0].Missing, Damaged: 2},
-			{FileID: files[1].ID, FileSize: 1300, Done: files[1].Done, Missing: files[1].Missing, Damaged: 1},
+			{FileID: files[0].ID, FileSize: 650, Done: files[0].Done, Missing: files[0].Missing, Damaged: 2, Complete: true},
+			{FileID: files[1].ID, FileSize: 1300, Done: files[1].Done, Missing: files[1].Missing, Damaged: 1, Complete: true},
 		}})
 		if err != nil {
 			t.Fatalf("SaveProgress damaged counts of %s: %v", j.Name, err)
@@ -741,6 +741,8 @@ func checkProgressKept(t *testing.T, st *store.Store, j store.Job) {
 	wantDone := []store.Bitmap{bitmapOf(10, 0, 1, 2, 5), bitmapOf(20, 0, 1)}
 	wantMissing := []store.Bitmap{bitmapOf(10, 3, 4), bitmapOf(20, 7)}
 	wantDamaged := []int{2, 1}
+	wantFileSize := []int64{650, 1300}
+	wantHeldBack := []bool{false, true}
 	for i, f := range files {
 		if !slices.Equal(f.Done, wantDone[i]) {
 			t.Errorf("job %s file %d Done = %v, want %v", j.Name, i, f.Done, wantDone[i])
@@ -751,6 +753,15 @@ func checkProgressKept(t *testing.T, st *store.Store, j store.Job) {
 		if f.Damaged != wantDamaged[i] {
 			t.Errorf("job %s file %d Damaged = %d, want %d", j.Name, i, f.Damaged, wantDamaged[i])
 		}
+		if !f.Complete {
+			t.Errorf("job %s file %d Complete = false, want true", j.Name, i)
+		}
+		if f.FileSize != wantFileSize[i] {
+			t.Errorf("job %s file %d FileSize = %d, want %d", j.Name, i, f.FileSize, wantFileSize[i])
+		}
+		if f.HeldBack != wantHeldBack[i] {
+			t.Errorf("job %s file %d HeldBack = %v, want %v", j.Name, i, f.HeldBack, wantHeldBack[i])
+		}
 	}
 	got, err := st.Job(t.Context(), j.ID)
 	if err != nil {
@@ -758,6 +769,9 @@ func checkProgressKept(t *testing.T, st *store.Store, j store.Job) {
 	}
 	if got.MissingArticles != 3 {
 		t.Errorf("job %s MissingArticles = %d, want 3", j.Name, got.MissingArticles)
+	}
+	if got.DoneBytes != 4000 {
+		t.Errorf("job %s DoneBytes = %d, want 4000", j.Name, got.DoneBytes)
 	}
 }
 
@@ -797,6 +811,16 @@ func TestForgetDownload(t *testing.T) {
 			if f.Damaged != 0 {
 				t.Errorf("file %d (%s): Damaged = %d, want 0", i, f.Name, f.Damaged)
 			}
+			// Coordinator decision: Complete false, FileSize unknown, HeldBack kept.
+			if f.Complete {
+				t.Errorf("file %d (%s): Complete = true, want false", i, f.Name)
+			}
+			if f.FileSize != 0 {
+				t.Errorf("file %d (%s): FileSize = %d, want 0 (unknown)", i, f.Name, f.FileSize)
+			}
+			if f.HeldBack != filesBefore[i].HeldBack {
+				t.Errorf("file %d (%s): HeldBack = %v, want unchanged %v", i, f.Name, f.HeldBack, filesBefore[i].HeldBack)
+			}
 			// jobs.go JobFile: "Done and Missing have Segments bits each"
 			// still holds, so a reload does not read short bitmaps.
 			if len(f.Done) != len(filesBefore[i].Done) || len(f.Missing) != len(filesBefore[i].Missing) {
@@ -806,13 +830,16 @@ func TestForgetDownload(t *testing.T) {
 		}
 	})
 
-	t.Run("the missing-article count of the job is cleared", func(t *testing.T) {
+	t.Run("the missing-article count and done bytes of the job are cleared", func(t *testing.T) {
 		j, err := st.Job(t.Context(), fx.failed.ID)
 		if err != nil {
 			t.Fatalf("Job: %v", err)
 		}
 		if j.MissingArticles != 0 {
 			t.Errorf("MissingArticles = %d, want 0", j.MissingArticles)
+		}
+		if j.DoneBytes != 0 {
+			t.Errorf("DoneBytes = %d, want 0", j.DoneBytes)
 		}
 	})
 
@@ -878,9 +905,9 @@ func TestForgetDownloadPersists(t *testing.T) {
 	st := openUnmanaged(t, fx.path)
 	defer func() { _ = st.Close() }()
 	for i, f := range jobFiles(t, st, fx.failed.ID) {
-		if f.Done.Count() != 0 || f.Missing.Count() != 0 || f.Damaged != 0 {
-			t.Errorf("file %d after reopen: done %d, missing %d, damaged %d, want all 0",
-				i, f.Done.Count(), f.Missing.Count(), f.Damaged)
+		if f.Done.Count() != 0 || f.Missing.Count() != 0 || f.Damaged != 0 || f.Complete || f.FileSize != 0 {
+			t.Errorf("file %d after reopen: done %d, missing %d, damaged %d, complete %v, file size %d, want all zero",
+				i, f.Done.Count(), f.Missing.Count(), f.Damaged, f.Complete, f.FileSize)
 		}
 	}
 	if _, err := st.JobNZB(t.Context(), fx.failed.ID); err != nil {
