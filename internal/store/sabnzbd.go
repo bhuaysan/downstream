@@ -16,6 +16,15 @@ const keySabnzbdKey = "sabnzbd_key"
 // hex characters from crypto/rand, stored in the settings table. Concurrent
 // first calls return the same key.
 func (s *Store) SabnzbdKey(ctx context.Context) (string, error) {
+	// A plain read first: every SABnzbd request asks for the key, and a
+	// write transaction would take SQLite's write lock each time.
+	var stored string
+	if err := s.getSetting(ctx, keySabnzbdKey, &stored); err != nil {
+		return "", fmt.Errorf("sabnzbd key: %w", err)
+	}
+	if stored != "" {
+		return stored, nil
+	}
 	key, err := newID()
 	if err != nil {
 		return "", fmt.Errorf("sabnzbd key: %w", err)
@@ -72,7 +81,7 @@ type SabnzbdHistoryFilter struct {
 
 // SabnzbdHistory returns the history entries that are not archived,
 // newest first (finished_at, then job id, both descending, as ListHistory),
-// filtered and paged by f. FailureOutput is not read. A negative Offset or
+// filtered and paged by f. FailureOutput is left empty. A negative Offset or
 // Limit is treated as 0.
 func (s *Store) SabnzbdHistory(ctx context.Context, f SabnzbdHistoryFilter) ([]HistoryEntry, error) {
 	where := []string{"h.archived_at IS NULL"}

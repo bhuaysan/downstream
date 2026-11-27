@@ -385,13 +385,14 @@ func (h *handlers) sabAddFile(w http.ResponseWriter, r *http.Request, req *sabRe
 		sabFailed(w, msgNoUpload)
 		return
 	}
+	fileName := nzbName(req.file.name)
 	name := nzbName(req.get("nzbname"))
 	if name == "" {
-		name = nzbName(req.file.name)
+		name = fileName
 	}
 	item := h.addRequest(r.Context(), req.file.name, engine.AddRequest{
 		Name:     name,
-		FileName: req.file.name,
+		FileName: fileName,
 		Data:     req.file.data,
 		Category: cat.Name,
 		Paused:   paused,
@@ -454,8 +455,21 @@ func (h *handlers) sabAddParams(ctx context.Context, req *sabRequest) (cat store
 	case "", "*", "default", "none":
 		cat, err = h.deps.Store.DefaultCategory(ctx)
 	default:
-		cat, err = h.deps.Store.CategoryByName(ctx, name)
-		if errors.Is(err, store.ErrNotFound) {
+		// Resolved here, not by the store: its NOCASE collation folds ASCII
+		// only, while the labels the API shows use Unicode lower-casing.
+		var cats []store.Category
+		cats, err = h.deps.Store.ListCategories(ctx)
+		if err != nil {
+			break
+		}
+		found := false
+		for _, c := range cats {
+			if !c.IsDefault && sabnzbdCategoryName(c) == strings.ToLower(name) {
+				cat, found = c, true
+				break
+			}
+		}
+		if !found {
 			return store.Category{}, false, fmt.Sprintf("Unknown category %s. Create it in Downstream under Settings, Categories.", name)
 		}
 	}
@@ -486,6 +500,8 @@ type sabCategories struct {
 	filter map[string]bool
 	// defaultName is the name of the Default category.
 	defaultName string
+	// stored maps an API label to the stored category name.
+	stored map[string]string
 }
 
 func (h *handlers) sabCategoryFilter(ctx context.Context, req *sabRequest) (sabCategories, error) {
@@ -493,7 +509,14 @@ func (h *handlers) sabCategoryFilter(ctx context.Context, req *sabRequest) (sabC
 	if err != nil {
 		return sabCategories{}, fmt.Errorf("default category: %w", err)
 	}
-	c := sabCategories{filter: map[string]bool{}, defaultName: def.Name}
+	cats, err := h.deps.Store.ListCategories(ctx)
+	if err != nil {
+		return sabCategories{}, fmt.Errorf("list categories: %w", err)
+	}
+	c := sabCategories{filter: map[string]bool{}, defaultName: def.Name, stored: map[string]string{}}
+	for _, cat := range cats {
+		c.stored[sabnzbdCategoryName(cat)] = cat.Name
+	}
 	for _, part := range strings.Split(req.vals.Get("category"), ",") {
 		if part = strings.ToLower(strings.TrimSpace(part)); part != "" {
 			c.filter[part] = true
@@ -520,6 +543,8 @@ func (c sabCategories) names() []string {
 	for f := range c.filter {
 		if f == "*" {
 			f = c.defaultName
+		} else if n, ok := c.stored[f]; ok {
+			f = n
 		}
 		out = append(out, f)
 	}
@@ -630,12 +655,23 @@ func (h *handlers) sabQueueDelete(w http.ResponseWriter, r *http.Request, req *s
 		case err == nil:
 			removed = append(removed, id)
 		case errors.Is(err, engine.ErrNotFound), errors.Is(err, engine.ErrInvalidState):
+		case deleteFiles && h.jobRemoved(r.Context(), id):
+			// DeleteJob removes the job first and its files after; only the
+			// second step failed.
+			h.log.WarnContext(r.Context(), "sabnzbd: job removed, its files were not", "job", id, "error", err)
+			removed = append(removed, id)
 		default:
 			h.sabInternal(w, r, fmt.Errorf("delete job %s: %w", id, err))
 			return
 		}
 	}
 	writeJSON(w, http.StatusOK, sabnzbdIDsDTO{Status: true, NzoIDs: removed})
+}
+
+// jobRemoved reports whether the store no longer has the job.
+func (h *handlers) jobRemoved(ctx context.Context, id string) bool {
+	_, err := h.deps.Store.Job(ctx, id)
+	return errors.Is(err, store.ErrNotFound)
 }
 
 // sabHistory answers mode=history: the list, or name=delete.
@@ -727,11 +763,13 @@ func (h *handlers) sabArchive(r *http.Request, id string, deleteFiles bool) (ok 
 		return false, fmt.Errorf("read history entry: %w", err)
 	}
 	if deleteFiles && entry.Status == store.StateFailed {
-		if err := h.removeJobFiles(r, entry, job); err != nil {
-			return false, err
-		}
+		// Bits first: stale done bits for deleted files would let a retry
+		// skip the download. Clearing them early only costs a re-download.
 		if err := h.deps.Store.ForgetDownload(ctx, id); err != nil && !gone(err) {
 			return false, fmt.Errorf("forget download: %w", err)
+		}
+		if err := h.removeJobFiles(r, entry, job); err != nil {
+			return false, err
 		}
 	}
 	if err := h.deps.Store.ArchiveHistory(ctx, id, time.Now()); err != nil {
