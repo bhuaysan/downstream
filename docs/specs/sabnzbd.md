@@ -29,7 +29,7 @@ Radarr, Lidarr and Readarr share Sonarr's client code; only setting names differ
 - `apikey` must match the **SABnzbd key** (a separate key, not Downstream's main API key; see docs/api.md). `mode=version` needs no key (SAB `interface.py` L384-386).
 - Errors are **HTTP 200** with `{"status": false, "error": "<text>"}`. Sonarr counts `status` as failed when it reads `"false"` case-insensitively (S proxy L250-274).
 - Real SABnzbd answers a bad key with HTTP 403 and a plain-text body. Sonarr then only shows "Unable to connect to SABnzbd, HTTP request failed: [403:Forbidden]", because the body of a 4xx is not read (S-core `Http/HttpClient.cs` L106-120). Sonarr shows the helpful field error only when the message contains `API Key Incorrect` or `API Key Required` (S `Sabnzbd.cs` L416-438). So Downstream answers 200 with exactly these texts:
-  - no `apikey`: `API Key Required`
+  - no `apikey`, or an empty one: `API Key Required`
   - wrong `apikey`: `API Key Incorrect`
 - An unknown `mode`, or a `name` sub-command Downstream does not support: `{"status": false, "error": "not implemented"}`, the same text SABnzbd uses.
 - The key is in the URL, so the request log must keep logging only the path, never the query. A wrong key is logged at WARN, like a 401 on the REST API.
@@ -91,7 +91,7 @@ What Sonarr reads and why the values are these (S `SabnzbdCategory.cs` L8-66, `S
 - `slots` must always be an array, also when empty: a null makes Sonarr's poll throw (S `SabnzbdQueue.cs` L9-15). Radarr reads `queue` with `SelectToken("queue")`, so the wrapper key must always be there (R `SabnzbdProxy.cs` L127-129).
 - `paused`: the whole queue is paused.
 - `cat`: as in `get_config` (`*` or the lower-case name).
-- `mb`, `mbleft`: strings with two decimals, from `SizeBytes` and `SizeBytes - DoneBytes` (MiB, 1024 × 1024). `percentage`: string, integer 0–100 of the download.
+- `mb`, `mbleft`: strings with two decimals, from `SizeBytes` and `SizeBytes - DoneBytes` (MiB, 1024 × 1024). `percentage`: string, integer 0–100 of the download, rounded down, so `100` only once everything is downloaded.
 - `index`: the job's queue position.
 - `timeleft`: **string**, `H:MM:SS` (hours may exceed 23) or `D:HH:MM:SS`. Sonarr splits at `:` and accepts only 3 or 4 parts; anything else, and null, fails the whole poll (S `JsonConverters/SabnzbdQueueTimeConverter.cs` L15-28). `"0:00:00"` when the ETA is unknown or the job is not downloading.
 - `priority`: always `"Normal"` (null fails the poll; S `SabnzbdPriorityTypeConverter.cs` L14-21).
@@ -117,21 +117,23 @@ Sonarr also shows every slot as Paused while `queue.paused` is true (S `Sabnzbd.
    "bytes": 1073741824, "download_time": 64, "status": "Completed", "fail_message": "",
    "storage": "/downloads/completed/tv/Show.S01E01.1080p.WEB-DL-GRP"},
   {"nzo_id": "<job id>", "name": "Show.S01E02.1080p.WEB-DL-GRP", "category": "tv",
-   "bytes": 0, "download_time": 0, "status": "Failed",
+   "bytes": 734003200, "download_time": 95, "status": "Failed",
    "fail_message": "Repair failed: not enough recovery blocks.", "storage": ""}]}}
 ```
 - Finished jobs that are **not archived** (see delete), newest first. `start`/`limit` page by offset (Sonarr sends `start=0&limit=60`); `category` filters as in the queue. Jobs still in post-processing are in the queue, not here (SABnzbd lists them in history, but Sonarr treats both lists the same way, S `Sabnzbd.cs` L114-158).
 - `slots` and the `history` wrapper are always present, as in the queue.
 - `status`: `Completed` or `Failed`. `fail_message`: the history entry's `FailureReason` (`""` when completed). Sonarr turns a failed item into a failed download and grabs another release itself; it never calls `retry`.
 - Sonarr turns `Failed` into a warning instead when `fail_message` is exactly "Unpacking failed, write error or disk is full?" (L114-158). Downstream never sends that text.
-- `bytes`, `download_time`: **integers** (bytes, seconds), from `SizeBytes` and `Duration`.
+- `bytes`, `download_time`: **integers** (bytes, seconds), from `SizeBytes` and `Duration`, for failed jobs too.
+- `category`: as `cat` in the queue (`*` for Default, else the lower-case name), so Sonarr's client-side filter matches.
 - `storage`: the absolute output path (`OutputPath`), `""` for failed jobs. Sonarr remaps it through its remote path mappings, then walks up its parents and uses the highest one named like `name` (S `Sabnzbd.cs` L160-176). It may be a folder or a single file (S-core `DownloadedEpisodesImportService.cs` L83-113). `path` and `nzb_name` are not read and not sent.
 - Sonarr stops tracking an item that disappears from both lists (S-core `DownloadMonitoringService.cs` L97-100), so a completed job must stay in this list until Sonarr deletes it.
 
 ### `mode=queue&name=delete` and `mode=history&name=delete`
-- `value`: one job id, or a comma list. An unknown id is skipped; SABnzbd answers `{"status": true}` anyway, and so does Downstream (`nzo_ids` lists the ids that were removed).
+- `value`: one job id, or a comma list. An unknown id, and for `mode=history` an id that is still in the queue, is skipped; SABnzbd answers `{"status": true}` anyway, and so does Downstream (`nzo_ids` lists the ids that were removed).
 - **Queue delete**: removes the job from the queue. `del_files=1` deletes its incomplete folder, as `DELETE /api/queue/{id}?deleteFiles=true`; `del_files=0` keeps it.
 - **History delete** (Downstream deviation, decided for M7): the entry is **archived**, never deleted, whatever `archive` says. It leaves this API's history list but stays in Downstream's own history (`GET /api/history`), where the user can still see, retry or delete it.
   - Sonarr sends `del_files=1&archive=1` for completed items after it imported them and deleted the output itself (S-core `DownloadEventHub.cs` L50-100, `DownloadClientBase.cs` L115-145), and `del_files=1&archive=0` for failed ones.
   - `del_files=1` deletes only what is left in the **incomplete** folder for that job, as SABnzbd does (SAB `api.py` L488-531). It never deletes the completed output: Sonarr has already moved or deleted it, and deleting a folder Sonarr hardlinked from would be data loss.
 - `del_files` other than `0`/`1`: treated as `0`.
+- A completed job has nothing left in the incomplete folder after post-processing, so for it `del_files=1` changes nothing on disk.
