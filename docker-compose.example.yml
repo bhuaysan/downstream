@@ -10,11 +10,15 @@ services:
     image: downstream:latest
     build: .
     ports: ["8080:8080"]
+    # Run as your own user, so the files in ./data and ./downloads stay
+    # yours. Put DOWNSTREAM_UID and DOWNSTREAM_GID (from `id -u`, `id -g`)
+    # in .env next to this file; without them the image's 1000:1000 is used.
+    user: "${DOWNSTREAM_UID:-1000}:${DOWNSTREAM_GID:-1000}"
+    # :z relabels the folders for SELinux (Fedora, RHEL); elsewhere it does
+    # nothing. Create both folders before the first start.
     volumes:
-      - ./data:/data
-      - ./downloads:/downloads
-    # The container runs as uid/gid 1000. Create ./data and ./downloads
-    # first and make them writable for that user.
+      - ./data:/data:z
+      - ./downloads:/downloads:z
     # environment:
     #   DOWNSTREAM_API_KEY: "<at least 16 characters>"
     # Give the daemon time to save its last checkpoint on shutdown

@@ -21,17 +21,20 @@ The image contains `par2`, `unrar` and `7z`. Build it and start the example comp
 ```sh
 make docker
 cp docker-compose.example.yml docker-compose.yml
+printf 'DOWNSTREAM_UID=%s\nDOWNSTREAM_GID=%s\n' "$(id -u)" "$(id -g)" > .env
 mkdir -p data downloads
-sudo chown 1000:1000 data downloads
 docker compose up -d
 ```
 
 Then open <http://localhost:8080>.
 
-- The container runs as uid/gid `1000:1000`, so the host folders `./data` and `./downloads` must be writable for uid 1000. That is what the `chown` above is for; skip it if your own user already has uid 1000.
-- `/data` holds the database, the API key and, by default, the download folders.
+- The container runs as the user and group in `.env`, so `./data` and `./downloads` stay owned by you and you can read the API key and finished downloads directly. Without `.env` it runs as `1000:1000`. `.env` is ignored by git.
+- The volumes carry `:z` so that SELinux (Fedora, RHEL) lets the container write to them; on other systems the flag does nothing.
+- With rootless Docker or Podman, uids inside the container map to other uids on the host, so leave out `.env` and keep the default (with Podman, `--userns=keep-id` maps your own user).
+- `/data` holds the database, the API key and, by default, the download folders. Read the key with `cat data/api_key` or `docker compose exec downstream cat /data/api_key`.
 - `/downloads` is there for finished downloads you want outside the data folder. Pick for example `/downloads/complete` as the completed folder in **Settings → Paths**.
 - To set your own API key instead of a generated one, add `DOWNSTREAM_API_KEY` (at least 16 characters) to the service's `environment`.
+- The image sets `DOWNSTREAM_LISTEN=:8080` and `DOWNSTREAM_DATA_DIR=/data`. They win over `listen` and `data_dir` in a `config.yaml` you put in `/data`; the other keys there still apply.
 
 `make docker` tags the image as `downstream:<git version>` and `downstream:latest`.
 
@@ -102,9 +105,9 @@ Servers, indexers, categories and download folders are stored in the database (`
 
 Downstream does not terminate TLS. If you put nginx or Caddy in front of it:
 
-- Pass the original `Host` header (`proxy_set_header Host $host;` in nginx; Caddy's `reverse_proxy` does it by default). Downstream blocks writes from other websites by comparing the browser's `Origin` with `Host`; with a rewritten `Host`, every save in the UI fails with 403.
+- Pass the original `Host` header (`proxy_set_header Host $host;` in nginx; Caddy's `reverse_proxy` does it by default). Downstream blocks writes from other websites. Browsers that send `Sec-Fetch-Site` (current browsers over HTTPS) are checked by that header alone. For browsers that don't send it, Downstream compares `Origin` with `Host`, so with a rewritten `Host` their saves in the UI fail with 403.
 - Live updates use server-sent events on `/api/events`. Downstream sends `X-Accel-Buffering: no`, so nginx does not buffer them; with another proxy, make sure it does not buffer that path either.
-- Downstream does not read `X-Forwarded-Proto`, so the session cookie is not marked `Secure`. The browser only sends it over the proxy's HTTPS anyway.
+- Downstream does not read `X-Forwarded-Proto`, so behind a proxy the session cookie is not marked `Secure`, and a browser would also send it over plain HTTP. Serve the proxy host over HTTPS only: redirect HTTP to HTTPS and turn on HSTS.
 
 ## Development
 
