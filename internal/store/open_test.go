@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,6 +148,64 @@ func TestOpenRejectsNewerDatabase(t *testing.T) {
 	}
 	if n := rawCount(t, check, "SELECT COUNT(*) FROM sqlite_master"); n != 0 {
 		t.Errorf("failed Open created %d schema objects, want 0", n)
+	}
+}
+
+// The default data_dir is the relative "./data", so Open must accept paths
+// relative to the working directory and paths with characters that are
+// special in a URI, and must write the database exactly at the given path.
+func TestOpenPaths(t *testing.T) {
+	tests := []struct {
+		name string
+		dir  string // created below the working directory first
+		path string
+	}{
+		{name: "relative file", path: "test.db"},
+		{name: "relative dir", dir: "data", path: "data/downstream.db"},
+		{name: "dot relative dir", dir: "data", path: "./data/downstream.db"},
+		{name: "URI characters", dir: "a b#c?d%20", path: "a b#c?d%20/x?y#z.db"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			wd := t.TempDir()
+			t.Chdir(wd)
+			if tc.dir != "" {
+				if err := os.MkdirAll(tc.dir, 0o750); err != nil {
+					t.Fatalf("mkdir: %v", err)
+				}
+			}
+
+			st, err := store.Open(t.Context(), tc.path)
+			if err != nil {
+				t.Fatalf("Open(%q): %v", tc.path, err)
+			}
+			if _, err := st.DefaultCategory(t.Context()); err != nil {
+				t.Errorf("DefaultCategory: %v", err)
+			}
+			if err := st.Close(); err != nil {
+				t.Fatalf("Close: %v", err)
+			}
+
+			// Checked through the file system: a plain path handed to the
+			// driver (openRaw) would itself be cut at the "?".
+			want := filepath.Join(wd, tc.path)
+			fi, err := os.Stat(want)
+			if err != nil {
+				t.Fatalf("database not at %s: %v", want, err)
+			}
+			if fi.Size() == 0 {
+				t.Errorf("database at %s is empty, want the migrated schema", want)
+			}
+			entries, err := os.ReadDir(filepath.Dir(want))
+			if err != nil {
+				t.Fatalf("read dir: %v", err)
+			}
+			for _, e := range entries {
+				if !strings.HasPrefix(e.Name(), filepath.Base(want)) {
+					t.Errorf("unexpected file %q next to the database", e.Name())
+				}
+			}
+		})
 	}
 }
 
