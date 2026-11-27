@@ -9,9 +9,12 @@ import (
 
 const facetBytesGiB = int64(1) << 30
 
-// Facets counts the values of results (docs/search.md, "Facets"). The
-// age buckets are measured at now. Facets without values are left out.
-func Facets(results []Result, now time.Time) []Facet {
+// Facets counts the values of results (docs/search.md, "Facets"). results
+// are all results of the snapshot before the local filter of q; each facet
+// counts those that pass q without that facet's own positive values
+// (disjunctive faceting). The age buckets are measured at now. Facets
+// without values are left out.
+func Facets(q Query, results []Result, now time.Time) []Facet {
 	type counted struct {
 		value, operator string
 		count           int
@@ -36,22 +39,45 @@ func Facets(results []Result, now time.Time) []Facet {
 	var sizes [4]int
 	var ages [4]int
 
+	// Disjunctive counting (docs/search.md, "Facets"): each facet counts the
+	// results that pass q without that facet's own positive values.
+	qCat, qRes, qSrc, qCodec, qHDR, qAudio, qGroup, qSize, qAge := q, q, q, q, q, q, q, q, q
+	qCat.Categories = nil
+	qRes.Resolution.Include = nil
+	qSrc.Source.Include = nil
+	qCodec.Codec.Include = nil
+	qHDR.HDR.Include = nil
+	qAudio.Audio.Include = nil
+	qGroup.Group.Include = nil
+	qSize.Size = Range{}
+	qAge.Age = Range{}
+
 	for _, r := range results {
-		if r.SuggestedCategory != "" {
+		if r.SuggestedCategory != "" && Match(qCat, r, now) {
 			if n := facetOpnorm(r.SuggestedCategory); n != "" {
 				add(cat, r.SuggestedCategory, "cat:"+n)
 			}
 		}
-		facetAdd(res, add, FacetResolution, r.Info.Resolution)
-		facetAdd(src, add, FacetSource, r.Info.Source)
-		facetAdd(codec, add, FacetCodec, r.Info.Codec)
-		for _, v := range r.Info.HDR {
-			facetAdd(hdr, add, FacetHDR, v)
+		if Match(qRes, r, now) {
+			facetAdd(res, add, FacetResolution, r.Info.Resolution)
 		}
-		for _, v := range r.Info.Audio {
-			facetAdd(audio, add, FacetAudio, v)
+		if Match(qSrc, r, now) {
+			facetAdd(src, add, FacetSource, r.Info.Source)
 		}
-		if g := r.Info.Group; g != "" {
+		if Match(qCodec, r, now) {
+			facetAdd(codec, add, FacetCodec, r.Info.Codec)
+		}
+		if Match(qHDR, r, now) {
+			for _, v := range r.Info.HDR {
+				facetAdd(hdr, add, FacetHDR, v)
+			}
+		}
+		if Match(qAudio, r, now) {
+			for _, v := range r.Info.Audio {
+				facetAdd(audio, add, FacetAudio, v)
+			}
+		}
+		if g := r.Info.Group; g != "" && Match(qGroup, r, now) {
 			op := g
 			if !facetPlain(g) {
 				op = facetOpnorm(g)
@@ -60,44 +86,26 @@ func Facets(results []Result, now time.Time) []Facet {
 				add(group, g, "group:"+op)
 			}
 		}
-		seen := map[string]bool{}
-		for _, s := range r.Sources {
-			if seen[s.IndexerID] {
-				continue
+		// indexer: only searched indexers return results, so q stays as is.
+		if Match(q, r, now) {
+			seen := map[string]bool{}
+			for _, s := range r.Sources {
+				if seen[s.IndexerID] {
+					continue
+				}
+				seen[s.IndexerID] = true
+				op := facetOpnorm(s.IndexerName)
+				if op == "" {
+					op = s.IndexerID
+				}
+				add(idx, s.IndexerName, "indexer:"+op)
 			}
-			seen[s.IndexerID] = true
-			op := facetOpnorm(s.IndexerName)
-			if op == "" {
-				op = s.IndexerID
-			}
-			add(idx, s.IndexerName, "indexer:"+op)
 		}
-		switch {
-		case r.Size <= 0:
-		case r.Size < facetBytesGiB:
-			sizes[0]++
-		case r.Size < 5*facetBytesGiB:
-			sizes[1]++
-		case r.Size < 20*facetBytesGiB:
-			sizes[2]++
-		default:
-			sizes[3]++
+		if Match(qSize, r, now) {
+			facetCountSize(&sizes, r.Size)
 		}
-		if !r.PublishedAt.IsZero() {
-			age := max(0, now.Sub(r.PublishedAt))
-			day := 24 * time.Hour
-			if age < day {
-				ages[0]++
-			}
-			if age < 7*day {
-				ages[1]++
-			}
-			if age < 30*day {
-				ages[2]++
-			}
-			if age >= 30*day {
-				ages[3]++
-			}
+		if Match(qAge, r, now) {
+			facetCountAge(&ages, now, r.PublishedAt)
 		}
 	}
 
@@ -150,6 +158,43 @@ func Facets(results []Result, now time.Time) []Facet {
 		[4]string{"Last 24 hours", "Last week", "Last month", "Older"},
 		[4]string{"age:<1d", "age:<7d", "age:<30d", "age:>30d"}, ages)
 	return out
+}
+
+// facetCountSize counts size in its size bucket. Unknown sizes are not counted.
+func facetCountSize(sizes *[4]int, size int64) {
+	switch {
+	case size <= 0:
+	case size < facetBytesGiB:
+		sizes[0]++
+	case size < 5*facetBytesGiB:
+		sizes[1]++
+	case size < 20*facetBytesGiB:
+		sizes[2]++
+	default:
+		sizes[3]++
+	}
+}
+
+// facetCountAge counts published in every age bucket it falls into,
+// measured at now. Unknown dates are not counted.
+func facetCountAge(ages *[4]int, now, published time.Time) {
+	if published.IsZero() {
+		return
+	}
+	age := max(0, now.Sub(published))
+	day := 24 * time.Hour
+	if age < day {
+		ages[0]++
+	}
+	if age < 7*day {
+		ages[1]++
+	}
+	if age < 30*day {
+		ages[2]++
+	}
+	if age >= 30*day {
+		ages[3]++
+	}
 }
 
 // facetAdd counts a display value of a release-info facet.
