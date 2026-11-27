@@ -20,7 +20,7 @@ export function Notice({ state, title, children, actions, role }: Props) {
       role={role}
       className="flex min-h-12 surface-rise flex-wrap items-center gap-x-4 gap-y-2 rounded-control px-4 py-2 text-small text-ink-2"
     >
-      <State state={state} className="font-medium text-ink">
+      <State state={state} wrap className="min-w-0 font-medium text-ink">
         {title}
       </State>
       {children && <span>{children}</span>}

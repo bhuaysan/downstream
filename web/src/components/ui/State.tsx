@@ -30,12 +30,20 @@ interface StateProps {
   state: StateKind
   children: ReactNode
   className?: string
+  /** Let a long state line wrap (a notice title on a phone). */
+  wrap?: boolean
 }
 
 /** A state word with its shape: "Downloading", "Failed", "Paused". */
-export function State({ state, children, className }: StateProps) {
+export function State({ state, children, className, wrap = false }: StateProps) {
   return (
-    <span className={cn('inline-flex items-center gap-2 text-small whitespace-nowrap', className)}>
+    <span
+      className={cn(
+        'inline-flex items-center gap-2 text-small',
+        !wrap && 'whitespace-nowrap',
+        className,
+      )}
+    >
       <StatusDot state={state} />
       {children}
     </span>

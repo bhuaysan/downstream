@@ -11,7 +11,8 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 // A small choice or action in a row of chips: filters, recent searches,
-// removable query operators.
+// removable query operators. A pressed chip leads with a check mark, so it
+// does not rely on its fill alone.
 export function Chip({
   pressed,
   trailingIcon,
@@ -33,6 +34,7 @@ export function Chip({
       )}
       {...rest}
     >
+      {pressed && <Icon name="check" size={14} className="-ml-0.5 text-ink" />}
       {children}
       {trailingIcon && <Icon name={trailingIcon} size={14} className="text-mute" />}
     </button>
