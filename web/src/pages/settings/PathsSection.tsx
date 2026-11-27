@@ -6,10 +6,11 @@ import { useUpdatePaths } from '../../api/settingsMutations'
 import type { PathInfo, Paths } from '../../api/types'
 import { useConnection } from '../../api/useConnection'
 import { Field, Input } from '../../components/ui/Field'
-import { Icon } from '../../components/ui/Icon'
+import { State } from '../../components/ui/State'
 import { formatBytes } from '../../lib/format'
-import { SectionError, FormError, SectionHeader, SectionSkeleton } from './SettingsStates'
-import { UnsavedBar } from './UnsavedBar'
+import { LeaveGuard } from './LeaveGuard'
+import { SaveBar } from './SaveBar'
+import { FormError, SectionError, SectionHead, SectionSkeleton } from './SettingsStates'
 import { usePageForm } from './usePageForm'
 import { useShownErrors } from './useShownErrors'
 
@@ -47,47 +48,59 @@ function validate(d: Draft) {
   return errors
 }
 
-const fields: { key: PathField; label: string; hint: string }[] = [
+const fields: { key: PathField; label: string; purpose: string }[] = [
   {
     key: 'incomplete',
-    label: 'Download folder',
-    hint: 'Files are written here while they download.',
+    label: 'Incomplete folder',
+    purpose: 'jobs are downloaded and repaired here',
   },
   {
     key: 'completed',
     label: 'Completed folder',
-    hint: 'Finished jobs move to a category folder inside this one.',
+    purpose: 'each category gets a folder here',
   },
   {
     key: 'watch',
-    label: 'Watch folder (optional)',
-    hint: 'NZB files dropped here are added to the queue. Leave empty to turn it off.',
+    label: 'Watch folder',
+    purpose: 'NZB files dropped here are added to the queue; leave it empty to turn it off',
   },
 ]
 
-function PathStatus({ info, current }: { info: PathInfo | null; current: string }) {
+// "Writable · 1.82 TB free · what the folder is for". A folder that was
+// typed but not saved yet is checked when it is saved. The watch folder only
+// needs write access to remove the NZBs it picked up, so read-only is a wait.
+function PathStatus(props: { field: PathField; info: PathInfo | null; current: string; purpose: string }) {
+  const { field, info, current, purpose } = props
   if (current.trim() === '') {
-    return null
+    return <span>Off · {purpose}</span>
   }
   if (info === null || info.path !== current.trim()) {
-    return <span>Free space and write access are checked when you save.</span>
+    return <span>Checked when you save · {purpose}</span>
+  }
+  const free = info.freeBytes === null ? 'free space unknown' : `${formatBytes(info.freeBytes)} free`
+  if (!info.writable && field === 'watch') {
+    return (
+      <span>
+        <State state="waiting" className="text-ink-2">
+          Read-only
+        </State>{' '}
+        · Downstream picks up NZBs here but can&apos;t remove them after adding. Give it write
+        access to the folder.
+      </span>
+    )
   }
   return (
-    <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <span className="text-mute">
-        <span>{info.freeBytes === null ? 'Unknown' : formatBytes(info.freeBytes)}</span> free
-      </span>
+    <span>
       {info.writable ? (
-        <span className="inline-flex items-center gap-1 text-mute">
-          <Icon name="check" size={12} className="text-done" />
+        <State state="ok" className="text-ink-2">
           Writable
-        </span>
+        </State>
       ) : (
-        <span className="inline-flex items-center gap-1 text-fail">
-          <Icon name="alert" size={12} />
-          Downstream can't write to this folder
-        </span>
-      )}
+        <State state="failed" className="text-ink-2">
+          Not writable
+        </State>
+      )}{' '}
+      · {free} · {info.writable ? purpose : 'give Downstream write access to this folder'}
     </span>
   )
 }
@@ -104,7 +117,7 @@ export function PathsSection() {
   const shown = useShownErrors(errors)
 
   const submit = () => {
-    if (!draft || !shown.submit()) {
+    if (!draft || offline || !shown.submit()) {
       return
     }
     setFailure(null)
@@ -124,10 +137,11 @@ export function PathsSection() {
   }
 
   return (
-    <section className="flex flex-1 flex-col gap-4" aria-label="Paths">
-      <SectionHeader
+    <section aria-labelledby="paths-h" className="max-w-[1088px]">
+      <SectionHead
+        id="paths-h"
         title="Paths"
-        description="Where Downstream keeps files. Folders must exist on the machine that runs Downstream."
+        lead="Folders on the machine Downstream runs on."
       />
       {draft === undefined ? (
         query.isError ? (
@@ -142,23 +156,25 @@ export function PathsSection() {
       ) : (
         <form
           noValidate
-          className="flex flex-1 flex-col gap-5"
+          className="flex max-w-[640px] flex-col gap-5"
           onSubmit={(e) => {
             e.preventDefault()
             submit()
           }}
         >
           <FormError message={failure} />
-          {fields.map(({ key, label, hint }) => (
+          {fields.map(({ key, label, purpose }) => (
             <Field
               key={key}
               label={label}
               error={shown.error(key)}
               hint={
-                <span className="flex flex-col gap-1">
-                  <span>{hint}</span>
-                  <PathStatus info={query.data?.[key] ?? null} current={draft[key]} />
-                </span>
+                <PathStatus
+                  field={key}
+                  info={query.data?.[key] ?? null}
+                  current={draft[key]}
+                  purpose={purpose}
+                />
               }
             >
               {(f) => (
@@ -181,16 +197,18 @@ export function PathsSection() {
               )}
             </Field>
           ))}
-          <UnsavedBar
+          <SaveBar
             dirty={form.dirty}
             saving={save.isPending}
             justSaved={form.justSaved}
             disabled={offline}
+            saveLabel="Save paths"
             onDiscard={() => {
               form.discard()
               setFailure(null)
             }}
           />
+          <LeaveGuard dirty={form.dirty} />
         </form>
       )}
     </section>

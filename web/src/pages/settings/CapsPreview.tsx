@@ -1,49 +1,37 @@
 import { useState } from 'react'
 
 import type { IndexerCaps } from '../../api/types'
-import { Badge } from '../../components/ui/Badge'
 import { Icon } from '../../components/ui/Icon'
-import { capsSummary, searchTypeLabels } from './indexerForm'
+import { capsSummary } from './indexerForm'
 
-// What the indexer supports: search types as tags, a one-line summary and an
-// expandable category list.
+// What the indexer supports: a one-line summary and an expandable category
+// list, written as muted lines rather than tags.
 export function CapsPreview({ caps }: { caps: IndexerCaps }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1.5">
-        {caps.searchTypes.map((t) => (
-          <Badge key={t} tone="info">
-            {searchTypeLabels[t]}
-          </Badge>
-        ))}
-      </div>
-      <p className="text-mute">{capsSummary(caps)}</p>
+    <div className="flex basis-full flex-col items-start gap-1.5">
+      <span className="text-mute">{capsSummary(caps)}.</span>
       <button
         type="button"
         aria-expanded={open}
         onClick={() => {
           setOpen(!open)
         }}
-        className="inline-flex items-center gap-1 self-start text-label text-mute hover:text-ink"
+        className="inline-flex items-center gap-1 rounded-part text-small text-mute hover:text-ink"
       >
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
         {open ? 'Hide categories' : 'Show categories'}
       </button>
       {open && (
-        <ul className="max-h-56 overflow-y-auto rounded-control border border-hair px-3 py-2 text-label">
+        <ul className="flex flex-col gap-1 text-small">
           {caps.categories.map((c) => (
-            <li key={c.id} className="py-1">
-              <span className="font-medium text-ink">
-                <span className="text-mute">{c.id}</span> {c.name}
+            <li key={c.id}>
+              <span className="text-ink">
+                {c.name} <span className="text-mute">{c.id}</span>
               </span>
               {c.subcategories.length > 0 && (
-                <span className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-mute">
-                  {c.subcategories.map((s) => (
-                    <span key={s.id}>
-                      <span>{s.id}</span> {s.name}
-                    </span>
-                  ))}
+                <span className="block text-mute">
+                  {c.subcategories.map((s) => `${s.name} ${String(s.id)}`).join(' · ')}
                 </span>
               )}
             </li>

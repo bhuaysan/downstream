@@ -4,12 +4,17 @@ import { ApiError } from '../../api/client'
 import { useCreateIndexer, useTestIndexer, useUpdateIndexer } from '../../api/settingsMutations'
 import type { Indexer, IndexerTestResult } from '../../api/types'
 import { Button } from '../../components/ui/Button'
+import { Notice } from '../../components/ui/Notice'
 import { useToast } from '../../components/ui/toastContext'
-import { DrawerShell } from './DrawerShell'
+import { EditorForm } from './EditorForm'
 import { IndexerFields } from './IndexerFields'
 import { draftFromIndexer, indexerInput, validateIndexer } from './indexerForm'
+import { OfflineNote } from './OfflineNote'
+import { SaveBar } from './SaveBar'
 import { FormError } from './SettingsStates'
+import { indexerProblems, indexerStates } from './states'
 import { IndexerTestOutcome, TestRunError } from './TestOutcomes'
+import type { InlineEditor } from './useInlineEditor'
 import { useShownErrors } from './useShownErrors'
 import { useTested } from './useTested'
 
@@ -17,10 +22,11 @@ interface Props {
   /** The indexer being edited, or null for a new one. */
   indexer: Indexer | null
   offline: boolean
-  onClose: () => void
+  editor: InlineEditor
+  onDelete: (indexer: Indexer) => void
 }
 
-export function IndexerDrawer({ indexer, offline, onClose }: Props) {
+export function IndexerEditor({ indexer, offline, editor, onDelete }: Props) {
   const toast = useToast()
   const [initial] = useState(() => draftFromIndexer(indexer))
   const [draft, setDraft] = useState(initial)
@@ -39,6 +45,7 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
   const keyless = draft.apiKey.trim() === ''
   const useSaved = indexer !== null && keyless && draft.url.trim() === indexer.url
   const needsKey = indexer?.hasApiKey === true && keyless && !useSaved
+  const problem = indexer ? indexerProblems[indexer.status] : undefined
 
   const runTest = () => {
     if (errors.url !== undefined || errors.apiKey !== undefined) {
@@ -54,14 +61,14 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
   }
 
   const submit = () => {
-    if (!shown.submit()) {
+    if (offline || !shown.submit()) {
       return
     }
     setFailure(null)
     const done = {
       onSuccess: () => {
         toast.show({ tone: 'success', title: `Saved ${draft.name.trim()}` })
-        onClose()
+        editor.done()
       },
       onError: (e: Error) => {
         setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
@@ -75,64 +82,66 @@ export function IndexerDrawer({ indexer, offline, onClose }: Props) {
   }
 
   return (
-    <DrawerShell
-      title={indexer ? `Edit ${indexer.name}` : 'Add an indexer'}
+    <EditorForm
+      id={editor.editorId(indexer?.id ?? 'new')}
+      label={indexer ? `Edit ${indexer.name}` : 'New indexer'}
       dirty={dirty}
-      offline={offline}
-      onClose={onClose}
-      footer={(close) => (
-        <>
-          <Button onClick={close}>Cancel</Button>
-          <Button
-            variant="primary"
-            type="submit"
-            form="indexer-form"
-            loading={create.isPending || update.isPending}
-            disabled={offline}
-          >
-            Save
-          </Button>
-        </>
-      )}
+      onDirtyChange={editor.setDirty}
+      onClose={() => {
+        editor.request(null)
+      }}
+      onSubmit={submit}
     >
-      <form
-        id="indexer-form"
-        noValidate
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault()
-          submit()
+      <FormError message={failure} />
+      {indexer && problem && (
+        <Notice state="failed" title={indexerStates[indexer.status][0]}>
+          {problem}
+        </Notice>
+      )}
+      <IndexerFields
+        draft={draft}
+        hasApiKey={indexer?.hasApiKey ?? false}
+        error={shown.error}
+        touch={shown.touch}
+        onChange={setDraft}
+      />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Button loading={test.isPending} disabled={offline || test.isPending} onClick={runTest}>
+          Test indexer
+        </Button>
+        {needsKey && !result && tested.error === null && (
+          <span className="text-small text-mute">
+            Type the API key again to test the changed URL.
+          </span>
+        )}
+        {tested.error !== null && <TestRunError message={tested.error} />}
+        {result && <IndexerTestOutcome result={result} />}
+      </div>
+      {offline && <OfflineNote />}
+      <SaveBar
+        dirty={dirty}
+        saving={create.isPending || update.isPending}
+        disabled={offline}
+        saveWhenClean={indexer === null}
+        saveLabel={indexer ? 'Save indexer' : 'Add indexer'}
+        onDiscard={() => {
+          setDraft(initial)
+          setFailure(null)
         }}
-      >
-        <FormError message={failure} />
-        <IndexerFields
-          draft={draft}
-          hasApiKey={indexer?.hasApiKey ?? false}
-          error={shown.error}
-          touch={shown.touch}
-          onChange={setDraft}
-        />
-        <div className="flex flex-col gap-2 border-t border-hair pt-4">
-          <div>
+        start={
+          indexer && (
             <Button
-              icon="retry"
-              loading={test.isPending}
-              disabled={offline || test.isPending}
-              onClick={runTest}
+              variant="danger"
+              disabled={offline}
+              onClick={() => {
+                onDelete(indexer)
+              }}
             >
-              Test
+              Delete indexer
             </Button>
-          </div>
-          {needsKey && !result && (
-            <p className="text-label text-mute">
-              Type the API key again to test the changed URL. The stored key is only used for the
-              saved URL.
-            </p>
-          )}
-          {tested.error !== null && <TestRunError message={tested.error} />}
-          {result && <IndexerTestOutcome result={result} />}
-        </div>
-      </form>
-    </DrawerShell>
+          )
+        }
+      />
+    </EditorForm>
   )
 }

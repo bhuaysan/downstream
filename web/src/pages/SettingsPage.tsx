@@ -1,7 +1,9 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import type { JSX } from 'react'
 
+import { buttonClasses } from '../components/ui/buttonClasses'
 import { Icon } from '../components/ui/Icon'
+import { cn } from '../lib/cn'
 import { AppsSection } from './settings/AppsSection'
 import { CategoriesSection } from './settings/CategoriesSection'
 import { DownloadsSection } from './settings/DownloadsSection'
@@ -9,8 +11,7 @@ import { IndexersSection } from './settings/IndexersSection'
 import { PathsSection } from './settings/PathsSection'
 import { sectionFromPath, type SectionId } from './settings/sections'
 import { ServersSection } from './settings/ServersSection'
-import { SettingsNav } from './settings/SettingsNav'
-import { ToolsSection } from './settings/ToolsSection'
+import { SettingsSide } from './settings/SettingsSide'
 
 const bodies: Record<SectionId, () => JSX.Element> = {
   servers: ServersSection,
@@ -19,28 +20,30 @@ const bodies: Record<SectionId, () => JSX.Element> = {
   paths: PathsSection,
   downloads: DownloadsSection,
   apps: AppsSection,
-  tools: ToolsSection,
 }
 
+// Two columns divided by a hairline: the settings column and the open
+// section. On the phone /settings is the section list and /settings/<id>
+// the section with a way back.
 export function SettingsPage(): JSX.Element {
   // Read from the pathname: the typed route API loops back through the router types.
   const { id, explicit } = sectionFromPath(useRouterState({ select: (s) => s.location.pathname }))
   const Body = bodies[id]
   return (
-    <div className="flex flex-1 flex-col gap-5 px-4 pt-5 pb-(--shell-bottom) md:px-6">
+    <div className="grid flex-1 grid-cols-1 min-[760px]:grid-cols-[288px_minmax(0,1fr)]">
       <h1 className="sr-only">Settings</h1>
-      <SettingsNav current={id} explicit={explicit} />
-      <div className={explicit ? 'flex flex-1 flex-col gap-4' : 'hidden flex-1 flex-col md:flex'}>
-        <Link
-          to="/settings"
-          className="inline-flex items-center gap-1.5 text-small text-mute hover:text-ink md:hidden"
-        >
+      <SettingsSide current={id} className={explicit ? 'max-[759px]:hidden' : undefined} />
+      <div
+        className={cn(
+          'min-w-0 px-8 pt-6 pb-(--shell-bottom) max-[759px]:px-4 max-[759px]:pt-4',
+          !explicit && 'max-[759px]:hidden',
+        )}
+      >
+        <Link to="/settings" className={buttonClasses('outline', 'sm', 'mb-3 min-[760px]:hidden')}>
           <Icon name="chevronRight" size={14} className="rotate-180" />
           Settings
         </Link>
-        <div className="flex max-w-[56rem] flex-1 flex-col">
-          <Body />
-        </div>
+        <Body key={id} />
       </div>
     </div>
   )

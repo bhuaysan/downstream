@@ -1,60 +1,35 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 
 import { useIndexers } from '../../api/queries'
-import { useDeleteIndexer, useTestIndexer } from '../../api/settingsMutations'
+import { useDeleteIndexer } from '../../api/settingsMutations'
 import type { Indexer } from '../../api/types'
 import { useConnection } from '../../api/useConnection'
-import { Button } from '../../components/ui/Button'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { Icon } from '../../components/ui/Icon'
+import { State } from '../../components/ui/State'
 import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { useToast } from '../../components/ui/toastContext'
+import { cn } from '../../lib/cn'
 import { formatAge } from '../../lib/format'
 import { ConfirmDialog } from './ConfirmDialog'
-import { capsSummary, hostOf } from './indexerForm'
-import { IndexerDrawer } from './IndexerDrawer'
-import { RowActions } from './RowActions'
-import { SectionError, SectionHeader, SectionSkeleton } from './SettingsStates'
-import { StatusCell } from './StatusCell'
+import { AddButton, EditorRow, EditToggle } from './EditorRow'
+import { IndexerEditor } from './IndexerEditor'
+import { hostOf } from './indexerForm'
+import { NewItemHead } from './NewItemHead'
+import { SectionError, SectionHead, SectionSkeleton } from './SettingsStates'
+import { indexerStates } from './states'
+import { useInlineEditor } from './useInlineEditor'
 
-type Editing = Indexer | 'new' | null
-
-const problems: Partial<Record<Indexer['status'], string>> = {
-  'key-rejected': 'The API key was rejected.',
-  unreachable: "Can't be reached. Searches skip it until it answers.",
-}
+const columns = 4
 
 export function IndexersSection() {
   const query = useIndexers()
   const toast = useToast()
   const offline = useConnection() === 'offline'
   const remove = useDeleteIndexer()
-  const test = useTestIndexer()
-  const [editing, setEditing] = useState<Editing>(null)
+  const editor = useInlineEditor('indexers')
   const [deleting, setDeleting] = useState<Indexer | null>(null)
   const indexers = query.data ?? []
-
-  const runTest = (indexer: Indexer) => {
-    test.mutate(
-      { id: indexer.id },
-      {
-        onSuccess: (r) => {
-          toast.show(
-            r.ok
-              ? {
-                  tone: 'success',
-                  title: `${indexer.name} works`,
-                  detail: r.caps ? `${r.message} ${capsSummary(r.caps)}.` : r.message,
-                }
-              : { tone: 'error', title: `${indexer.name} failed the test`, detail: r.message },
-          )
-        },
-        onError: (e) => {
-          toast.show({ tone: 'error', title: 'The test could not run', detail: e.message })
-        },
-      },
-    )
-  }
+  const adding = editor.open === 'new'
 
   const confirmDelete = () => {
     const target = deleting
@@ -64,6 +39,9 @@ export function IndexersSection() {
     }
     remove.mutate(target.id, {
       onSuccess: () => {
+        if (editor.open === target.id) {
+          editor.done()
+        }
         toast.show({ tone: 'success', title: `Deleted ${target.name}` })
       },
       onError: (e) => {
@@ -73,25 +51,36 @@ export function IndexersSection() {
   }
 
   const add = (
-    <Button
-      variant="primary"
-      icon="plus"
-      disabled={offline}
-      onClick={() => {
-        setEditing('new')
-      }}
-    >
+    <AddButton editor={editor} disabled={offline || query.data === undefined}>
       Add indexer
-    </Button>
+    </AddButton>
   )
 
   return (
-    <section className="flex flex-1 flex-col gap-4" aria-label="Indexers">
-      <SectionHeader
+    <section aria-labelledby="indexers-h" className="max-w-[1088px]">
+      <SectionHead
+        id="indexers-h"
         title="Indexers"
-        description="Search asks every enabled indexer at once. Each one needs its Newznab address and an API key."
-        actions={indexers.length > 0 && add}
+        action={indexers.length > 0 && add}
+        lead="Search asks every indexer that is turned on at the same time. After you save a key, Downstream never shows it again."
       />
+      {adding && (
+        <>
+          <NewItemHead
+            label="New indexer"
+            onClose={() => {
+              editor.request(null)
+            }}
+          />
+          <IndexerEditor
+            key="new"
+            indexer={null}
+            offline={offline}
+            editor={editor}
+            onDelete={setDeleting}
+          />
+        </>
+      )}
       {query.data === undefined ? (
         query.isError ? (
           <SectionError
@@ -103,110 +92,66 @@ export function IndexersSection() {
           <SectionSkeleton label="indexers" />
         )
       ) : indexers.length === 0 ? (
-        <EmptyState icon="search" title="Add an indexer to search" actions={add}>
-          Search looks for releases on your indexers, so it needs at least one. Without one you can
-          still add NZB files by hand.
-        </EmptyState>
+        !adding && (
+          <EmptyState title="Add an indexer to search" actions={add}>
+            Search looks for releases on your indexers, so it needs at least one. Without one you
+            can still add NZB files by hand.
+          </EmptyState>
+        )
       ) : (
-        <Table className={offline ? 'opacity-60' : undefined}>
+        <Table>
           <THead>
             <tr>
-              <Th className="w-full">Name</Th>
-              <Th className="hidden md:table-cell">Address</Th>
-              <Th className="hidden sm:table-cell">Status</Th>
-              <Th className="hidden lg:table-cell">Last search</Th>
-              <Th>
+              <Th className="w-full pl-0">Indexer</Th>
+              <Th className="max-[759px]:hidden">Status</Th>
+              <Th className="max-[1099px]:hidden">Last search</Th>
+              <Th className="pr-0">
                 <span className="sr-only">Actions</span>
               </Th>
             </tr>
           </THead>
           <tbody>
-            {indexers.map((i) => (
-              <Tr key={i.id}>
-                <Td wrap className="max-w-0 py-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditing(i)
-                    }}
-                    className={`block max-w-full truncate text-left font-medium hover:underline ${i.enabled ? '' : 'text-mute'}`}
-                  >
-                    {i.name}
-                  </button>
-                  <p className="mt-0.5 truncate text-label text-mute md:hidden">{hostOf(i.url)}</p>
-                  {problems[i.status] && (
-                    <p className="mt-0.5 flex items-start gap-1 text-label text-fail">
-                      <Icon name="alert" size={12} className="mt-0.5 shrink-0" />
-                      <span>
-                        {problems[i.status]}{' '}
-                        {i.status === 'key-rejected' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditing(i)
-                            }}
-                            className="underline hover:text-ink"
-                          >
-                            Check the key
-                          </button>
-                        )}
+            {indexers.map((i) => {
+              const [word, state] = indexerStates[i.status]
+              return (
+                <Fragment key={i.id}>
+                  <Tr className="hover:bg-transparent">
+                    <Td wrap className="max-w-0 pl-0">
+                      <span className={cn('block truncate', i.enabled ? 'text-ink' : 'text-mute')}>
+                        {i.name}
                       </span>
-                    </p>
+                      <span className="block truncate text-small text-mute">{hostOf(i.url)}</span>
+                      <State state={state} className="mt-1 min-[760px]:hidden">
+                        {word}
+                      </State>
+                    </Td>
+                    <Td className="max-[759px]:hidden">
+                      <State state={state}>{word}</State>
+                    </Td>
+                    <Td className="text-ink-2 max-[1099px]:hidden">
+                      {i.lastSearchAt ? `${formatAge(i.lastSearchAt)} ago` : 'Never'}
+                    </Td>
+                    <Td className="pr-0 text-right">
+                      <EditToggle editor={editor} id={i.id} name={i.name} />
+                    </Td>
+                  </Tr>
+                  {editor.open === i.id && (
+                    <EditorRow columns={columns}>
+                      <IndexerEditor
+                        indexer={i}
+                        offline={offline}
+                        editor={editor}
+                        onDelete={setDeleting}
+                      />
+                    </EditorRow>
                   )}
-                  <p className="mt-1 text-label sm:hidden">
-                    <StatusCell status={i.status} />
-                  </p>
-                </Td>
-                <Td muted className="hidden md:table-cell">
-                  {hostOf(i.url)}
-                </Td>
-                <Td className="hidden sm:table-cell">
-                  <StatusCell status={i.status} />
-                </Td>
-                <Td muted className="hidden lg:table-cell">
-                  {i.lastSearchAt ? `${formatAge(i.lastSearchAt)} ago` : 'Never'}
-                </Td>
-                <Td className="text-right">
-                  <RowActions
-                    label={`Actions for ${i.name}`}
-                    disabled={offline}
-                    items={[
-                      {
-                        label: 'Edit',
-                        onSelect: () => {
-                          setEditing(i)
-                        },
-                      },
-                      {
-                        label: 'Test',
-                        onSelect: () => {
-                          runTest(i)
-                        },
-                      },
-                      {
-                        label: 'Delete…',
-                        onSelect: () => {
-                          setDeleting(i)
-                        },
-                      },
-                    ]}
-                  />
-                </Td>
-              </Tr>
-            ))}
+                </Fragment>
+              )
+            })}
           </tbody>
         </Table>
       )}
-      {editing !== null && (
-        <IndexerDrawer
-          key={editing === 'new' ? 'new' : editing.id}
-          indexer={editing === 'new' ? null : editing}
-          offline={offline}
-          onClose={() => {
-            setEditing(null)
-          }}
-        />
-      )}
+      {editor.dialogs}
       <ConfirmDialog
         open={deleting !== null && !offline}
         title={`Delete ${deleting?.name ?? 'this indexer'}?`}
