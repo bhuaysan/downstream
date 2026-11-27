@@ -203,7 +203,8 @@ export function RunBar({ ref, offline, lastSeen, onQueuePage }: Props) {
 }
 
 // The speed, with the limit beside it when one is set (it links to where
-// it is changed), and the line under it.
+// it is changed), and the line under it. Below 1100 px the limit is left
+// out, like the queue summary, so the current job's name keeps its room.
 function Speed(props: { value: string; line: string; limit?: number | null }) {
   const { value, line, limit = null } = props
   return (
@@ -214,7 +215,7 @@ function Speed(props: { value: string; line: string; limit?: number | null }) {
           to="/settings/$section"
           params={{ section: 'downloads' }}
           title="Change the speed limit"
-          className="ml-2 text-small text-mute underline decoration-hair underline-offset-3 hover:text-ink hover:decoration-current"
+          className="ml-2 text-small text-mute underline max-[1099px]:hidden decoration-hair underline-offset-3 hover:text-ink hover:decoration-current"
         >
           limit {formatSpeed(limit)}
         </Link>

@@ -96,7 +96,7 @@ export function HistoryList(props: Props) {
         )}
       >
         <span>Release</span>
-        <span>Category</span>
+        <span className="max-[1099px]:hidden">Category</span>
         <span className="text-right">Size</span>
         <span>Finished</span>
         <span>State</span>
