@@ -296,7 +296,7 @@ Touches `web/`, `DESIGN.md`, `PRODUCT.md`, `docs/ux-flows.md`, `docs/api.md` and
 - [ ] T6 Settings: section navigation with counts, servers, indexers, categories, paths, downloads with tools, Apps (SABnzbd), log out; inline editors with the unsaved-changes bar and test results
 - [ ] T7 First run and login: steps welcome, server, indexer, done; API key split from a pasted indexer URL; login states
 - [ ] T8 Motion: a grabbed release travels into the run bar; the queue sheet pulls up from it; short interruptible ease-out elsewhere; everything respects `prefers-reduced-motion`
-- [ ] T9 Gap 1: facet counts per group without the group's own selection (`internal/search`, `docs/search.md`, mock)
+- [x] T9 Gap 1: facet counts per group without the group's own selection (`internal/search`, `docs/search.md`, mock)
 - [ ] T10 Finish: browser check of every screen and state against a running daemon with fake NNTP and Newznab servers, at desktop and phone width, light and dark; `impeccable-finish-reviewer`, findings fixed; `DESIGN.md` rewritten from the build with `impeccable-documenter`; `docs/ux-flows.md` and `PRODUCT.md` updated; the D1 reference sketches and the surface brief's "Open" list cleaned up
 
 **Done when:** every screen and state in the prototype's `start.html` works on real data and matches the prototype and the direction contract, at desktop and phone width, in Fjord and Papier. Keyboard navigation, visible focus, WCAG AA contrast in both themes and reduced motion are checked. No D1 look is left (no Schibsted Grotesk, Fira Code or old tokens). `make build`, `make lint` and `make test` pass. `DESIGN.md` and `docs/ux-flows.md` describe the new UI. Finish review, one whole-branch review and one re-review.
