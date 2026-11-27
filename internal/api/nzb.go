@@ -146,13 +146,20 @@ func (h *handlers) badUpload(w http.ResponseWriter, err error) {
 // addOne queues one NZB and reports the outcome as an item. label names
 // the item when the job could not be created.
 func (h *handlers) addOne(ctx context.Context, name, label string, data []byte, category string, paused bool, src store.Source) addNZBItemDTO {
-	v, err := h.deps.Engine.AddNZB(ctx, engine.AddRequest{
+	return h.addRequest(ctx, label, engine.AddRequest{
 		FileName: name,
 		Data:     data,
 		Category: category,
 		Paused:   paused,
 		Source:   src,
 	})
+}
+
+// addRequest queues req as addOne does; the SABnzbd API sets the job name
+// (req.Name) itself.
+func (h *handlers) addRequest(ctx context.Context, label string, req engine.AddRequest) addNZBItemDTO {
+	name, src := req.FileName, req.Source
+	v, err := h.deps.Engine.AddNZB(ctx, req)
 	switch {
 	case err == nil:
 		id := v.ID
