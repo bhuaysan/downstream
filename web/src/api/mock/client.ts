@@ -176,6 +176,14 @@ export function createMockClient(): ApiClient {
         emitStatus(ctx)
         return state.downloads
       }),
+    sabnzbdSettings: (signal) => authed(() => state.sabnzbd, signal),
+    regenerateSabnzbdKey: () =>
+      authed(() => {
+        const bytes = crypto.getRandomValues(new Uint8Array(16))
+        const apiKey = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+        state.sabnzbd = { apiKey }
+        return state.sabnzbd
+      }),
     tools: (signal) => authed(() => settings.tools, signal),
 
     subscribe: (onEvent, onConnection) => {

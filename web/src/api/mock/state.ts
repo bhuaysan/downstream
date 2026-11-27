@@ -1,6 +1,7 @@
 import type {
   Category,
   DownloadSettings,
+  SabnzbdSettings,
   HistoryItem,
   Indexer,
   IndexerSearchState,
@@ -72,6 +73,7 @@ export interface MockState {
   categories: Category[]
   paths: Paths
   downloads: DownloadSettings
+  sabnzbd: SabnzbdSettings
   freeBytes: number
   recent: RecentSearch[]
   saved: SavedSearch[]

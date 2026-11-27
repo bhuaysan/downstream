@@ -23,7 +23,8 @@ Downstream
 │   ├── Indexers
 │   ├── Categories
 │   ├── Paths
-│   └── Downloads     (speed limit, cleanup after success)
+│   ├── Downloads     (speed limit, cleanup after success)
+│   └── Apps          (connect Sonarr, Radarr, Lidarr, Prowlarr)
 ├── Onboarding        (full-screen flow, shown when no server is configured)
 └── Login             (full screen, shown when the browser has no valid session; no URL of its own)
 ```
@@ -188,6 +189,7 @@ Row actions: open detail, retry (failed only), delete entry, delete entry and fi
 | Categories | Name, target folder, which indexer categories map to it, post-processing on/off. A "Default" category always exists and can't be deleted. |
 | Paths | Download (incomplete) folder, completed folder, watch folder; each shows free space and whether it is writable. |
 | Downloads | Speed limit (empty or 0 = no limit), what to do after success (delete par2/archives). |
+| Apps | Intro line, then the values to enter in Sonarr, Radarr, Lidarr or Prowlarr as a "SABnzbd" download client: Host and Port (from the address bar), Use SSL (on when the page is on https), URL Base (empty), API Key (monospace, with a Copy button that confirms in a toast; the copy fails with a hint on plain http, where browsers have no clipboard) and the category names as the app must type them (lower case, `*` for Default) with a link to Categories. A note says the main API key does not work there. "Generate new key" asks first (every connected app needs the new key), then shows the new key. States: loading skeleton, load error with "Try again", offline (button disabled), key creation failed (error toast). |
 | Form states | Unsaved changes (Save / Discard bar), saving, saved (brief inline confirmation), validation errors next to the field, server-side error at the top of the form. |
 
 ### Login

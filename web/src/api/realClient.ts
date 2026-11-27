@@ -5,6 +5,7 @@ import type {
   AddNzbResult,
   Category,
   DownloadSettings,
+  SabnzbdSettings,
   HistoryPage,
   Indexer,
   IndexerTestResult,
@@ -93,6 +94,8 @@ export function createRealClient(opts: { onUnauthorized: () => void }): ApiClien
     updatePaths: (input) => apiPut<Paths>('/api/settings/paths', input),
     downloadSettings: (signal) => apiGet<DownloadSettings>('/api/settings/downloads', signal),
     updateDownloadSettings: (input) => apiPut<DownloadSettings>('/api/settings/downloads', input),
+    sabnzbdSettings: (signal) => apiGet<SabnzbdSettings>('/api/settings/sabnzbd', signal),
+    regenerateSabnzbdKey: () => apiPost<SabnzbdSettings>('/api/settings/sabnzbd/key'),
     tools: (signal) => apiGet<ToolStatus[]>('/api/tools', signal),
 
     subscribe: (onEvent, onConnection) =>

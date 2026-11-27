@@ -17,4 +17,5 @@ export const queryKeys = {
   categories: ['categories'] as const,
   paths: ['paths'] as const,
   downloadSettings: ['downloadSettings'] as const,
+  sabnzbdSettings: ['sabnzbdSettings'] as const,
 }
