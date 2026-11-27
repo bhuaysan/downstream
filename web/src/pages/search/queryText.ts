@@ -197,13 +197,137 @@ export function toggleOperator(query: string, operator: string): string {
   return next.join(' ')
 }
 
-export function hasOperator(query: string, operator: string): boolean {
-  return terms(query).some((w) => w.toLowerCase() === operator.toLowerCase())
-}
-
 /** Operators and exclusions in the query, for the "remove a filter" list. */
 export function activeFilters(query: string): string[] {
   return tokenize(query)
     .filter((t) => t.kind === 'operator' || t.kind === 'exclude')
     .map((t) => t.text)
+}
+
+/** Removes every operator token whose name is `name` (`cat`, `size`). */
+function withoutOperator(query: string, name: string): string {
+  return terms(query)
+    .filter((w) => !w.toLowerCase().startsWith(`${name}:`))
+    .join(' ')
+}
+
+/** Replaces every `name:` token with the given ones (none removes them). */
+export function setOperator(query: string, name: string, next: string[]): string {
+  return [...terms(withoutOperator(query, name)), ...next].join(' ')
+}
+
+/** Operator tokens of one name in the query, as typed (`res:1080p`). */
+function operatorsOf(query: string, name: string): string[] {
+  return terms(query).filter((w) => w.toLowerCase().startsWith(`${name}:`))
+}
+
+/** `opnorm` of docs/search-syntax.md: lowercase, letters, digits and `+`. */
+export function opnorm(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}+]/gu, '')
+}
+
+const gbNumber = /^(\d+(?:\.\d+)?)gb?$/i
+
+/**
+ * The size range in GB that the filter column shows: from `size:>N`,
+ * `size:>=N`, `size:<N`, `size:<=N` and `size:N-M` written in GB. Other
+ * units or forms leave the field empty; the query text still holds them.
+ */
+export function readSizeRange(query: string): { min: string; max: string } {
+  const out = { min: '', max: '' }
+  for (const token of operatorsOf(query, 'size')) {
+    const value = token.slice('size:'.length)
+    const range = /^([^-]+)-([^-]+)$/.exec(value)
+    if (range) {
+      const lo = gbNumber.exec(range[1] ?? '')
+      const hi = gbNumber.exec(range[2] ?? '')
+      if (lo?.[1] && hi?.[1]) {
+        out.min = lo[1]
+        out.max = hi[1]
+      }
+      continue
+    }
+    const bound = /^([<>])=?(.+)$/.exec(value)
+    const n = gbNumber.exec(bound?.[2] ?? '')?.[1]
+    if (bound && n) {
+      if (bound[1] === '>') {
+        out.min = n
+      } else {
+        out.max = n
+      }
+    }
+  }
+  return out
+}
+
+/** A typed size in GB, or null when it is not a plain decimal number. */
+export function parseGb(text: string): string | null {
+  const t = text.trim().replace(',', '.')
+  return /^\d+(\.\d+)?$/.test(t) ? t : null
+}
+
+/** Replaces the size operators with a GB range; empty ends are left out. */
+export function setSizeRange(query: string, min: string, max: string): string {
+  const next: string[] = []
+  if (min) {
+    next.push(`size:>${min}gb`)
+  }
+  if (max) {
+    next.push(`size:<${max}gb`)
+  }
+  return setOperator(query, 'size', next)
+}
+
+function splitOperator(token: string): { name: string; values: string[] } {
+  const colon = token.indexOf(':')
+  const name = token.slice(0, colon).toLowerCase()
+  const value = token.slice(colon + 1)
+  // A quoted value is one item (docs/search-syntax.md, Lists).
+  const values = value.startsWith('"') ? [value] : value.split(',').filter((v) => v !== '')
+  return { name, values }
+}
+
+/**
+ * The values of one value operator in the query, lists split
+ * (`res:1080p,2160p res:720p` → 1080p, 2160p, 720p), as typed.
+ */
+export function operatorValues(query: string, name: string): string[] {
+  return operatorsOf(query, name).flatMap((t) => splitOperator(t).values)
+}
+
+/** Whether a facet operator (`res:1080p`) is in the query, also inside a list. */
+export function hasValue(query: string, operator: string): boolean {
+  const { name, values } = splitOperator(operator)
+  const want = values[0]?.toLowerCase()
+  return operatorValues(query, name).some((v) => v.toLowerCase() === want)
+}
+
+/**
+ * Adds a facet operator, or removes its value when it is there: from a
+ * list it drops just that item, and a token left empty goes away.
+ */
+export function toggleValue(query: string, operator: string): string {
+  const { name, values } = splitOperator(operator)
+  if (!hasValue(query, operator)) {
+    // A second value joins the first token as a list (res:1080p,2160p),
+    // unless that token holds a quoted value.
+    const words = terms(query)
+    const at = words.findIndex((w) => w.toLowerCase().startsWith(`${name}:`) && !w.includes('"'))
+    const first = words[at]
+    if (first === undefined) {
+      return [...words, operator].join(' ')
+    }
+    words[at] = `${first},${values[0] ?? ''}`
+    return words.join(' ')
+  }
+  const want = values[0]?.toLowerCase()
+  return terms(query)
+    .flatMap((t) => {
+      if (!t.toLowerCase().startsWith(`${name}:`)) {
+        return [t]
+      }
+      const rest = splitOperator(t).values.filter((v) => v.toLowerCase() !== want)
+      return rest.length > 0 ? [`${t.slice(0, t.indexOf(':'))}:${rest.join(',')}`] : []
+    })
+    .join(' ')
 }

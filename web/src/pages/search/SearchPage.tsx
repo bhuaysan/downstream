@@ -4,28 +4,31 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import { ApiError } from '../../api/client'
 import { useGrab, useRetryIndexer, useStartSearch } from '../../api/mutations'
 import { useCategories, useIndexers, useSearch } from '../../api/queries'
-import type { IndexerSearchStatus, SearchResult, SearchSort } from '../../api/types'
+import type { IndexerSearchStatus, SearchResult, SearchSnapshot, SearchSort } from '../../api/types'
 import { useConnection } from '../../api/useConnection'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Select } from '../../components/ui/Field'
 import { useToast } from '../../components/ui/toastContext'
 import { focusQueryInput } from '../../lib/focusQuery'
-import { FacetPanel } from './FacetPanel'
-import { IndexerStrip } from './IndexerStrip'
+import { FilterColumn } from './FilterColumn'
 import { QueryBar } from './QueryBar'
-import { toggleOperator } from './queryText'
+import { opnorm, toggleOperator, tokenize } from './queryText'
 import { ResultsTable, type GrabOptions } from './ResultsTable'
 import {
   AllFailed,
-  FailedIndexers,
+  IdleIndexers,
+  IndexerNotices,
   NoIndexer,
   NoResults,
+  problemsId,
+  QueryProblems,
   ResultsSkeleton,
   SearchExpired,
   SearchIdle,
+  StartFailed,
 } from './SearchStates'
-import { SyntaxHelp } from './SyntaxHelp'
+import { SyntaxList } from './SyntaxList'
 import { useStableResults } from './useStableResults'
 
 /** A 404 on a search: the daemon no longer knows it ("Run it again."). */
@@ -35,8 +38,8 @@ function isExpired(err: unknown): err is ApiError {
 
 const sortLabels: Record<SearchSort, string> = {
   relevance: 'Best match',
-  age: 'Newest',
-  size: 'Largest',
+  age: 'Newest first',
+  size: 'Largest first',
   grabs: 'Most grabbed',
 }
 
@@ -57,12 +60,13 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
     setDraft(q)
   }
 
-  const [helpOpen, setHelpOpen] = useState(false)
+  const [syntaxOpen, setSyntaxOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [menuFor, setMenuFor] = useState<string | null>(null)
   const [grabbing, setGrabbing] = useState<ReadonlySet<string>>(new Set())
+  const [grabbed, setGrabbed] = useState<ReadonlySet<string>>(new Set())
   const resultsRef = useRef<HTMLDivElement>(null)
 
   // Opening the app (or clearing the query) puts the cursor in the field.
@@ -83,25 +87,18 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   const search = useSearch(searchId)
   // On an error TanStack Query keeps the last snapshot, so it stays shown.
   const snapshot = search.data
+  // The filter column keeps the last counts while the next search starts,
+  // so it does not vanish under the checkbox that was just ticked.
+  const [lastSnapshot, setLastSnapshot] = useState<SearchSnapshot | undefined>(snapshot)
+  if (snapshot && snapshot !== lastSnapshot) {
+    setLastSnapshot(snapshot)
+  }
+  const facetSource = snapshot ?? (q ? lastSnapshot : undefined)
+
   // A grab or an indexer retry can also find the search expired (404).
-  const [actionExpired, setActionExpired] = useState<{ id: string; message: string } | null>(null)
-  const expiredMessage = isExpired(search.error)
-    ? search.error.message
-    : actionExpired !== null && actionExpired.id === searchId
-      ? actionExpired.message
-      : null
+  const [actionExpired, setActionExpired] = useState<string | null>(null)
+  const expired = isExpired(search.error) || (actionExpired !== null && actionExpired === searchId)
   const { shown, pending, showAll } = useStableResults(snapshot)
-  // Until the first snapshot arrives, every enabled indexer is searching.
-  const waiting: IndexerSearchStatus[] = (indexers.data ?? [])
-    .filter((ix) => ix.enabled)
-    .map((ix) => ({
-      indexerId: ix.id,
-      indexerName: ix.name,
-      state: 'searching',
-      resultCount: 0,
-      error: null,
-      durationMs: null,
-    }))
 
   const [lastSearchId, setLastSearchId] = useState(searchId)
   if (searchId !== lastSearchId) {
@@ -148,6 +145,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
       { resultId: result.id, ...opts },
       {
         onSuccess: (job) => {
+          setGrabbed((s) => new Set(s).add(result.id))
           toast.show({
             tone: 'success',
             title: `Queued ${result.title}`,
@@ -161,7 +159,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
           const searchQ = q
           const searchSort = sort
           if (isExpired(err) && grabSearchId !== null) {
-            setActionExpired({ id: grabSearchId, message: err.message })
+            setActionExpired(grabSearchId)
           }
           toast.show({
             tone: 'error',
@@ -199,7 +197,7 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
       {
         onError: (err) => {
           if (isExpired(err)) {
-            setActionExpired({ id, message: err.message })
+            setActionExpired(id)
             return
           }
           toast.show({ tone: 'error', title: 'Could not retry the indexer', detail: err.message })
@@ -209,196 +207,229 @@ export function SearchPage({ q, sort }: { q: string; sort: SearchSort }): JSX.El
   }
 
   const enabledIndexers = (indexers.data ?? []).filter((i) => i.enabled)
-  const failed =
-    snapshot?.indexers.filter((i) => i.state === 'failed' || i.state === 'timeout') ?? []
+  // Until the first snapshot arrives, every enabled indexer is searching.
+  const statuses: IndexerSearchStatus[] =
+    snapshot?.indexers ??
+    enabledIndexers.map((ix) => ({
+      indexerId: ix.id,
+      indexerName: ix.name,
+      state: 'searching',
+      resultCount: 0,
+      error: null,
+      durationMs: null,
+    }))
+  const failed = statuses.filter((i) => i.state === 'failed' || i.state === 'timeout')
   const allFailed =
     snapshot !== undefined &&
     !snapshot.running &&
     failed.length > 0 &&
     failed.length === snapshot.indexers.length
-  const facets = snapshot?.facets ?? []
+  const answered = statuses.filter((i) => i.state === 'done').length
+  const filterCount = tokenize(q).filter((t) => t.kind === 'operator').length
+  const noIndexer = indexers.isSuccess && enabledIndexers.length === 0
+
+  const filters = (inSheet: boolean) => (
+    <FilterColumn
+      query={q}
+      facets={facetSource?.facets ?? []}
+      indexers={enabledIndexers}
+      statuses={snapshot?.indexers}
+      onQuery={go}
+      title={!inSheet}
+    />
+  )
+
+  let body: JSX.Element | null
+  if (noIndexer) {
+    body = <NoIndexer />
+  } else if (!q) {
+    body = (
+      <SearchIdle
+        onRun={go}
+        syntaxOpen={syntaxOpen}
+        onSyntax={() => {
+          setSyntaxOpen(!syntaxOpen)
+        }}
+      />
+    )
+  } else if (start.isError) {
+    body = <StartFailed message={start.error.message} onRetry={submit} />
+  } else if (!snapshot) {
+    body = expired ? null : <ResultsSkeleton />
+  } else if (snapshot.running && shown.length === 0) {
+    body = <ResultsSkeleton />
+  } else if (allFailed) {
+    body = (
+      <AllFailed
+        indexers={failed}
+        onRetryAll={() => {
+          failed.forEach((ix) => {
+            retry(ix.indexerId)
+          })
+        }}
+      />
+    )
+  } else if (!snapshot.running && snapshot.results.length === 0) {
+    body = (
+      <NoResults
+        query={q}
+        onRemove={(f) => {
+          go(toggleOperator(q, f))
+        }}
+      />
+    )
+  } else {
+    body = (
+      <div className="flex flex-col">
+        <ResultsTable
+          results={shown}
+          focusedId={focusedId}
+          onFocus={setFocusedId}
+          expandedId={expandedId}
+          onExpand={setExpandedId}
+          menuFor={menuFor}
+          onMenu={setMenuFor}
+          categories={categories.data ?? []}
+          grabbing={grabbing}
+          grabbed={grabbed}
+          onGrab={doGrab}
+          containerRef={resultsRef}
+        />
+        <p className="-mx-3 flex min-h-8 flex-wrap items-center gap-x-4 border-t border-rise px-3 text-small text-mute">
+          {pending > 0 ? (
+            <>
+              {shown.length} shown, {pending} more arrived
+              <button
+                type="button"
+                onClick={showAll}
+                className="rounded-part text-ink-2 underline decoration-hair underline-offset-3 hover:text-ink hover:decoration-current"
+              >
+                Show them
+              </button>
+            </>
+          ) : (
+            `All ${String(shown.length)} shown`
+          )}
+        </p>
+      </div>
+    )
+  }
+
+  const merged = shown.reduce((sum, r) => sum + Math.max(r.sources.length - 1, 0), 0)
+  const total = snapshot?.results.length ?? 0
+  const showMeta =
+    Boolean(q) &&
+    snapshot !== undefined &&
+    !allFailed &&
+    !start.isError &&
+    !(snapshot.running && shown.length === 0)
+  const problems = snapshot && snapshot.problems.length > 0 ? snapshot.problems : []
 
   return (
-    <div className="flex flex-col gap-4 px-4 pt-5 pb-(--shell-bottom) md:px-6">
+    <div className="grid flex-1 grid-cols-[288px_minmax(0,1fr)] max-[759px]:grid-cols-1">
       <h1 className="sr-only">Search</h1>
-      <QueryBar
-        value={draft}
-        onChange={setDraft}
-        onSubmit={submit}
-        onLeave={() => resultsRef.current?.focus()}
-        problems={draft === snapshot?.query ? snapshot.problems : []}
-        onHelp={() => {
-          setHelpOpen(true)
-        }}
-      />
-      {snapshot && draft === snapshot.query && snapshot.problems.length > 0 && (
-        <ul id="query-problems" className="-mt-2 flex flex-col gap-0.5 px-1 text-label text-fail">
-          {snapshot.problems.map((p) => (
-            <li key={`${String(p.start)}-${String(p.end)}`}>
-              <code>{snapshot.query.slice(p.start, p.end)}</code>: {p.message}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {indexers.isSuccess && enabledIndexers.length === 0 ? (
-        <NoIndexer />
-      ) : !q ? (
-        <SearchIdle
-          onRun={go}
-          onHelp={() => {
-            setHelpOpen(true)
+      <aside
+        aria-label={q ? 'Filters' : 'Indexers'}
+        className="sticky top-(--shell-top) max-h-[calc(100dvh-var(--shell-top))] min-h-[calc(100dvh-var(--shell-top))] self-start overflow-y-auto border-r border-hair pt-6 pr-6 pb-(--shell-bottom) pl-8 [scrollbar-width:none] max-[759px]:hidden"
+      >
+        {noIndexer ? null : q ? filters(false) : <IdleIndexers indexers={enabledIndexers} />}
+      </aside>
+      <section className="flex min-w-0 flex-col gap-3 px-8 pt-6 pb-(--shell-bottom) max-[759px]:px-4 max-[759px]:pt-4">
+        <QueryBar
+          value={draft}
+          onChange={setDraft}
+          onSubmit={submit}
+          onLeave={() => resultsRef.current?.focus()}
+          problems={draft === snapshot?.query ? snapshot.problems : []}
+          describedBy={problems.length > 0 && draft === snapshot?.query ? problemsId : undefined}
+          syntaxOpen={syntaxOpen}
+          onSyntax={() => {
+            setSyntaxOpen(!syntaxOpen)
           }}
         />
-      ) : start.isError ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center gap-3 rounded-surface border border-fail/40 bg-fail/10 px-4 py-3 text-small"
-        >
-          The search could not start: {start.error.message}
-          <Button size="sm" icon="retry" onClick={submit}>
-            Try again
-          </Button>
-        </div>
-      ) : (
-        <>
-          {(snapshot || waiting.length > 0) && (
-            <IndexerStrip
-              indexers={snapshot?.indexers ?? waiting}
-              shown={shown.length}
-              total={snapshot?.results.length ?? 0}
-              onRetry={retry}
-              disabled={offline}
-            />
-          )}
-          {expiredMessage !== null && (
-            <SearchExpired
-              message={expiredMessage}
-              kept={snapshot !== undefined}
-              onRun={() => {
-                startSearch({ query: q, sort })
+        {syntaxOpen && (
+          <SyntaxList
+            indexer={opnorm(enabledIndexers[0]?.name ?? '') || 'kestrel'}
+            onInsert={(text) => {
+              setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text))
+              focusQueryInput()
+            }}
+          />
+        )}
+        {q && expired && (
+          <SearchExpired
+            kept={snapshot !== undefined}
+            onRun={() => {
+              startSearch({ query: q, sort })
+            }}
+          />
+        )}
+        {q && snapshot && problems.length > 0 && (
+          <QueryProblems query={snapshot.query} problems={problems} />
+        )}
+        {q && snapshot && !allFailed && (
+          <IndexerNotices indexers={snapshot.indexers} onRetry={retry} disabled={offline} />
+        )}
+        {showMeta && (
+          <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-2 text-small text-mute">
+            <span className="max-[759px]:basis-full">
+              <b className="font-medium text-ink-2">
+                {pending > 0
+                  ? `${String(shown.length)} of ${String(total)} results`
+                  : `${String(total)} ${total === 1 ? 'result' : 'results'}`}
+              </b>{' '}
+              · {merged} {merged === 1 ? 'duplicate' : 'duplicates'} merged · {answered} of{' '}
+              {statuses.length} {statuses.length === 1 ? 'indexer' : 'indexers'} answered
+            </span>
+            <Button
+              size="sm"
+              className="min-[760px]:hidden"
+              onClick={() => {
+                setFiltersOpen(true)
               }}
-            />
-          )}
-          {!snapshot ? (
-            expiredMessage === null && <ResultsSkeleton />
-          ) : snapshot.running && shown.length === 0 ? (
-            <ResultsSkeleton />
-          ) : allFailed ? (
-            <AllFailed indexers={failed} onRetryAll={submit} />
-          ) : !snapshot.running && snapshot.results.length === 0 ? (
-            <div className="flex flex-col gap-3">
-              {failed.length > 0 && (
-                <FailedIndexers indexers={failed} answered={0} onRetry={retry} disabled={offline} />
-              )}
-              <NoResults
-                query={q}
-                onRemove={(f) => {
-                  go(toggleOperator(q, f))
+            >
+              {filterCount > 0 ? `Filters · ${String(filterCount)}` : 'Filters'}
+            </Button>
+            <label className="ml-auto flex items-center gap-2.5 max-[759px]:ml-0">
+              Sort
+              <Select
+                value={sort}
+                onChange={(e) => {
+                  go(q, e.target.value as SearchSort)
                 }}
-              />
-            </div>
-          ) : (
-            <div className="grid gap-6 lg:grid-cols-[200px_minmax(0,1fr)]">
-              <aside className="hidden lg:block">
-                <FacetPanel
-                  facets={facets}
-                  query={q}
-                  onToggle={(op) => {
-                    go(toggleOperator(q, op))
-                  }}
-                />
-              </aside>
-              <section className="flex min-w-0 flex-col gap-3">
-                {failed.length > 0 && (
-                  <FailedIndexers
-                    indexers={failed}
-                    answered={snapshot.indexers.filter((ix) => ix.state === 'done').length}
-                    onRetry={retry}
-                    disabled={offline}
-                  />
-                )}
-                <div className="flex items-center justify-between gap-3">
-                  <Button
-                    size="sm"
-                    icon="chevronDown"
-                    className="lg:hidden"
-                    onClick={() => {
-                      setFiltersOpen(true)
-                    }}
-                  >
-                    Filters
-                  </Button>
-                  <label className="ml-auto flex items-center gap-2 text-label text-mute">
-                    Sort
-                    <Select
-                      value={sort}
-                      onChange={(e) => {
-                        go(q, e.target.value as SearchSort)
-                      }}
-                      className="h-7 w-36 text-small"
-                    >
-                      {Object.entries(sortLabels).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                </div>
-                <ResultsTable
-                  results={shown}
-                  indexerCount={snapshot.indexers.length}
-                  focusedId={focusedId}
-                  onFocus={setFocusedId}
-                  expandedId={expandedId}
-                  onExpand={setExpandedId}
-                  menuFor={menuFor}
-                  onMenu={setMenuFor}
-                  categories={categories.data ?? []}
-                  grabbing={grabbing}
-                  onGrab={doGrab}
-                  containerRef={resultsRef}
-                />
-                {pending > 0 && (
-                  <button
-                    type="button"
-                    onClick={showAll}
-                    className="self-center rounded-control border border-hair px-3 py-1 text-small text-ink hover:bg-rise"
-                  >
-                    {pending} more {pending === 1 ? 'result' : 'results'} arrived. Show them
-                  </button>
-                )}
-              </section>
-            </div>
-          )}
-        </>
-      )}
+                className="h-7.5 w-auto border-0 bg-(--btn) pr-8.5 pl-3 text-small font-medium"
+              >
+                {Object.entries(sortLabels).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </div>
+        )}
+        {body}
+      </section>
 
-      <SyntaxHelp
-        open={helpOpen}
-        onClose={() => {
-          setHelpOpen(false)
-        }}
-        onInsert={(text) => {
-          setDraft((d: string) => (d.trim() ? `${d.trim()} ${text}` : text))
-        }}
-      />
       <Dialog
-        variant="drawer"
+        variant="sheet"
         open={filtersOpen}
         onClose={() => {
           setFiltersOpen(false)
         }}
         title="Filters"
+        footer={
+          <Button
+            variant="primary"
+            onClick={() => {
+              setFiltersOpen(false)
+            }}
+          >
+            Show results
+          </Button>
+        }
       >
-        <FacetPanel
-          facets={facets}
-          query={q}
-          onToggle={(op) => {
-            go(toggleOperator(q, op))
-          }}
-        />
+        {filters(true)}
       </Dialog>
     </div>
   )
