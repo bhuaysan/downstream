@@ -488,3 +488,4 @@ details.raw pre{margin-top:8px;padding:12px 14px;border-radius:6px;background:va
 /* offline: nothing in the page claims to be running now */
 .is-offline main{--frost:var(--mid)}
 @media (max-width:759px){.banner{flex-wrap:wrap;gap:4px 12px}}
+@media (max-width:759px){.solo .side{min-height:0}.side.as-sheet{min-height:0}}
