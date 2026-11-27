@@ -293,6 +293,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 ### SABnzbd API (M7)
 - After a `del_files=1` history delete removed a failed job's folder, Downstream's history still offers "Retry repair"/"Retry extract", which then fail at once; offer only "download" once `ForgetDownload` ran (needs a stored flag) (M7 review)
 - `history.archived_at IS NULL` has no index, and archived rows are never removed, so each SABnzbd history poll scans more rows over time; add a partial index (M7 review)
+- Queue delete with `del_files=1` treats any `Engine.DeleteJob` error after the job left the store as "removed, files kept"; a sentinel error from the engine for a failed file removal would make that exact (M7 review fixes)
 - `cat=default` and `cat=none` always mean Default, as in SABnzbd, so a user category named "None" cannot be picked through this API; the queue filter does not accept `default` while the history filter does (M7 review)
 
 ### Search and indexers
