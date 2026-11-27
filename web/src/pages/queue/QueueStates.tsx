@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/Button'
 import { buttonClasses } from '../../components/ui/buttonClasses'
 import { Notice } from '../../components/ui/Notice'
 import { Skeleton } from '../../components/ui/Skeleton'
+import { sortWarnings, warningsInRunBar } from '../../components/shell/warningOrder'
 import type { StateKind } from '../../components/ui/State'
 import { breakName } from '../../lib/breakName'
 
@@ -146,26 +147,13 @@ const words: Record<Exclude<WarningKind, 'job-paused'>, [StateKind, string, stri
   'no-server': ['waiting', 'No news server', 'Nothing can download until a server is added.'],
 }
 
-// The run bar's order (components/shell/RunBar.tsx): it shows the first
-// two and sends the rest here, so this lists only those.
-const order: WarningKind[] = [
-  'disk-full',
-  'server-login-failed',
-  'server-unreachable',
-  'no-server',
-  'disk-low',
-  'job-paused',
-]
-const inRunBar = 2
-
 /**
  * The status warnings the run bar has no room for, most severe first.
  * Job-paused warnings show as the job's own notice instead.
  */
 export function WarningNotices({ warnings }: { warnings: StatusWarning[] }) {
-  const list = [...warnings]
-    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
-    .slice(inRunBar)
+  const list = sortWarnings(warnings)
+    .slice(warningsInRunBar)
     .filter((w) => w.kind !== 'job-paused')
   return list.map((w, i) => {
     if (w.kind === 'job-paused') {

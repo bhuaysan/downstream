@@ -12,6 +12,7 @@ import { Icon } from '../ui/Icon'
 import { State, type StateKind } from '../ui/State'
 import { Band } from './Band'
 import { bandValue, currentJob, isRunning, jobStateWord, runLine, totals } from './jobView'
+import { sortWarnings, warningsInRunBar } from './warningOrder'
 import { useSheet } from './sheetContext'
 
 interface Props {
@@ -207,17 +208,6 @@ function Speed({ value, line }: { value: string; line: string }) {
   )
 }
 
-// Most severe first; the run bar shows two, the Queue page lists every one.
-const order: WarningKind[] = [
-  'disk-full',
-  'server-login-failed',
-  'server-unreachable',
-  'no-server',
-  'disk-low',
-  'job-paused',
-]
-const shown = 2
-
 const words: Record<WarningKind, [StateKind, string]> = {
   'disk-full': ['failed', 'Disk almost full'],
   'disk-low': ['waiting', 'Disk space low'],
@@ -229,14 +219,14 @@ const words: Record<WarningKind, [StateKind, string]> = {
 
 function Warnings({ status }: { status: Status }) {
   const pause = useQueuePause()
-  const list = [...status.warnings].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))
+  const list = sortWarnings(status.warnings)
   if (list.length === 0) {
     return null
   }
-  const more = list.length - shown
+  const more = list.length - warningsInRunBar
   return (
     <div className="col-[2/-1] mt-2.5 flex flex-col gap-2 border-t border-hair pt-2.5 text-small text-ink-2 max-[759px]:col-[1/-1]">
-      {list.slice(0, shown).map((w, i) => (
+      {list.slice(0, warningsInRunBar).map((w, i) => (
         <WarningLine
           key={`${w.kind}-${w.subjectId ?? String(i)}`}
           warning={w}
