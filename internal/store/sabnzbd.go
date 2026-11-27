@@ -59,8 +59,10 @@ func (s *Store) ArchiveHistory(ctx context.Context, jobID string, at time.Time) 
 
 // ForgetDownload clears what the store knows about the downloaded data of
 // a failed job, after its folder in the incomplete path was deleted: the
-// done and missing bitmaps (segments_done) and the damaged counts of every
-// file, and the job's missing-article count, in one transaction. The stored NZB stays, so a "download" retry fetches every
+// done and missing bitmaps (segments_done, zero-filled at their length,
+// as RequeueJob clears missing bits), and per file Complete (false),
+// FileSize (unknown again) and the damaged count, plus the job's done bytes
+// and missing-article count, in one transaction. HeldBack stays as it is. The stored NZB stays, so a "download" retry fetches every
 // segment again instead of trusting data that is gone. A completed job:
 // ErrConflict (its NZB and bitmaps are already dropped); a job still in
 // the queue: ErrConflict; unknown: ErrNotFound.
