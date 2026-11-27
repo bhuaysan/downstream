@@ -161,3 +161,14 @@ export function useUpdateDownloadSettings() {
     },
   })
 }
+
+export function useRegenerateSabnzbdKey() {
+  const api = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.regenerateSabnzbdKey(),
+    onSuccess: (settings) => {
+      qc.setQueryData(queryKeys.sabnzbdSettings, settings)
+    },
+  })
+}

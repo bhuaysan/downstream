@@ -5,6 +5,7 @@ import type {
   CategoryInput,
   ConnectionState,
   DownloadSettings,
+  SabnzbdSettings,
   GrabRequest,
   HistoryPage,
   HistoryQuery,
@@ -97,6 +98,9 @@ export interface ApiClient {
   updatePaths(input: PathsInput): Promise<Paths>
   downloadSettings(signal?: AbortSignal): Promise<DownloadSettings>
   updateDownloadSettings(input: DownloadSettings): Promise<DownloadSettings>
+  sabnzbdSettings(signal?: AbortSignal): Promise<SabnzbdSettings>
+  /** Replaces the SABnzbd key; the old one stops working at once. */
+  regenerateSabnzbdKey(): Promise<SabnzbdSettings>
   /** par2, unrar and 7z as found at startup. */
   tools(signal?: AbortSignal): Promise<ToolStatus[]>
 

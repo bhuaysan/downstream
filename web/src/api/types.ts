@@ -368,6 +368,11 @@ export interface DownloadSettings {
   cleanupAfterSuccess: boolean
 }
 
+/** The key the *arr apps use on the SABnzbd-compatible API. It opens nothing else. */
+export interface SabnzbdSettings {
+  apiKey: string
+}
+
 /** An external post-processing tool as the daemon found it at startup. */
 export interface ToolStatus {
   name: 'par2' | 'unrar' | '7z'

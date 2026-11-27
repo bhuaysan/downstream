@@ -87,6 +87,22 @@ func apiRouter(d Deps) http.Handler {
 	r.Get("/health", handleHealth)
 
 	h := &handlers{deps: d, log: d.Logger}
+	// Unknown routes also require the key, so callers without one cannot
+	// probe which endpoints exist.
+	notFound := auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, msgNoSuchRoute)
+	}))
+	// The SABnzbd API (sabnzbd.go) checks its own key, so it sits outside
+	// the auth group. Without a mode parameter /api stays an unknown route.
+	root := func(w http.ResponseWriter, r *http.Request) {
+		if !r.URL.Query().Has("mode") {
+			notFound.ServeHTTP(w, r)
+			return
+		}
+		h.sabnzbd(w, r)
+	}
+	r.Get("/", root)
+	r.Post("/", root)
 	r.Post("/session", h.login)
 	r.Delete("/session", h.logout)
 	r.Group(func(r chi.Router) {
@@ -107,6 +123,8 @@ func apiRouter(d Deps) http.Handler {
 		r.Put("/settings/downloads", h.putDownloadSettings)
 		r.Get("/settings/paths", h.getPaths)
 		r.Put("/settings/paths", h.putPaths)
+		r.Get("/settings/sabnzbd", h.getSabnzbdSettings)
+		r.Post("/settings/sabnzbd/key", h.regenerateSabnzbdKey)
 
 		r.Get("/history", h.listHistory)
 		r.Post("/history/{id}/retry", h.retryHistory)
@@ -139,11 +157,7 @@ func apiRouter(d Deps) http.Handler {
 		r.Post("/search/{id}/indexers/{indexerId}/retry", h.retrySearch)
 	})
 
-	// Unknown routes also require the key, so callers without one cannot
-	// probe which endpoints exist.
-	r.NotFound(auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, msgNoSuchRoute)
-	})).ServeHTTP)
+	r.NotFound(notFound.ServeHTTP)
 	r.MethodNotAllowed(auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	})).ServeHTTP)

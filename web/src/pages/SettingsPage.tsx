@@ -2,6 +2,7 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import type { JSX } from 'react'
 
 import { Icon } from '../components/ui/Icon'
+import { AppsSection } from './settings/AppsSection'
 import { CategoriesSection } from './settings/CategoriesSection'
 import { DownloadsSection } from './settings/DownloadsSection'
 import { IndexersSection } from './settings/IndexersSection'
@@ -17,6 +18,7 @@ const bodies: Record<SectionId, () => JSX.Element> = {
   categories: CategoriesSection,
   paths: PathsSection,
   downloads: DownloadsSection,
+  apps: AppsSection,
   tools: ToolsSection,
 }
 

@@ -108,3 +108,11 @@ export function useDownloadSettings() {
     queryFn: ({ signal }) => api.downloadSettings(signal),
   })
 }
+
+export function useSabnzbdSettings() {
+  const api = useApi()
+  return useQuery({
+    queryKey: queryKeys.sabnzbdSettings,
+    queryFn: ({ signal }) => api.sabnzbdSettings(signal),
+  })
+}

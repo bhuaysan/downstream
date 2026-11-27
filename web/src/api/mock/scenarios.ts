@@ -74,6 +74,9 @@ export function readScenario(search: string): Scenario {
   return scenarios.find((s) => s === name) ?? 'normal'
 }
 
+/** A fixed placeholder key; the real one is random. */
+const mockSabnzbdKey = '0123456789abcdef0123456789abcdef'
+
 export function createState(scenario: Scenario): MockState {
   const now = Date.now()
   const history =
@@ -99,6 +102,7 @@ export function createState(scenario: Scenario): MockState {
     categories: createCategories(),
     paths: createPaths(freeBytes),
     downloads: { speedLimit: null, cleanupAfterSuccess: true },
+    sabnzbd: { apiKey: mockSabnzbdKey },
     freeBytes,
     recent: [
       { query: 'the expanse s02', at: new Date(now - 3_600_000).toISOString() },
