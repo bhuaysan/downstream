@@ -3,7 +3,8 @@
 .claude
 bin/
 tmp/
-data/
+**/data/
+**/api_key
 downloads/
 web/node_modules
 web/dist/*
