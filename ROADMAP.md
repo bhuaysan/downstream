@@ -290,6 +290,11 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Post-processing: a crash between `claimDest`'s `Mkdir` and `SetOutputPath` leaves an empty `<name>` folder in the category folder; the resume claims `<name>.2` (no data lost; M3 final review)
 - Post-processing: a crash while deleting the source of a cross-filesystem folder move leaves a leftover that resume copies again as `<name>.2` (M3 T3, accepted)
 
+### SABnzbd API (M7)
+- After a `del_files=1` history delete removed a failed job's folder, Downstream's history still offers "Retry repair"/"Retry extract", which then fail at once; offer only "download" once `ForgetDownload` ran (needs a stored flag) (M7 review)
+- `history.archived_at IS NULL` has no index, and archived rows are never removed, so each SABnzbd history poll scans more rows over time; add a partial index (M7 review)
+- `cat=default` and `cat=none` always mean Default, as in SABnzbd, so a user category named "None" cannot be picked through this API; the queue filter does not accept `default` while the history filter does (M7 review)
+
 ### Search and indexers
 - Search: the run cache does not notice a newly enabled indexer until the run expires (M4 Phase A review)
 - Search: job names are cut to 255 bytes but result titles to 512; the facet "1 to 5 GB" writes an inclusive range while the bucket is half-open; whether `imdb:… s02` without words counts as "no words" and whether history stores the trimmed query are open; `ep:0` with a season gives `S02E00` (M4 Phase A review)

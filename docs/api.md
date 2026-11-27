@@ -251,7 +251,7 @@ The job texts for a job the engine paused are under Status (`job-paused`) and Qu
 - **Retry stage:** the daemon sends `retryStages`, so the UI no longer maps `failedStage` to a stage, and a retry that cannot help is not offered.
 
 - **SABnzbd API (M7):** served at `/api` so the *arr apps need no URL base; a separate key, because SABnzbd puts the key in the URL, where proxies log it; history delete archives instead of deleting; an unknown category is refused instead of falling back to Default. Details in [specs/sabnzbd.md](specs/sabnzbd.md).
-- **NZB by URL:** `POST /api/nzb` with a URL fetches from any host the daemon can reach, internal ones included. That is deliberate: the route needs the API key, and the daemon belongs to the person who has it. The daemon never forwards its own `X-Api-Key` upstream and never logs the query string; some indexers put their key in the path, so logs keep only scheme, host and path.
+- **NZB by URL:** `POST /api/nzb` with a URL fetches from any host the daemon can reach, internal ones included. That is deliberate: the route needs the API key, and the daemon belongs to the person who has it. The SABnzbd API's `addurl` does the same with the SABnzbd key (M7, accepted): someone who has that key can make the daemon probe internal URLs and see the HTTP status. The key is meant only for the owner's own apps; regenerate it when it may have leaked, for example through a proxy log. The daemon never forwards its own `X-Api-Key` upstream and never logs the query string; some indexers put their key in the path, so logs keep only scheme, host and path.
 
 ## Open points
 
