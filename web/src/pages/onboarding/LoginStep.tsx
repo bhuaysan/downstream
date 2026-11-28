@@ -42,6 +42,12 @@ export function LoginStep({ offline, onBack, onNext }: Props) {
       onNext()
     },
     onError: (e) => {
+      // Another browser finished the setup: log in instead.
+      if (e instanceof ApiError && e.status === 409) {
+        auth.set('out')
+        void qc.invalidateQueries({ queryKey: queryKeys.authInfo })
+        return
+      }
       setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
     },
     // Secrets are not kept after the request has answered.
