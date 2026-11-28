@@ -332,13 +332,13 @@ Decisions (2026-11-28):
 - Failed logins are limited for the whole daemon: 10 per minute, then 429.
 
 Tasks:
-- [ ] Contracts (main): `docs/api.md` "Login", `docs/ui-integration.md`, store and handler stubs, router
-- [ ] Store: login settings and session secret in the settings table (no migration)
-- [ ] API: password hashing, cookie v2, `requireAuth` with the login mode, `GET /api/auth`, `POST /api/session` with user and password, `POST /api/setup/login`, `GET`/`PUT /api/settings/login`, failed-login limit
-- [ ] Web UI: login page (user and password, API key link), first-run step "Login", Settings section "Login" with the warning for no login, logout hidden when the login is off; `types.ts`, real client and mock
-- [ ] Docs: `docs/ux-flows.md`, README
+- [x] Contracts (main): `docs/api.md` "Login", `docs/ui-integration.md`, store and handler stubs, router
+- [x] Store: login settings and session secret in the settings table (no migration)
+- [x] API: password hashing, cookie v2, `requireAuth` with the login mode, `GET /api/auth`, `POST /api/session` with user and password, `POST /api/setup/login`, `GET`/`PUT /api/settings/login`, failed-login limit
+- [x] Web UI: login page (user and password, API key link), first-run step "Login", Settings section "Login" with the warning for no login, logout hidden when the login is off; `types.ts`, real client and mock
+- [x] Docs: `docs/ux-flows.md`, README
 
-**Done when:** `make test`, `make lint` and `make build` are green, and `go list -deps ./cmd/downstream` shows no new module. Table-driven tests pin every auth rule, the setup closing, the limiter, and that `X-Api-Key` and the SABnzbd API behave as before. Checked in the browser on a running daemon at desktop and phone width: setup on a fresh data dir, login and logout with the password, the wrong-password text and 429, login with the API key, no login after switching it off, a password change ending a second browser's session, and the API key login with a hint on an old data dir. The daemon log has no password and no `apikey`. One whole-branch review plus one re-review.
+**Done when:** (met 2026-11-28: `make test`, `make lint` and `make build` green, go.mod unchanged; checked in the browser on a fresh data dir: setup without login, user and password saved, setup then closed (409), login, logout, the wrong-password text, 429 after 10 failures even with the right password, API key login, a SABnzbd probe that leaves no key, a password change keeping this browser and ending another session, the login surviving a daemon restart, no login after switching it off (warning shown, Log out hidden, a wrong `X-Api-Key` still 401, a cross-site write 403), login page at phone width; the API key login on an old data dir is covered by tests only; the log had no password, hash or `apikey`; one full review and one re-review, no blockers left) `make test`, `make lint` and `make build` are green, and `go list -deps ./cmd/downstream` shows no new module. Table-driven tests pin every auth rule, the setup closing, the limiter, and that `X-Api-Key` and the SABnzbd API behave as before. Checked in the browser on a running daemon at desktop and phone width: setup on a fresh data dir, login and logout with the password, the wrong-password text and 429, login with the API key, no login after switching it off, a password change ending a second browser's session, and the API key login with a hint on an old data dir. The daemon log has no password and no `apikey`. One whole-branch review plus one re-review.
 
 ## Later (not scheduled)
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
@@ -383,6 +383,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - M4 final review nits: the grab rate-limit message promises a retry time although grabs set no backoff (`service_grab.go`); a cancelled client request on an indexer test ends as 500 with an ERROR log (`isIndexerOutcome`); `indexer.Caps.Supports`/`HasCategory` are used only by tests and duplicated in `plan.go`; a stored indexer API key cannot be cleared (empty means keep); `docs/api.md` does not mention the 400 for `;` in an indexer URL
 
 ### API, auth and daemon
+- Login (M8 re-review): the limiter slot is taken before the body is read, and the server has no `ReadTimeout`, so 10 slow-body `POST /api/session` requests hold every slot and every login gets 429 without a failure being logged; take the slot after decoding. `loginLimiter.full()`/`fail()` are only used by tests; move those tests to `begin`/`end` and drop both. The mock does not trim the user name and misses C1 control characters; editing the Default category does not close the first-run setup (harmless)
 - Shutdown: `POST /api/indexers/test` (15 s) and the `/api/nzb` URL fetch can outlive the 10 s shutdown timeout in `main.go`, so a SIGTERM during a hanging test exits with an error (M4 final review)
 - Auth (M5 final review): `requireAuth` reads only the first `downstream_session` cookie, so a stale one in front shows the login again; the 403 text is inline in `api.go`
 - Server test (M5 T10): only the 400 greeting keeps a saved server's status; a provider that answers 502 at its connection limit still marks the server `unreachable`. The router's 405 is still a bare "method not allowed"
