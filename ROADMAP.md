@@ -317,6 +317,9 @@ Touches `web/`, `DESIGN.md`, `PRODUCT.md`, `docs/ux-flows.md`, `docs/api.md` and
 
 ---
 
+## Logo (`feat/logo`, 2026-11-28)
+Chevron logo (two down chevrons, `mid` above `frost`) before the wordmark in the top bar, login and first run, and a favicon on a `deep` tile. The Frost Rule in `DESIGN.md` names the logo as its one brand exception. Review: no blockers; the stale `SoloLayout` comment and the favicon stroke note were fixed.
+
 ## Later (not scheduled)
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
 
@@ -368,6 +371,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Startup log: `listening` reports `data_dir` as configured (`./data`), not the absolute path, so the log does not show where the data actually lives (fix/relative-data-dir review)
 
 ### Web UI
+- `Logo` takes a `className` though both callers pass `size-5 shrink-0` and DESIGN.md fixes 20 px; the size could move inside the component (logo)
 - Job detail (D2 Phase A): a per-file segment strip as in the D2 prototype (cells coloured by the server that delivered them, missing and repairing segments); needs per-segment data in `JobDetail` and the delivering server per segment stored by the engine
 - Status API (D2 T2): `Status.speedHistory` is no longer shown by the UI; drop it from the API and the daemon or use it again
 - Status API (fix/runbar-floor): `Status.freeBytes` is no longer shown by the UI; drop it from the API and the daemon or use it again
