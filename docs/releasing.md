@@ -2,7 +2,7 @@
 
 A release is a git tag `vX.Y.Z` on `main`. Pushing the tag starts [.github/workflows/release.yml](../.github/workflows/release.yml), which:
 
-1. runs `make web` and `make test`, and checks that `CHANGELOG.md` has a section `## [X.Y.Z]`;
+1. runs `make test` in a Debian container with the image's `par2`, `unrar` and `7z`, and checks that `CHANGELOG.md` has a section `## [X.Y.Z]`;
 2. builds the image for `linux/amd64` and `linux/arm64` and pushes it to `ghcr.io/bhuaysan/downstream` as `X.Y.Z` and `latest`;
 3. creates the GitHub release with that changelog section as its notes.
 
