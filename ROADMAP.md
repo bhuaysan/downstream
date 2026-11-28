@@ -355,8 +355,8 @@ Tasks:
 - [x] `.github/workflows/release.yml`: test, multi-arch build and push, GitHub release; actions pinned to commit SHAs
 - [x] `CHANGELOG.md` with 0.0.1, `docs/releasing.md`
 - [x] `docker-compose.example.yml` and README use the published image; `make docker` stays for local builds
-- [ ] Verified: `make test`, `make lint`, `make docker` + `make e2e`, arm64 image runs `--version` and has `par2`, `unrar`, `7zz`
-- [ ] Whole-branch review plus one re-review
+- [ ] Verified: `make test`, `make lint`, `make docker` + `make e2e` (done 2026-11-28), arm64 binary cross-compiles and Debian trixie has `unrar`, `par2`, `7zip` for arm64 (done); open: arm64 image runs `--version` and has `par2`, `unrar`, `7zz` under QEMU
+- [x] Whole-branch review plus one re-review (2026-11-28: no blockers; labels, timeouts, node pin and doc fixes done; action SHAs checked with `git ls-remote`)
 
 **Done when:** the items above are ticked and the branch is merged. After the owner pushes `v0.0.1`, the workflow is green, `docker pull ghcr.io/bhuaysan/downstream:0.0.1` works on amd64 and arm64 without a login, and the GitHub release shows the 0.0.1 notes.
 
@@ -448,6 +448,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 
 ### Release (M9)
 - CI for pushes and pull requests: `make test` and `make lint` on GitHub Actions (today only the pre-commit hook and the release workflow run tests)
+- Release workflow (M9 review): "Re-run failed jobs" checks out the tagged commit again, so only failures outside the repo are fixed by a re-run (say so in `docs/releasing.md`); the image has no `org.opencontainers.image.created`/`revision` labels; description, source and license are written both in the Dockerfile and in the workflow annotations; setup-qemu and setup-buildx pull unpinned `binfmt`/`buildkit` images; the first CI run of the suite is the release's test job (ubuntu's `7z` turns on postproc tests, `-race` on a slower runner)
 - Release binaries: `linux/amd64` and `linux/arm64` tarballs with `SHA256SUMS` on the GitHub release, for installs without Docker (without `par2`, `unrar`, `7z`)
 
 ### Features
