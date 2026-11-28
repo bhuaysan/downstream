@@ -88,6 +88,7 @@ type loginLimiter struct {
 	max      int
 	window   time.Duration
 	failures []time.Time
+	inflight int
 }
 
 // newLoginLimiter returns a limiter that is full while max failures lie
@@ -115,6 +116,35 @@ func (l *loginLimiter) fail() {
 	now := l.now()
 	l.prune(now)
 	l.failures = append(l.failures, now)
+}
+
+// begin reserves a slot for one login check. It reports false, and
+// reserves nothing, while the failures in the window plus the checks still
+// in flight reach max. Every true must be followed by exactly one end.
+func (l *loginLimiter) begin() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.prune(l.now())
+	if len(l.failures)+l.inflight >= l.max {
+		return false
+	}
+	l.inflight++
+	return true
+}
+
+// end releases the slot taken by begin. failed records a failure at now()
+// (as fail does); otherwise the slot is dropped.
+func (l *loginLimiter) end(failed bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.inflight > 0 {
+		l.inflight--
+	}
+	now := l.now()
+	l.prune(now)
+	if failed {
+		l.failures = append(l.failures, now)
+	}
 }
 
 // prune drops the failures that are a full window old or older. The caller
@@ -229,6 +259,15 @@ func (h *handlers) prepareLogin(w http.ResponseWriter, r *http.Request, keepHash
 
 // setupLogin serves POST /api/setup/login.
 func (h *handlers) setupLogin(w http.ResponseWriter, r *http.Request) {
+	open, err := h.deps.Store.SetupOpen(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if !open {
+		writeError(w, http.StatusConflict, msgSetupDone)
+		return
+	}
 	l, ok := h.prepareLogin(w, r, "")
 	if !ok {
 		return

@@ -116,14 +116,21 @@ func (s *Store) SetLogin(ctx context.Context, l LoginSettings) error {
 	return nil
 }
 
-// setupOpen is SetupOpen inside tx.
-func setupOpen(ctx context.Context, tx *sql.Tx) (bool, error) {
+// queryRower is what *sql.DB and *sql.Tx share.
+type queryRower interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// setupOpen is SetupOpen on q (a transaction or the database).
+func setupOpen(ctx context.Context, q queryRower) (bool, error) {
 	var used bool
-	err := tx.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM settings WHERE key = ?)
+	err := q.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM settings WHERE key <> ?)
 		OR EXISTS (SELECT 1 FROM servers)
 		OR EXISTS (SELECT 1 FROM indexers)
-		OR EXISTS (SELECT 1 FROM jobs)`, keyLogin).Scan(&used)
+		OR EXISTS (SELECT 1 FROM jobs)
+		OR EXISTS (SELECT 1 FROM search_history)
+		OR EXISTS (SELECT 1 FROM categories WHERE is_default = 0)`, keySessionSecret).Scan(&used)
 	if err != nil {
 		return false, fmt.Errorf("check setup: %w", err)
 	}
@@ -131,17 +138,13 @@ func setupOpen(ctx context.Context, tx *sql.Tx) (bool, error) {
 }
 
 // SetupOpen reports whether the first-run setup may save a login without
-// auth: no login is stored and the install is empty, that is no server, no
-// indexer and no job (queued or in the history) exists. Deleting every
-// server of a used install does not reopen it while indexers or jobs are
-// left.
+// auth: the install is untouched, that is no login or other setting (the
+// session secret aside), no server, indexer, job, search history entry or
+// category besides the default one exists. Deleting every server of a used
+// install does not reopen it. It is a plain read; SetupLogin checks again
+// inside its transaction.
 func (s *Store) SetupOpen(ctx context.Context) (bool, error) {
-	var open bool
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var err error
-		open, err = setupOpen(ctx, tx)
-		return err
-	})
+	open, err := setupOpen(ctx, s.db)
 	if err != nil {
 		return false, fmt.Errorf("setup open: %w", err)
 	}

@@ -106,10 +106,12 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 // anything. Neither or both kinds is 400, bad JSON too. Nothing of the
 // body is logged.
 func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
-	if h.limiter.full() {
+	if !h.limiter.begin() {
 		writeError(w, http.StatusTooManyRequests, msgLoginTooMany)
 		return
 	}
+	failed := false
+	defer func() { h.limiter.end(failed) }()
 	var body struct {
 		Username *string `json:"username"`
 		Password *string `json:"password"`
@@ -138,7 +140,7 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !ok {
-		h.limiter.fail()
+		failed = true
 		writeError(w, http.StatusUnauthorized, msg)
 		return
 	}
