@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to Downstream are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version may change the API or the database in ways that need a note here.
+
+## [0.0.1] - 2026-11-28
+
+The first public release. Downstream runs as one container, `ghcr.io/bhuaysan/downstream:0.0.1`, for `linux/amd64` and `linux/arm64`. The image includes `par2`, `unrar` and `7z`.
+
+### Added
+
+- Downloads from several news servers, tried by priority. An article missing on one server (NNTP 430) is fetched from the next, so a backup block account fills the gaps.
+- Resume after a restart. Progress is saved every 2 seconds; after a normal stop nothing is downloaded twice.
+- Smart par2: recovery volumes are held back and fetched only when a repair needs them.
+- Post-processing: par2 verify and repair, rar and 7z extraction (nested archives too), cleanup, and a move into a folder per category.
+- Search across every Newznab indexer at once with one query language (`the expanse s02 res:1080p -hevc`), duplicates merged, facets, and results from the other indexers when one fails.
+- A SABnzbd-compatible API, so Sonarr, Radarr, Lidarr and Prowlarr can add Downstream as a download client.
+- Web UI with live updates over server-sent events, light and dark themes, usable on a phone.
+- Login with user name and password, or no login on a trusted network. The API key works as a fallback login.
+- Watch folder for NZB files, speed limit, history with retry.
+
+### Known limitations
+
+- The Compose example is tested with rootful Docker only. Rootless Docker and Podman map container uids differently; see the README.
+- The image has no `HEALTHCHECK`. Use `GET /api/health` from outside if you need one.
+- Downstream does not terminate TLS. Put it behind a reverse proxy that serves HTTPS only (see "Behind a reverse proxy" in the README).
+- "No login" means anyone who can reach the port can use Downstream.
+
+[0.0.1]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.1
