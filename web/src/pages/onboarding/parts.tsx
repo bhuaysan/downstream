@@ -1,10 +1,11 @@
 import { StatusDot } from '../../components/ui/State'
 import { cn } from '../../lib/cn'
 
-export type StepId = 'welcome' | 'server' | 'indexer' | 'done'
+export type StepId = 'welcome' | 'login' | 'server' | 'indexer' | 'done'
 
-const steps: { id: StepId; label: string }[] = [
+const allSteps: { id: StepId; label: string }[] = [
   { id: 'welcome', label: 'Welcome' },
+  { id: 'login', label: 'Login' },
   { id: 'server', label: 'News server' },
   { id: 'indexer', label: 'Indexer' },
   { id: 'done', label: 'Done' },
@@ -14,7 +15,9 @@ const steps: { id: StepId; label: string }[] = [
 // the current one a heavier ring in ink with its label in ink, later ones
 // a plain ring. Frost stays out: it means "running now" and nothing else.
 // On the phone only the current step shows, as "Indexer · step 3 of 4".
-export function Steps({ current }: { current: StepId }) {
+export function Steps({ current, withLogin }: { current: StepId; withLogin: boolean }) {
+  // The Login step exists only on a fresh install, before anything is set up.
+  const steps = allSteps.filter((s) => withLogin || s.id !== 'login')
   const at = steps.findIndex((s) => s.id === current)
   return (
     <ol className="grid gap-1 max-[759px]:pb-2">

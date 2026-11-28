@@ -3,6 +3,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, apiPostForm, apiPut, withQuery } 
 import { openEventStream } from './sse'
 import type {
   AddNzbResult,
+  AuthInfo,
   Category,
   DownloadSettings,
   SabnzbdSettings,
@@ -11,6 +12,7 @@ import type {
   IndexerTestResult,
   Job,
   JobDetail,
+  LoginSettings,
   Paths,
   QueueSnapshot,
   RecentSearch,
@@ -27,7 +29,9 @@ const enc = encodeURIComponent
 export function createRealClient(opts: { onUnauthorized: () => void }): ApiClient {
   return {
     session: (signal) => apiGet<undefined>('/api/session', signal),
-    login: (apiKey) => apiPost<undefined>('/api/session', { apiKey }),
+    authInfo: (signal) => apiGet<AuthInfo>('/api/auth', signal),
+    login: (credentials) => apiPost<undefined>('/api/session', credentials),
+    setupLogin: (input) => apiPost<undefined>('/api/setup/login', input),
     logout: () => apiDelete('/api/session'),
 
     status: (signal) => apiGet<Status>('/api/status', signal),
@@ -96,6 +100,8 @@ export function createRealClient(opts: { onUnauthorized: () => void }): ApiClien
     updateDownloadSettings: (input) => apiPut<DownloadSettings>('/api/settings/downloads', input),
     sabnzbdSettings: (signal) => apiGet<SabnzbdSettings>('/api/settings/sabnzbd', signal),
     regenerateSabnzbdKey: () => apiPost<SabnzbdSettings>('/api/settings/sabnzbd/key'),
+    loginSettings: (signal) => apiGet<LoginSettings>('/api/settings/login', signal),
+    updateLoginSettings: (input) => apiPut<LoginSettings>('/api/settings/login', input),
     tools: (signal) => apiGet<ToolStatus[]>('/api/tools', signal),
 
     subscribe: (onEvent, onConnection) =>

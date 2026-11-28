@@ -596,7 +596,7 @@ func TestSabnzbdAuth(t *testing.T) {
 		{
 			name: "valid session cookie, no apikey", apikey: "-", want: sabMsgKeyRequired,
 			mutate: func(r *http.Request) {
-				r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: mintCookie(testKey, time.Now())})
+				r.AddCookie(&http.Cookie{Name: sessionCookieName, Value: mintCookie(sessionSecret(t, env.st), testKey, time.Now())})
 			},
 		},
 		{

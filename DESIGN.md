@@ -370,7 +370,7 @@ There are no cards. Pages run to the edges; areas are divided by one hairline.
 - **Choice:** `Checkbox` and `Radio` are native inputs (15 px, ink-2 accent) in a row that is the hit area (26 px, 44 px on touch), with an optional mute count at the end.
 - **Switch:** 36 by 20 px track. Off: `bg-deep` with an edge border and a mute knob. On: ink-2 track and border with a page knob. Never frost.
 - **Kbd:** a keycap for shortcuts only: 20 px, `rounded-part`, hairline border, `text-label` mute, Albert Sans.
-- **SecretInput** (`editorGrid.tsx`): a password field with a ghost eye button that shows what was typed.
+- **SecretInput** (`components/SecretInput.tsx`): a password field with a ghost eye button (eye, eyeOff while shown; label "Show what you typed" or "Show <what>") that shows what was typed. On its own it keeps the visibility and shows the button once there is text. With `visible` and `onToggle` the parent owns the visibility (the login forms hide it again after a request) and the button is always there.
 
 ### Tables and rows
 `Table`, `THead`, `Th`, `Tr`, `Td`: no frame. Column heads are 28 px `text-label` 500 mute, optionally sortable with an arrow icon. Rows are 56 px, divided by a rise hairline, hover rise. `selected` gives rise plus the 1 px edge outline all round; `flash` runs `animate-flash` once. Hovered and selected rows step `--btn`, `--btn-hover`, `--btn-edge` and set `--tag-edge`. List-shaped rows outside tables (queue jobs, History, server rows) follow the same rules: rise hover, hairline dividers, the open item raised with the edge outline.

@@ -1,6 +1,7 @@
 import type {
   AddNzbRequest,
   AddNzbResult,
+  AuthInfo,
   Category,
   CategoryInput,
   ConnectionState,
@@ -14,6 +15,9 @@ import type {
   IndexerTestResult,
   Job,
   JobDetail,
+  LoginCredentials,
+  LoginInput,
+  LoginSettings,
   Paths,
   PathsInput,
   QueueSnapshot,
@@ -42,8 +46,15 @@ export interface ApiClient {
   // never stores the API key.
   /** Resolves when this browser is logged in; rejects with ApiError 401 when not. */
   session(signal?: AbortSignal): Promise<void>
-  /** Trades the API key for a session cookie; ApiError 401 for a wrong key. */
-  login(apiKey: string): Promise<void>
+  /** The login mode, without auth: what to show before anyone is logged in. */
+  authInfo(signal?: AbortSignal): Promise<AuthInfo>
+  /**
+   * Trades a user name and password, or the API key, for a session cookie.
+   * ApiError 401 for wrong credentials, 429 after too many failed tries.
+   */
+  login(credentials: LoginCredentials): Promise<void>
+  /** First-run only (AuthInfo.mode "setup"): saves the login and logs this browser in. */
+  setupLogin(input: LoginInput): Promise<void>
   /** Clears the session cookie. */
   logout(): Promise<void>
 
@@ -101,6 +112,9 @@ export interface ApiClient {
   sabnzbdSettings(signal?: AbortSignal): Promise<SabnzbdSettings>
   /** Replaces the SABnzbd key; the old one stops working at once. */
   regenerateSabnzbdKey(): Promise<SabnzbdSettings>
+  loginSettings(signal?: AbortSignal): Promise<LoginSettings>
+  /** Saves the login; this browser stays logged in, every other session ends. */
+  updateLoginSettings(input: LoginInput): Promise<LoginSettings>
   /** par2, unrar and 7z as found at startup. */
   tools(signal?: AbortSignal): Promise<ToolStatus[]>
 

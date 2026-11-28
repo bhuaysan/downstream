@@ -1,7 +1,4 @@
-import { useState, type InputHTMLAttributes, type ReactNode } from 'react'
-
-import { Input } from '../../components/ui/Field'
-import { Icon } from '../../components/ui/Icon'
+import type { ReactNode } from 'react'
 
 // The editor grid from the prototype: six columns where the form is wide,
 // two where it is narrow (phone). A container query, so the
@@ -17,28 +14,4 @@ export function FieldGrid({ children }: { children: ReactNode }) {
 /** A label for a control that is not a text field (a checkbox row). */
 export function GroupLabel({ children }: { children: ReactNode }) {
   return <span className="text-label font-medium text-mute">{children}</span>
-}
-
-/** A secret field with a button that shows what was typed. */
-export function SecretInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
-  const [shown, setShown] = useState(false)
-  const empty = props.value === ''
-  return (
-    <span className="relative block">
-      <Input {...props} type={shown ? 'text' : 'password'} className="pr-11" />
-      {!empty && (
-        <button
-          type="button"
-          aria-label="Show what you typed"
-          aria-pressed={shown}
-          onClick={() => {
-            setShown(!shown)
-          }}
-          className="absolute top-1 right-1 inline-flex size-8 items-center justify-center rounded-control text-mute transition-colors hover:text-ink"
-        >
-          <Icon name={shown ? 'eyeOff' : 'eye'} />
-        </button>
-      )}
-    </span>
-  )
 }

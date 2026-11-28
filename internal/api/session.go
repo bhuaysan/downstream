@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -9,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"downstream/internal/store"
 )
 
 // Browser sessions (docs/ui-integration.md, "Browser auth"). The web UI
@@ -17,11 +20,13 @@ import (
 //
 // The cookie value is stateless, so it survives a restart:
 //
-//	v1.<issued unix seconds>.<base64url(HMAC-SHA256(API key, "downstream session v1|" + issued))>
+//	v2.<issued unix seconds>.<base64url(HMAC-SHA256(session secret + API key, "downstream session v2|" + issued))>
+//
+// The session secret (store.SessionSecret) changes with every login
+// change, so those end every session; so does changing the API key.
 //
 // A value is valid when the MAC matches and issued lies at most 30 days
 // before now (and at most one minute in the future).
-// Changing the API key ends every session.
 //
 // Cookie: name downstream_session, Path=/api, HttpOnly, SameSite=Strict,
 // Max-Age 30 days (not extended by use), Secure when the request came in
@@ -31,11 +36,16 @@ const (
 	sessionCookiePath = "/api"
 	sessionLifetime   = 30 * 24 * time.Hour
 	sessionMaxSkew    = time.Minute
-	sessionMACPrefix  = "downstream session v1|"
-	sessionVersion    = "v1"
+	sessionMACPrefix  = "downstream session v2|"
+	sessionVersion    = "v2"
 
 	loginRejectedMessage = "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml."
 )
+
+// sessionKey is the MAC key of the session cookies.
+func sessionKey(secret, apiKey string) string {
+	return secret + apiKey
+}
 
 func sessionMAC(key, issued string) []byte {
 	m := hmac.New(sha256.New, []byte(key))
@@ -87,25 +97,80 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 	}
 }
 
-// login serves POST /api/session without authentication: a JSON body
-// {"apiKey": "..."} whose key matches Deps.APIKey (constant-time compare)
-// gets 204 and a fresh session cookie; a wrong or missing key gets 401 "That API key is not
-// right. ..." (logged at WARN like every 401, never with the key); bad
-// JSON 400.
+// login serves POST /api/session without authentication. The body is
+// {"username", "password"} or {"apiKey"}; the API key works in every login
+// mode, the pair only in mode password. Success is 204 and a fresh session
+// cookie. A wrong key is 401 loginRejectedMessage, a wrong pair (or a pair
+// in another mode) 401 msgLoginWrongPassword; both count as a failure in
+// the limiter, and while it is full every attempt is 429 without checking
+// anything. Neither or both kinds is 400, bad JSON too. Nothing of the
+// body is logged.
 func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
+	if !h.limiter.begin() {
+		writeError(w, http.StatusTooManyRequests, msgLoginTooMany)
+		return
+	}
+	failed := false
+	defer func() { h.limiter.end(failed) }()
 	var body struct {
-		APIKey string `json:"apiKey"`
+		Username *string `json:"username"`
+		Password *string `json:"password"`
+		APIKey   *string `json:"apiKey"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	want := []byte(h.deps.APIKey)
-	if len(want) == 0 || subtle.ConstantTimeCompare([]byte(body.APIKey), want) != 1 {
-		writeError(w, http.StatusUnauthorized, loginRejectedMessage)
+	hasKey := body.APIKey != nil && *body.APIKey != ""
+	hasPair := (body.Username != nil && *body.Username != "") || (body.Password != nil && *body.Password != "")
+	if hasKey == hasPair {
+		writeError(w, http.StatusBadRequest, msgLoginBadBody)
 		return
 	}
-	http.SetCookie(w, sessionCookie(r, newSessionValue(h.deps.APIKey, time.Now()), int(sessionLifetime/time.Second)))
+	var ok bool
+	msg := loginRejectedMessage
+	if hasKey {
+		want := []byte(h.deps.APIKey)
+		ok = len(want) > 0 && subtle.ConstantTimeCompare([]byte(*body.APIKey), want) == 1
+	} else {
+		msg = msgLoginWrongPassword
+		var err error
+		if ok, err = h.checkLogin(r.Context(), deref(body.Username), deref(body.Password)); err != nil {
+			h.fail(w, r, err)
+			return
+		}
+	}
+	if !ok {
+		failed = true
+		writeError(w, http.StatusUnauthorized, msg)
+		return
+	}
+	if err := h.setSessionCookie(w, r); err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// checkLogin reports whether the pair matches the stored login. The user
+// name is trimmed; it and the password are checked in constant time.
+func (h *handlers) checkLogin(ctx context.Context, user, password string) (bool, error) {
+	l, err := h.deps.Store.Login(ctx)
+	if err != nil {
+		return false, err //nolint:wrapcheck // wrapped by the store
+	}
+	if l.Mode != store.LoginPassword {
+		return false, nil
+	}
+	userOK := subtle.ConstantTimeCompare([]byte(strings.TrimSpace(user)), []byte(l.Username)) == 1
+	passOK := checkPassword(l.PasswordHash, password)
+	return userOK && passOK, nil
 }
 
 // getSession serves GET /api/session behind the auth middleware: 204 when

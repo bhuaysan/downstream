@@ -56,13 +56,17 @@ Then open <http://localhost:8080>. Downstream creates `./data` in the working di
 
 ## First run
 
-1. **Log in.** The browser asks for the API key once. On the first start Downstream writes a random key to `data/api_key` (in Docker: `./data/api_key` on the host), unless you set one with `DOWNSTREAM_API_KEY` or `api_key` in `config.yaml`:
+1. **Choose a login.** On a fresh install the browser opens the setup without a login. Its first step asks for a user name and password (at least 8 characters), or "No login". With no login, anyone who can reach the port can use Downstream, so choose it only on a trusted network. You can change this later under **Settings → Login**.
+
+   The browser keeps a session cookie for 30 days. Changing the login or the API key logs out every other browser.
+
+   **Forgot the password?** The login page has "Log in with the API key instead". On the first start Downstream writes a random key to `data/api_key` (in Docker: `./data/api_key` on the host), unless you set one with `DOWNSTREAM_API_KEY` or `api_key` in `config.yaml`:
 
    ```sh
    cat data/api_key
    ```
 
-   The browser then keeps a session cookie for 30 days. Changing the API key logs out every browser.
+   Installs from before the login was added keep logging in with the API key until you set up a user under **Settings → Login**. Apps such as Sonarr keep using their keys whatever you choose here.
 
 2. **Add a news server.** With no server configured, the UI opens the setup screens. Enter host, port, TLS, user name, password and the number of connections, and press "Test connection".
 3. **Add an indexer.** Name, URL and API key. If you paste a URL that contains `apikey=`, the key is moved into its own field. "Test" shows which search types and categories the indexer supports. You can skip this step and add NZB files by hand.

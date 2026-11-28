@@ -221,12 +221,12 @@ func (h *handlers) sabCheckKey(ctx context.Context, key string) string {
 	if key == "" {
 		return msgSabKeyRequired
 	}
-	want, err := h.deps.Store.SabnzbdKey(ctx)
+	want, err := h.deps.Store.StoredSabnzbdKey(ctx)
 	if err != nil {
 		h.log.ErrorContext(ctx, "read sabnzbd key", "error", err)
 		return msgInternal
 	}
-	if subtle.ConstantTimeCompare([]byte(key), []byte(want)) != 1 {
+	if want == "" || subtle.ConstantTimeCompare([]byte(key), []byte(want)) != 1 {
 		h.log.WarnContext(ctx, "sabnzbd request with a wrong api key")
 		return msgSabKeyIncorrect
 	}

@@ -1,6 +1,7 @@
+import { SecretInput } from '../../components/SecretInput'
 import { Checkbox } from '../../components/ui/Choice'
 import { Field, Input } from '../../components/ui/Field'
-import { FieldGrid, GroupLabel, SecretInput } from './editorGrid'
+import { FieldGrid, GroupLabel } from './editorGrid'
 import { span } from './editorSpans'
 import { defaultPort, withTls, type ServerDraft, type ServerField } from './serverForm'
 

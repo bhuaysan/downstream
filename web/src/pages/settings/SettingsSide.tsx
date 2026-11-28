@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
-import { useCategories, useIndexers, useServers } from '../../api/queries'
+import { useAuthInfo, useCategories, useIndexers, useServers } from '../../api/queries'
 import { ShortcutsDialog } from '../../components/ShortcutsDialog'
 import { ThemeToggle } from '../../components/ThemeToggle'
 import { Kbd } from '../../components/ui/Kbd'
@@ -31,6 +31,7 @@ function useCounts(): Partial<Record<SectionId, number>> {
 export function SettingsSide({ current, className }: Props) {
   const counts = useCounts()
   const logout = useLogout()
+  const loginOff = useAuthInfo().data?.mode === 'off'
   const [shortcuts, setShortcuts] = useState(false)
 
   return (
@@ -89,17 +90,19 @@ export function SettingsSide({ current, className }: Props) {
           Keyboard shortcuts
           <Kbd>?</Kbd>
         </button>
-        <button
-          type="button"
-          className={row}
-          aria-busy={logout.isPending || undefined}
-          disabled={logout.isPending}
-          onClick={() => {
-            logout.mutate()
-          }}
-        >
-          Log out
-        </button>
+        {!loginOff && (
+          <button
+            type="button"
+            className={row}
+            aria-busy={logout.isPending || undefined}
+            disabled={logout.isPending}
+            onClick={() => {
+              logout.mutate()
+            }}
+          >
+            Log out
+          </button>
+        )}
       </div>
 
       <p className="max-w-[28ch] text-small text-mute">

@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -39,16 +40,19 @@ type Searcher interface {
 type Deps struct {
 	Logger *slog.Logger
 	// APIKey must be sent in the X-Api-Key header for every /api route
-	// except /api/health, /api/session login and logout. A browser may
-	// send a session cookie minted from it instead (see session.go); a
-	// present X-Api-Key header always decides alone.
+	// except /api/health, /api/auth, /api/setup/login and the session
+	// login and logout. A browser may send a session cookie instead (see
+	// session.go), and in login mode off no credential is needed; a
+	// present X-Api-Key header always decides alone. The API key is also
+	// a login on POST /api/session in every mode.
 	APIKey string
 	// UI serves all paths outside /api.
 	UI http.Handler
 	// Engine runs the downloads. Queue, job and status routes call it.
 	Engine *engine.Engine
-	// Store holds servers and settings. Server routes write it and then
-	// call Engine.ReloadServers.
+	// Store holds servers and settings, and the login (mode, user, hash
+	// and session secret, read per request by the auth middleware). Server
+	// routes write it and then call Engine.ReloadServers.
 	Store *store.Store
 	// Search runs searches and grabs for the /api/search routes, tests
 	// stored indexers and streams search.snapshot events.
@@ -82,11 +86,11 @@ func NewRouter(d Deps) http.Handler {
 
 func apiRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
-	auth := requireAuth(d.APIKey)
+	auth := requireAuth(d.APIKey, d.Store, d.Logger)
 
 	r.Get("/health", handleHealth)
 
-	h := &handlers{deps: d, log: d.Logger}
+	h := &handlers{deps: d, log: d.Logger, limiter: newLoginLimiter(loginMaxFailures, loginFailureWindow, nil)}
 	// Unknown routes also require the key, so callers without one cannot
 	// probe which endpoints exist.
 	notFound := auth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -103,8 +107,10 @@ func apiRouter(d Deps) http.Handler {
 	}
 	r.Get("/", root)
 	r.Post("/", root)
+	r.Get("/auth", h.getAuth)
 	r.Post("/session", h.login)
 	r.Delete("/session", h.logout)
+	r.Post("/setup/login", h.setupLogin)
 	r.Group(func(r chi.Router) {
 		r.Use(auth)
 
@@ -125,6 +131,8 @@ func apiRouter(d Deps) http.Handler {
 		r.Put("/settings/paths", h.putPaths)
 		r.Get("/settings/sabnzbd", h.getSabnzbdSettings)
 		r.Post("/settings/sabnzbd/key", h.regenerateSabnzbdKey)
+		r.Get("/settings/login", h.getLoginSettings)
+		r.Put("/settings/login", h.putLoginSettings)
 
 		r.Get("/history", h.listHistory)
 		r.Post("/history/{id}/retry", h.retryHistory)
@@ -168,19 +176,26 @@ func handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-// requireAuth accepts a request with the right X-Api-Key header or, when the
-// header is absent, a valid session cookie. A present header decides alone,
-// even when empty. An empty key never authenticates.
-func requireAuth(key string) func(http.Handler) http.Handler {
+// requireAuth accepts a request with the right X-Api-Key header. A present
+// header decides alone, even when empty. Without it, the login mode decides
+// (read per request): in mode off the request passes; otherwise it needs a
+// valid session cookie, keyed with the session secret and the API key. An
+// empty key never authenticates a cookie. A store error is a 500, logged
+// without any secret.
+func requireAuth(key string, st *store.Store, log *slog.Logger) func(http.Handler) http.Handler {
 	want := []byte(key)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ok := false
-			if len(want) > 0 {
-				if hdr, present := r.Header["X-Api-Key"]; present {
-					ok = len(hdr) == 1 && subtle.ConstantTimeCompare([]byte(hdr[0]), want) == 1
-				} else if c, err := r.Cookie(sessionCookieKey); err == nil {
-					ok = validSession(key, c.Value, time.Now())
+			if hdr, present := r.Header["X-Api-Key"]; present {
+				ok = len(want) > 0 && len(hdr) == 1 && subtle.ConstantTimeCompare([]byte(hdr[0]), want) == 1
+			} else {
+				var err error
+				if ok, err = sessionAllowed(r, st, key); err != nil {
+					log.ErrorContext(r.Context(), "check login mode",
+						"method", r.Method, "path", r.URL.Path, "error", err)
+					writeError(w, http.StatusInternalServerError, msgInternal)
+					return
 				}
 			}
 			if !ok {
@@ -190,6 +205,30 @@ func requireAuth(key string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// sessionAllowed decides a request without X-Api-Key header: login mode
+// off, or a valid session cookie.
+func sessionAllowed(r *http.Request, st *store.Store, key string) (bool, error) {
+	l, err := st.Login(r.Context())
+	if err != nil {
+		return false, fmt.Errorf("read login: %w", err)
+	}
+	if l.Mode == store.LoginOff {
+		return true, nil
+	}
+	if key == "" {
+		return false, nil
+	}
+	c, err := r.Cookie(sessionCookieKey)
+	if err != nil {
+		return false, nil //nolint:nilerr // no cookie: not logged in
+	}
+	secret, err := st.SessionSecret(r.Context())
+	if err != nil {
+		return false, fmt.Errorf("read session secret: %w", err)
+	}
+	return validSession(sessionKey(secret, key), c.Value, time.Now()), nil
 }
 
 // logRequests logs one line per request. It logs only the path, never the

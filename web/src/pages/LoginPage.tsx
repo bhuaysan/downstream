@@ -1,127 +1,72 @@
-import { useQueryClient, useMutation } from '@tanstack/react-query'
-import { useRef, useState, type SubmitEvent } from 'react'
+import { useEffect, useState } from 'react'
 
-import { ApiError, unreachableMessage } from '../api/client'
 import { useAuthStore } from '../api/auth'
-import { useApi } from '../api/useApi'
-import { Button } from '../components/ui/Button'
-import { Field, Input } from '../components/ui/Field'
-import { Icon } from '../components/ui/Icon'
-import { SoloHeading, SoloLayout } from './onboarding/SoloLayout'
+import { useAuthInfo } from '../api/queries'
+import { Skeleton } from '../components/ui/Skeleton'
+import { KeyForm } from './login/KeyForm'
+import { PasswordForm } from './login/PasswordForm'
+import { quietLink, SoloHeading, SoloLayout } from './onboarding/SoloLayout'
 
-function loginError(err: unknown): string {
-  if (err instanceof ApiError) {
-    if (err.status === 401) {
-      return "That API key doesn't match."
-    }
-    if (err.status === 0) {
-      return unreachableMessage
-    }
-  }
-  return err instanceof Error ? err.message : 'Could not log in.'
-}
-
-const code = 'rounded-part bg-rise px-1 text-label text-ink'
-
-// Full-screen login. The key lives only in the controlled input and is
-// cleared as soon as the request has answered; it is never stored.
+// Full-screen login. By default the user name and password form; the API key
+// is the fallback, and the only way in while no user is set up (mode apikey).
 export function LoginPage() {
-  const client = useApi()
   const auth = useAuthStore()
-  const qc = useQueryClient()
-  const [key, setKey] = useState('')
-  const [visible, setVisible] = useState(false)
-  const [empty, setEmpty] = useState(false)
-  const input = useRef<HTMLInputElement>(null)
+  const info = useAuthInfo()
+  const [useKey, setUseKey] = useState(false)
+  const mode = info.data?.mode
 
-  const login = useMutation({
-    mutationFn: (apiKey: string) => client.login(apiKey),
-    onSuccess: () => {
+  // The login was switched off, or reset to a fresh install, since this page
+  // was reached: there is nothing to log in to.
+  useEffect(() => {
+    if (mode === 'off') {
       auth.set('in')
-      void qc.invalidateQueries()
-    },
-    onError: () => {
-      input.current?.focus()
-    },
-    onSettled: () => {
-      setKey('')
-      setVisible(false)
-    },
-  })
+    } else if (mode === 'setup') {
+      auth.set('setup')
+    }
+  }, [mode, auth])
 
-  const submit = (e: SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    if (login.isPending) {
-      return
-    }
-    if (key.trim() === '') {
-      setEmpty(true)
-      return
-    }
-    login.mutate(key)
+  if (info.isPending) {
+    return (
+      <SoloLayout>
+        <div aria-busy="true" aria-label="Loading" className="flex flex-col gap-3">
+          <Skeleton className="h-8 w-1/3" />
+          <Skeleton className="h-5 w-full max-w-[480px]" />
+        </div>
+      </SoloLayout>
+    )
   }
 
-  const error = empty ? 'Enter the API key.' : login.isError ? loginError(login.error) : undefined
-  // Only a wrong key marks the field; an unreachable daemon is not its fault.
-  const wrongKey = login.error instanceof ApiError && login.error.status === 401
-
+  // Without an answer the password form is shown; its first submit says
+  // whether the daemon can be reached.
+  const keyOnly = mode === 'apikey'
+  const keyForm = keyOnly || useKey
   return (
     <SoloLayout>
       <SoloHeading title="Log in">This browser has no session yet, or it ended.</SoloHeading>
-      <form onSubmit={submit} noValidate className="grid max-w-[480px] gap-5">
-        <Field
-          label="API key"
-          error={error}
+      {keyForm ? (
+        <KeyForm
           hint={
-            <>
-              It is in the file <code className={code}>api_key</code> in Downstream's data folder,
-              or <code className={code}>api_key</code> in <code className={code}>config.yaml</code>.
-            </>
+            keyOnly
+              ? 'You can set up a user name and password in Settings, under Login.'
+              : undefined
           }
-        >
-          {({ id, describedBy }) => (
-            <div className="relative">
-              <Input
-                ref={input}
-                id={id}
-                type={visible ? 'text' : 'password'}
-                autoComplete="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                autoFocus
-                value={key}
-                aria-describedby={describedBy}
-                aria-invalid={wrongKey || undefined}
-                className="pr-11"
-                onChange={(e) => {
-                  setKey(e.target.value)
-                  setEmpty(false)
-                }}
-              />
-              <button
-                type="button"
-                aria-label="Show API key"
-                aria-pressed={visible}
-                onClick={() => {
-                  setVisible(!visible)
-                }}
-                className="absolute top-1 right-1 inline-flex size-8 items-center justify-center rounded-control text-mute transition-colors hover:text-ink pointer-coarse:top-0 pointer-coarse:right-0 pointer-coarse:size-10"
-              >
-                <Icon name="eye" />
-              </button>
-            </div>
-          )}
-        </Field>
-        {/* The field's error line is not a live region; this says it once. */}
-        <p role="alert" className="sr-only">
-          {error}
+        />
+      ) : (
+        <PasswordForm />
+      )}
+      {!keyOnly && (
+        <p className="mt-6">
+          <button
+            type="button"
+            className={quietLink}
+            onClick={() => {
+              setUseKey(!useKey)
+            }}
+          >
+            {useKey ? 'Log in with a user name and password' : 'Log in with the API key instead'}
+          </button>
         </p>
-        <div className="mt-1">
-          <Button type="submit" variant="primary" loading={login.isPending}>
-            {login.isPending ? 'Logging in' : 'Log in'}
-          </Button>
-        </div>
-      </form>
+      )}
     </SoloLayout>
   )
 }

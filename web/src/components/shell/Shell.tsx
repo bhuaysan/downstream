@@ -26,12 +26,30 @@ const offlineStyle = { '--frost': 'var(--mid)' } as CSSProperties
 /**
  * The logged-in app: top bar, the page, the run bar floating over its
  * bottom, the queue sheet and, on the phone, the tab bar. The first-run
- * setup is full screen without any of it.
+ * setup is full screen without any of it. On a fresh install (`setup`) the
+ * setup runs before the first login, so nothing that needs one is mounted;
+ * its Outlet keeps its place, so the step survives the login.
  */
-export function Shell() {
+export function Shell({ setup }: { setup: boolean }) {
+  const onboarding = useRouterState({ select: (s) => s.location.pathname }) === '/welcome'
+  return (
+    <>
+      {!setup && <ShellData />}
+      {onboarding ? (
+        <Outlet />
+      ) : setup ? null : (
+        <SheetHost>
+          <ShellLayout />
+        </SheetHost>
+      )}
+    </>
+  )
+}
+
+// The event stream, and the offer of the first-run setup once a login exists.
+function ShellData() {
   useServerEvents()
   const navigate = useNavigate()
-  const onboarding = useRouterState({ select: (s) => s.location.pathname }) === '/welcome'
   const { data: servers } = useServers()
   const offered = useRef(false)
 
@@ -47,14 +65,7 @@ export function Shell() {
     }
   }, [servers, navigate])
 
-  if (onboarding) {
-    return <Outlet />
-  }
-  return (
-    <SheetHost>
-      <ShellLayout />
-    </SheetHost>
-  )
+  return null
 }
 
 function ShellLayout() {

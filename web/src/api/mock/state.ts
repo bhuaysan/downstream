@@ -1,6 +1,7 @@
 import type {
   Category,
   DownloadSettings,
+  LoginSettings,
   SabnzbdSettings,
   HistoryItem,
   Indexer,
@@ -28,6 +29,9 @@ export type Scenario =
   | 'login-failed'
   | 'slow'
   | 'logged-out'
+  | 'login-apikey'
+  | 'login-off'
+  | 'login-setup'
   | 'job-paused'
   | 'large-queue'
   | 'indexer-failing'
@@ -61,6 +65,13 @@ export interface SearchRun {
   lastKey: string
 }
 
+/** The stored login: `setup` is a fresh install, the rest are LoginSettings modes. */
+export interface MockLogin {
+  mode: LoginSettings['mode'] | 'setup'
+  username: string
+  password: string
+}
+
 export interface MockState {
   scenario: Scenario
   /** False after logout and in the logged-out scenario: calls answer 401. */
@@ -80,6 +91,7 @@ export interface MockState {
   paths: Paths
   downloads: DownloadSettings
   sabnzbd: SabnzbdSettings
+  login: MockLogin
   freeBytes: number
   recent: RecentSearch[]
   saved: SavedSearch[]

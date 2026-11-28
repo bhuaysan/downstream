@@ -116,3 +116,17 @@ export function useSabnzbdSettings() {
     queryFn: ({ signal }) => api.sabnzbdSettings(signal),
   })
 }
+
+/** The login mode. Open to everyone, so it also works on the login page. */
+export function useAuthInfo() {
+  const api = useApi()
+  return useQuery({ queryKey: queryKeys.authInfo, queryFn: ({ signal }) => api.authInfo(signal) })
+}
+
+export function useLoginSettings() {
+  const api = useApi()
+  return useQuery({
+    queryKey: queryKeys.loginSettings,
+    queryFn: ({ signal }) => api.loginSettings(signal),
+  })
+}

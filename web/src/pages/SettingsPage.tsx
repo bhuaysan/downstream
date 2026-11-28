@@ -8,6 +8,7 @@ import { AppsSection } from './settings/AppsSection'
 import { CategoriesSection } from './settings/CategoriesSection'
 import { DownloadsSection } from './settings/DownloadsSection'
 import { IndexersSection } from './settings/IndexersSection'
+import { LoginSection } from './settings/LoginSection'
 import { PathsSection } from './settings/PathsSection'
 import { sectionFromPath, type SectionId } from './settings/sections'
 import { ServersSection } from './settings/ServersSection'
@@ -19,6 +20,7 @@ const bodies: Record<SectionId, () => JSX.Element> = {
   categories: CategoriesSection,
   paths: PathsSection,
   downloads: DownloadsSection,
+  login: LoginSection,
   apps: AppsSection,
 }
 

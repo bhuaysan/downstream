@@ -60,9 +60,21 @@ v1.<issued unix seconds>.<base64url(HMAC-SHA256(key = API key, msg = "downstream
 
 **Behind a reverse proxy with TLS.** The daemon sees plain HTTP, so the cookie lacks `Secure`. It still works; it is only sent over the proxy's HTTPS because the browser only talks HTTPS to it. Trusting `X-Forwarded-Proto` is left out (YAGNI; see open points). `http.CrossOriginProtection` compares `Origin` with `Host`, so the proxy must pass the original `Host` (the nginx/Caddy default for `proxy_pass` with `$host` / Caddy's `reverse_proxy`). M6 documents this.
 
-**Brute force.** The generated key has 256 bits; guessing is not practical. A user-chosen key has at least 16 characters. Failed logins are 401 and logged at WARN like every 401, which makes guessing visible. No rate limit for now.
+**Brute force.** The generated key has 256 bits; guessing is not practical. A user-chosen key has at least 16 characters. Failed logins are 401 and logged at WARN like every 401, which makes guessing visible. No rate limit in M5 (M8 adds one, below).
 
 **Never logged:** the key, the cookie value, the login body. The request log already logs only method, path and status.
+
+### M8: user name and password (2026-11-28)
+
+The owner asked for a user name and password login, as SABnzbd, Sonarr and Radarr have, that can also be switched off. Option A stays; only what is traded for the cookie changes. The contract is in [api.md](api.md) "Login".
+
+- **Login modes**, stored in the SQLite settings table (key `login`): `password` (a user name and a PBKDF2-SHA256 hash, 600 000 iterations, 16-byte salt, from the standard library's `crypto/pbkdf2`) or `off`. Without the key the mode is `setup` on an empty install and `apikey` otherwise (an install from before M8); "empty" is defined in api.md "Login".
+- **API key as fallback.** `POST /api/session` still takes the API key in every mode. Whoever can read `api_key` can get in and set a new password, so there is no reset command.
+- **First run is open.** In mode `setup`, `POST /api/setup/login` needs no auth, as the first setup in Sonarr and Jellyfin. The window closes once a login is saved, or once the install is not empty (a server, indexer, job, search, extra category or stored setting exists). An old install updated to M8 has at least a stored setting or a search once it was used, and deleting its servers, indexers and history does not reopen it. The check runs again inside the transaction that saves the login, and before any password is hashed, so a closed setup costs no CPU. The risk is that someone who reaches the port first takes over a fresh install; it is accepted because no data and no accounts exist yet.
+- **Login off** lets every request without `X-Api-Key` through. `http.CrossOriginProtection` stays in front, so other websites still cannot write, and they cannot read answers without CORS headers. DNS rebinding could reach an install with login off; the Settings warning says that only trusted networks should reach it.
+- **Cookie v2.** `v2.<issued>.<base64url(HMAC-SHA256(key = session secret + API key, msg = "downstream session v2|" + issued))>`. The session secret is 32 random bytes as hex in the settings table (key `session_secret`). It is replaced on every login change, which ends every other session; the browser that made the change gets a fresh cookie. Changing the API key also ends every session, as before. v1 cookies are no longer valid.
+- **Brute force.** Passwords are weaker than the generated key, so failed logins are now limited: 10 within a minute for the whole daemon, then 429. It is counted globally because behind a reverse proxy every request has the same address. A guesser can lock the owner out for a minute at most, and the API key login uses the same limit. A login takes a slot before its check runs and gives it back on success, so parallel requests cannot get past the limit.
+- **Never logged:** password, hash, session secret, cookie value and the login body.
 
 ### Routes
 
