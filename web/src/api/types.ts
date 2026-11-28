@@ -373,6 +373,29 @@ export interface SabnzbdSettings {
   apiKey: string
 }
 
+/** What the login screen must show before anyone is logged in (GET /api/auth). */
+export type AuthMode = 'password' | 'apikey' | 'off' | 'setup'
+
+export interface AuthInfo {
+  mode: AuthMode
+}
+
+/** What the login page sends: a user name and password, or the API key. */
+export type LoginCredentials = { username: string; password: string } | { apiKey: string }
+
+/** Write-only: the password is never returned. An empty password keeps the stored one. */
+export interface LoginInput {
+  mode: 'password' | 'off'
+  username?: string
+  password?: string
+}
+
+export interface LoginSettings {
+  mode: 'password' | 'off' | 'apikey'
+  /** Empty unless the mode is `password`. */
+  username: string
+}
+
 /** An external post-processing tool as the daemon found it at startup. */
 export interface ToolStatus {
   name: 'par2' | 'unrar' | '7z'

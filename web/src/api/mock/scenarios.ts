@@ -10,7 +10,12 @@
 //   disk-full         1.2 GB free and the queue paused: the disk-full banner.
 //   login-failed      Eweka's login failed: the server warning.
 //   slow              Every call takes 2 s: loading states and skeletons.
-//   logged-out        Starts at the login screen (see below for keys).
+//   logged-out        Starts at the login screen of mode "password".
+//   login-apikey      Starts at the login screen of mode "apikey": only the
+//                     API key form, Settings > Login offers to set a user.
+//   login-off         Login is off: no login screen, no "Log out".
+//   login-setup       Fresh install (mode "setup", no servers or indexers):
+//                     opens the first-run setup, whose first step is Login.
 //   job-paused        The engine paused one job whose folder vanished: the
 //                     job-paused banner with "Resume job".
 //   large-queue       600 jobs in the queue: the windowed list.
@@ -27,6 +32,9 @@
 //
 // Triggers from what you type, in every scenario:
 //   Login key         "" or "wrong" is rejected; any other key logs in.
+//   Login password    user "admin" with the password "downstream" logs in (the
+//                     mock's stored user, also in "normal"); anything else is
+//                     rejected; the password "ratelimit" answers 429.
 //   Server test       name or host with "bad" (login rejected), "busy" (no
 //                     free connection), "partial" (fewer connections); host
 //                     with "tls" (TLS failed), "down"/"unreach" (unreachable).
@@ -48,7 +56,7 @@ import { buildHistory, buildQueue } from './queueFixtures'
 import { isPostProcessing } from '../../lib/jobState'
 import { createRng, GB } from './rng'
 import type { JobSource } from '../types'
-import type { MockState, Scenario } from './state'
+import type { MockLogin, MockState, Scenario } from './state'
 
 const scenarios: readonly Scenario[] = [
   'normal',
@@ -59,6 +67,9 @@ const scenarios: readonly Scenario[] = [
   'login-failed',
   'slow',
   'logged-out',
+  'login-apikey',
+  'login-off',
+  'login-setup',
   'job-paused',
   'large-queue',
   'indexer-failing',
@@ -77,6 +88,19 @@ export function readScenario(search: string): Scenario {
 /** A fixed placeholder key; the real one is random. */
 const mockSabnzbdKey = '0123456789abcdef0123456789abcdef'
 
+function initialLogin(scenario: Scenario): MockLogin {
+  switch (scenario) {
+    case 'login-apikey':
+      return { mode: 'apikey', username: '', password: '' }
+    case 'login-off':
+      return { mode: 'off', username: '', password: '' }
+    case 'login-setup':
+      return { mode: 'setup', username: '', password: '' }
+    default:
+      return { mode: 'password', username: 'admin', password: 'downstream' }
+  }
+}
+
 export function createState(scenario: Scenario): MockState {
   const now = Date.now()
   const history =
@@ -90,7 +114,7 @@ export function createState(scenario: Scenario): MockState {
   const freeBytes = scenario === 'disk-full' ? Math.round(1.2 * GB) : initialFreeBytes
   const state: MockState = {
     scenario,
-    loggedIn: scenario !== 'logged-out',
+    loggedIn: !['logged-out', 'login-apikey', 'login-setup'].includes(scenario),
     jobs: scenario === 'empty' ? [] : buildQueue(now),
     paused: scenario === 'disk-full',
     history: history.items,
@@ -103,6 +127,7 @@ export function createState(scenario: Scenario): MockState {
     paths: createPaths(freeBytes),
     downloads: { speedLimit: null, cleanupAfterSuccess: true },
     sabnzbd: { apiKey: mockSabnzbdKey },
+    login: initialLogin(scenario),
     freeBytes,
     recent: [
       { query: 'the expanse s02', at: new Date(now - 3_600_000).toISOString() },
@@ -118,7 +143,7 @@ export function createState(scenario: Scenario): MockState {
     speedHistory: [],
     nextId: 1000,
   }
-  if (scenario === 'first-run') {
+  if (scenario === 'first-run' || scenario === 'login-setup') {
     state.servers = []
     state.indexers = []
   }

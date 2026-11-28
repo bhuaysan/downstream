@@ -5,6 +5,7 @@ import type {
   CategoryInput,
   DownloadSettings,
   IndexerInput,
+  LoginInput,
   PathsInput,
   ServerInput,
 } from './types'
@@ -169,6 +170,22 @@ export function useRegenerateSabnzbdKey() {
     mutationFn: () => api.regenerateSabnzbdKey(),
     onSuccess: (settings) => {
       qc.setQueryData(queryKeys.sabnzbdSettings, settings)
+    },
+  })
+}
+
+/**
+ * Saving the login changes what the login screen and the logout control show,
+ * so the auth info is refreshed with the settings.
+ */
+export function useUpdateLoginSettings() {
+  const api = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: LoginInput) => api.updateLoginSettings(input),
+    onSuccess: async (settings) => {
+      qc.setQueryData(queryKeys.loginSettings, settings)
+      await qc.invalidateQueries({ queryKey: queryKeys.authInfo })
     },
   })
 }
