@@ -1,10 +1,16 @@
 import type { ReactNode } from 'react'
 
+import { Logo } from '../../components/Logo'
 import { ThemeToggle } from '../../components/ThemeToggle'
 
-/** The wordmark of the top bar, as plain text: these pages have nowhere to link to. */
+/** The logo and wordmark of the top bar, unlinked: these pages have nowhere to link to. */
 function Wordmark() {
-  return <span className="text-title font-semibold tracking-[-0.01em] text-ink">Downstream</span>
+  return (
+    <span className="flex items-center gap-2 text-title font-semibold tracking-[-0.01em] text-ink">
+      <Logo className="size-5 shrink-0" />
+      Downstream
+    </span>
+  )
 }
 
 interface Props {
