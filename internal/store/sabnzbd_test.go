@@ -1012,3 +1012,77 @@ func TestForgetDownloadArchived(t *testing.T) {
 		}
 	})
 }
+
+func mustStoredSabnzbdKey(t *testing.T, st *store.Store) string {
+	t.Helper()
+	key, err := st.StoredSabnzbdKey(t.Context())
+	if err != nil {
+		t.Fatalf("StoredSabnzbdKey: %v", err)
+	}
+	return key
+}
+
+// sabnzbd.go StoredSabnzbdKey: "returns the SABnzbd key without creating it:
+// "" while none exists".
+func TestStoredSabnzbdKey(t *testing.T) {
+	t.Run("a fresh store has none and no error", func(t *testing.T) {
+		st := openTestStore(t)
+		if got := mustStoredSabnzbdKey(t, st); got != "" {
+			t.Errorf("StoredSabnzbdKey = %q, want empty", got)
+		}
+	})
+
+	t.Run("asking creates nothing", func(t *testing.T) {
+		st := openTestStore(t)
+		for range 3 {
+			if got := mustStoredSabnzbdKey(t, st); got != "" {
+				t.Fatalf("StoredSabnzbdKey = %q, want empty", got)
+			}
+		}
+		// No setting was stored: the first-run window is still open.
+		if !mustSetupOpen(t, st) {
+			t.Error("SetupOpen = false after StoredSabnzbdKey, want true (nothing may be stored)")
+		}
+		// And SabnzbdKey still creates the key afterwards.
+		checkKeyForm(t, "SabnzbdKey", mustSabnzbdKey(t, st))
+	})
+
+	t.Run("returns the key SabnzbdKey created", func(t *testing.T) {
+		st := openTestStore(t)
+		created := mustSabnzbdKey(t, st)
+		if got := mustStoredSabnzbdKey(t, st); got != created {
+			t.Errorf("StoredSabnzbdKey = %q, want %q", got, created)
+		}
+	})
+
+	t.Run("returns the regenerated key", func(t *testing.T) {
+		st := openTestStore(t)
+		mustSabnzbdKey(t, st)
+		fresh := mustRegenerateSabnzbdKey(t, st)
+		if got := mustStoredSabnzbdKey(t, st); got != fresh {
+			t.Errorf("StoredSabnzbdKey = %q after regenerate, want %q", got, fresh)
+		}
+	})
+
+	t.Run("regenerate on a fresh store stores a key", func(t *testing.T) {
+		st := openTestStore(t)
+		fresh := mustRegenerateSabnzbdKey(t, st)
+		if got := mustStoredSabnzbdKey(t, st); got != fresh {
+			t.Errorf("StoredSabnzbdKey = %q, want %q", got, fresh)
+		}
+	})
+
+	t.Run("survives closing and reopening the store", func(t *testing.T) {
+		path := t.TempDir() + "/stored-key.db"
+		st := openUnmanaged(t, path)
+		created := mustSabnzbdKey(t, st)
+		if err := st.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		st = openUnmanaged(t, path)
+		defer func() { _ = st.Close() }()
+		if got := mustStoredSabnzbdKey(t, st); got != created {
+			t.Errorf("StoredSabnzbdKey after reopen = %q, want %q", got, created)
+		}
+	})
+}

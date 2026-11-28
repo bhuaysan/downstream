@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sync"
 	"testing"
+	"time"
 
 	"downstream/internal/store"
 )
@@ -528,6 +529,31 @@ func TestSetupLoginConflict(t *testing.T) {
 				}
 			},
 			store.LoginSettings{}},
+		// api.md "Login": the install is not empty with a search, an extra
+		// category or any stored setting but the session secret.
+		{"only a search was made",
+			func(t *testing.T, st *store.Store) { addTestSearch(t, st) },
+			store.LoginSettings{}},
+		{"only a category besides Default exists",
+			func(t *testing.T, st *store.Store) { addTestCategory(t, st) },
+			store.LoginSettings{}},
+		{"only the speed limit is stored",
+			func(t *testing.T, st *store.Store) {
+				if err := st.SetSpeedLimit(t.Context(), 1_000_000); err != nil {
+					t.Fatalf("SetSpeedLimit: %v", err)
+				}
+			},
+			store.LoginSettings{}},
+		{"only the paths are stored",
+			func(t *testing.T, st *store.Store) {
+				if err := st.SetPaths(t.Context(), store.Paths{Completed: "/srv/done"}); err != nil {
+					t.Fatalf("SetPaths: %v", err)
+				}
+			},
+			store.LoginSettings{}},
+		{"only the SABnzbd key was created",
+			func(t *testing.T, st *store.Store) { mustSabnzbdKey(t, st) },
+			store.LoginSettings{}},
 	}
 	attempts := []struct {
 		name string
@@ -632,6 +658,20 @@ func addTestIndexer(t *testing.T, st *store.Store) store.Indexer {
 	return ix
 }
 
+// addTestCategory creates a category besides Default.
+func addTestCategory(t *testing.T, st *store.Store) store.Category {
+	t.Helper()
+	return mustCategory(t, st, store.CategoryInput{Name: "Movies", Folder: "movies", PostProcess: true})
+}
+
+// addTestSearch stores one search in the history.
+func addTestSearch(t *testing.T, st *store.Store) {
+	t.Helper()
+	if err := st.AddRecentSearch(t.Context(), "ubuntu 24.04", baseTime); err != nil {
+		t.Fatalf("AddRecentSearch: %v", err)
+	}
+}
+
 func deleteTestServer(t *testing.T, st *store.Store, id string) {
 	t.Helper()
 	if err := st.DeleteServer(t.Context(), id); err != nil {
@@ -639,9 +679,11 @@ func deleteTestServer(t *testing.T, st *store.Store, id string) {
 	}
 }
 
-// login.go SetupOpen: "true only when no login is stored and the install is
-// empty: no server, no indexer, and no job (queued or in the history)".
-// Deleting every server of a used install does not reopen it.
+// login.go SetupOpen and api.md "Login": true only when no login is stored
+// and the install is empty: no server, no indexer, no job (queued or in the
+// history), no search history, no category besides Default and no stored
+// setting other than the session secret. Deleting every server of a used
+// install does not reopen it.
 func TestSetupOpen(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -655,8 +697,82 @@ func TestSetupOpen(t *testing.T) {
 			func(t *testing.T, st *store.Store) { mustSetLogin(t, st, store.LoginSettings{Mode: store.LoginOff}) }, false},
 		{"session secret read only",
 			func(t *testing.T, st *store.Store) { mustSessionSecret(t, st) }, true},
-		{"SABnzbd key read only",
-			func(t *testing.T, st *store.Store) { mustSabnzbdKey(t, st) }, true},
+		// Changed from true: SabnzbdKey creates the setting sabnzbd_key on its
+		// first read, and any stored setting but the session secret closes the
+		// window (api.md "Login": "no stored setting ... SABnzbd key").
+		{"SABnzbd key read (creates sabnzbd_key)",
+			func(t *testing.T, st *store.Store) { mustSabnzbdKey(t, st) }, false},
+		{"SABnzbd key regenerated",
+			func(t *testing.T, st *store.Store) {
+				if _, err := st.RegenerateSabnzbdKey(t.Context()); err != nil {
+					t.Fatalf("RegenerateSabnzbdKey: %v", err)
+				}
+			}, false},
+		{"speed limit, paths and cleanup setting read only",
+			func(t *testing.T, st *store.Store) {
+				if _, err := st.SpeedLimit(t.Context()); err != nil {
+					t.Fatalf("SpeedLimit: %v", err)
+				}
+				if _, err := st.Paths(t.Context()); err != nil {
+					t.Fatalf("Paths: %v", err)
+				}
+				if _, err := st.CleanupAfterSuccess(t.Context()); err != nil {
+					t.Fatalf("CleanupAfterSuccess: %v", err)
+				}
+			}, true},
+		{"the Default category read and listed",
+			func(t *testing.T, st *store.Store) {
+				if _, err := st.DefaultCategory(t.Context()); err != nil {
+					t.Fatalf("DefaultCategory: %v", err)
+				}
+				if _, err := st.ListCategories(t.Context()); err != nil {
+					t.Fatalf("ListCategories: %v", err)
+				}
+			}, true},
+		{"session secret and SABnzbd key read",
+			func(t *testing.T, st *store.Store) { mustSessionSecret(t, st); mustSabnzbdKey(t, st) }, false},
+		// The settings and rows below are new: each closes the window alone.
+		{"a search in the history",
+			func(t *testing.T, st *store.Store) { addTestSearch(t, st) }, false},
+		{"a category besides Default",
+			func(t *testing.T, st *store.Store) { addTestCategory(t, st) }, false},
+		{"a category besides Default, deleted again",
+			func(t *testing.T, st *store.Store) {
+				if err := st.DeleteCategory(t.Context(), addTestCategory(t, st).ID); err != nil {
+					t.Fatalf("DeleteCategory: %v", err)
+				}
+			}, true},
+		{"speed limit stored",
+			func(t *testing.T, st *store.Store) {
+				if err := st.SetSpeedLimit(t.Context(), 1_000_000); err != nil {
+					t.Fatalf("SetSpeedLimit: %v", err)
+				}
+			}, false},
+		// A stored value is a stored setting, also when it equals the default.
+		{"speed limit stored as 0 (no limit)",
+			func(t *testing.T, st *store.Store) {
+				if err := st.SetSpeedLimit(t.Context(), 0); err != nil {
+					t.Fatalf("SetSpeedLimit: %v", err)
+				}
+			}, false},
+		{"paths stored",
+			func(t *testing.T, st *store.Store) {
+				if err := st.SetPaths(t.Context(), store.Paths{Incomplete: "/srv/inc", Completed: "/srv/done"}); err != nil {
+					t.Fatalf("SetPaths: %v", err)
+				}
+			}, false},
+		{"cleanup setting stored off",
+			func(t *testing.T, st *store.Store) {
+				if err := st.SetCleanupAfterSuccess(t.Context(), false); err != nil {
+					t.Fatalf("SetCleanupAfterSuccess: %v", err)
+				}
+			}, false},
+		{"cleanup setting stored on (the default)",
+			func(t *testing.T, st *store.Store) {
+				if err := st.SetCleanupAfterSuccess(t.Context(), true); err != nil {
+					t.Fatalf("SetCleanupAfterSuccess: %v", err)
+				}
+			}, false},
 		{"a server",
 			func(t *testing.T, st *store.Store) { addTestServer(t, st) }, false},
 		{"an indexer",
@@ -781,6 +897,121 @@ func TestSetupOpen(t *testing.T) {
 			t.Error("SetupOpen = true after reopen, want false (a job is left)")
 		}
 	})
+}
+
+// The stored settings and rows survive a restart: a used install stays
+// closed.
+func TestSetupOpenClosedStateSurvivesReopen(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, st *store.Store)
+	}{
+		{"SABnzbd key", func(t *testing.T, st *store.Store) { mustSabnzbdKey(t, st) }},
+		{"search history", func(t *testing.T, st *store.Store) { addTestSearch(t, st) }},
+		{"extra category", func(t *testing.T, st *store.Store) { addTestCategory(t, st) }},
+		{"speed limit", func(t *testing.T, st *store.Store) {
+			if err := st.SetSpeedLimit(t.Context(), 500); err != nil {
+				t.Fatalf("SetSpeedLimit: %v", err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := t.TempDir() + "/closed.db"
+			st := openUnmanaged(t, path)
+			tt.setup(t, st)
+			if err := st.Close(); err != nil {
+				t.Fatalf("Close: %v", err)
+			}
+			st = openUnmanaged(t, path)
+			defer func() { _ = st.Close() }()
+			if mustSetupOpen(t, st) {
+				t.Error("SetupOpen = true after reopen, want false")
+			}
+		})
+	}
+
+	// Only the session secret is stored: still open after a restart.
+	t.Run("only the session secret stays open", func(t *testing.T) {
+		path := t.TempDir() + "/secret.db"
+		st := openUnmanaged(t, path)
+		mustSessionSecret(t, st)
+		if err := st.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		st = openUnmanaged(t, path)
+		defer func() { _ = st.Close() }()
+		if !mustSetupOpen(t, st) {
+			t.Error("SetupOpen = false after reopen with only the session secret, want true")
+		}
+	})
+}
+
+// docs/ui-integration.md "M8": "The check ... runs ... before any password
+// is hashed" and SetupOpen is asked on every GET /api/auth of a fresh
+// install, so it must not take SQLite's write lock: it answers while
+// another connection holds an open write transaction. (The store opens
+// with _txlock=immediate, so a read through inTx would wait for it.)
+func TestSetupOpenDoesNotTakeWriteLock(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, st *store.Store)
+		want  bool
+	}{
+		{"open", func(*testing.T, *store.Store) {}, true},
+		{"closed by a server", func(t *testing.T, st *store.Store) { addTestServer(t, st) }, false},
+		{"closed by a stored login", func(t *testing.T, st *store.Store) { mustSetLogin(t, st, pwLogin("alice", testHash)) }, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st, path := openTestStorePath(t)
+			tt.setup(t, st)
+
+			// Hold the write lock on a second connection.
+			conn, err := openRaw(t, path).Conn(t.Context())
+			if err != nil {
+				t.Fatalf("raw conn: %v", err)
+			}
+			defer func() { _ = conn.Close() }()
+			if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+				t.Fatalf("BEGIN IMMEDIATE: %v", err)
+			}
+			released := false
+			release := func() {
+				if released {
+					return
+				}
+				released = true
+				if _, err := conn.ExecContext(context.WithoutCancel(t.Context()), "ROLLBACK"); err != nil {
+					t.Errorf("ROLLBACK: %v", err)
+				}
+			}
+			defer release()
+
+			type result struct {
+				open bool
+				err  error
+			}
+			done := make(chan result, 1)
+			go func() {
+				open, err := st.SetupOpen(t.Context())
+				done <- result{open, err}
+			}()
+			select {
+			case r := <-done:
+				if r.err != nil {
+					t.Fatalf("SetupOpen while another connection holds the write lock: %v", r.err)
+				}
+				if r.open != tt.want {
+					t.Errorf("SetupOpen = %v, want %v", r.open, tt.want)
+				}
+			case <-time.After(2 * time.Second):
+				t.Error("SetupOpen blocked for 2s while another connection holds a write transaction: it takes the write lock")
+				release() // let the blocked call finish before the cleanup closes the store
+				<-done
+			}
+		})
+	}
 }
 
 // login.go SetupLogin: "The check and the write are one transaction, so of

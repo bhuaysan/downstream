@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"downstream/internal/store"
 )
@@ -290,4 +291,66 @@ func TestSetupLoginClosesWhenServerIsAdded(t *testing.T) {
 	if !strings.Contains(auth.Body.String(), `"mode":"apikey"`) {
 		t.Errorf("GET /api/auth = %q, want mode apikey", auth.Body.String())
 	}
+}
+
+// api.md "Login": "The 409 is checked before the body is validated or a
+// password hashed, so a closed setup costs no hashing." On a closed setup
+// an invalid body is 409 msgSetupDone, never 400, and nothing changes.
+func TestSetupLoginClosedChecksWindowBeforeBody(t *testing.T) {
+	bodies := []struct {
+		name string
+		body string
+	}{
+		{name: "unknown mode", body: loginInput("bogus", loginUser, loginPass)},
+		{name: "mode missing", body: `{"username":"alice","password":"correct horse battery"}`},
+		{name: "password too short", body: loginInput("password", loginUser, "x")},
+		{name: "password missing", body: `{"mode":"password","username":"alice"}`},
+		{name: "password too long", body: loginInput("password", loginUser, strings.Repeat("p", 257))},
+		{name: "user name empty", body: loginInput("password", "", loginPass)},
+		{name: "user name with a control character", body: `{"mode":"password","username":"al\u0001ce","password":"correct horse battery"}`},
+		{name: "not json", body: `mode=password`},
+		{name: "empty body", body: ``},
+		{name: "wrong types", body: `{"mode":5}`},
+		{name: "json array", body: `[]`},
+	}
+	states := []struct {
+		name  string
+		setup func(r *authRig)
+	}{
+		{name: "password stored", setup: func(r *authRig) { r.seedPassword("bob", "another password") }},
+		{name: "off stored", setup: func(r *authRig) { r.seedOff() }},
+		{name: "a server exists", setup: func(r *authRig) { r.addServer() }},
+		// store.SetupOpen: any stored setting but the session secret closes it.
+		{name: "a search was made", setup: func(r *authRig) {
+			if err := r.st.AddRecentSearch(r.t.Context(), "ubuntu", time.Now()); err != nil {
+				r.t.Fatalf("store.AddRecentSearch: %v", err)
+			}
+		}},
+	}
+	for _, s := range states {
+		for _, b := range bodies {
+			t.Run(s.name+", "+b.name, func(t *testing.T) {
+				rig := newAuthRig(t, testKey, io.Discard)
+				s.setup(rig)
+				before, secret := rig.stored(), rig.secret()
+				rec := postSetup(rig, b.body)
+				wantJSONError(t, rec, http.StatusConflict, msgSetupDone)
+				wantNoSessionCookie(t, rec)
+				if after := rig.stored(); after != before {
+					t.Errorf("stored login changed: %+v -> %+v", before, after)
+				}
+				if got := rig.secret(); got != secret {
+					t.Error("session secret changed by a refused setup")
+				}
+			})
+		}
+	}
+}
+
+// The same bodies are still 400 while the window is open (the order is
+// 409 first, then validation, not "no validation").
+func TestSetupLoginOpenStillValidatesBody(t *testing.T) {
+	rig := newAuthRig(t, testKey, io.Discard)
+	wantJSONError(t, postSetup(rig, loginInput("bogus", loginUser, loginPass)), http.StatusBadRequest, msgLoginMode)
+	wantJSONError(t, postSetup(rig, loginInput("password", loginUser, "x")), http.StatusBadRequest, msgLoginPasswordLength)
 }
