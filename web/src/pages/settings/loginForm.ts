@@ -31,7 +31,7 @@ export function validateLogin(d: LoginDraft, s: LoginSettings) {
   const name = d.username.trim()
   if (name === '') {
     errors.username = 'Enter a user name.'
-  } else if (name.length > 64) {
+  } else if (Array.from(name).length > 64) {
     errors.username = 'Use at most 64 characters.'
   }
   const stored = s.mode === 'password'

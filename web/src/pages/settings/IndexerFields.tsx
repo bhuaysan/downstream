@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react'
 
+import { SecretInput } from '../../components/SecretInput'
 import { Checkbox } from '../../components/ui/Choice'
 import { Field, Input } from '../../components/ui/Field'
-import { FieldGrid, GroupLabel, SecretInput } from './editorGrid'
+import { FieldGrid, GroupLabel } from './editorGrid'
 import { span } from './editorSpans'
 import { splitApiKey, type IndexerDraft, type IndexerField } from './indexerForm'
 

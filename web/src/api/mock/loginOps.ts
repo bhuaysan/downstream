@@ -9,6 +9,8 @@ const msgWrongKey =
 const msgWrongPassword = 'That user name or password is not right.'
 const msgTooMany = 'Too many failed logins. Wait a minute and try again.'
 
+const bytes = (text: string) => new TextEncoder().encode(text).length
+
 /** The rules of a LoginInput; the 400 texts are the daemon's. */
 function validate(state: MockState, input: LoginInput, allowKeep: boolean): void {
   // The type allows only these two; the daemon checks the wire value.
@@ -21,7 +23,7 @@ function validate(state: MockState, input: LoginInput, allowKeep: boolean): void
   }
   const name = (input.username ?? '').trim()
   // eslint-disable-next-line no-control-regex -- the daemon rejects control characters, so does the mock
-  if (name.length < 1 || name.length > 64 || /[\u0000-\u001f\u007f]/.test(name)) {
+  if (Array.from(name).length < 1 || Array.from(name).length > 64 || /[\u0000-\u001f\u007f]/.test(name)) {
     throw new ApiError(400, 'The user name must be 1 to 64 characters.')
   }
   const password = input.password ?? ''
@@ -31,7 +33,7 @@ function validate(state: MockState, input: LoginInput, allowKeep: boolean): void
     }
     throw new ApiError(400, 'Choose a password.')
   }
-  if (password.length < 8 || password.length > 256) {
+  if (bytes(password) < 8 || bytes(password) > 256) {
     throw new ApiError(400, 'The password must be 8 to 256 characters long.')
   }
 }
@@ -46,6 +48,13 @@ function store(state: MockState, input: LoginInput): void {
 }
 
 export function checkLogin(state: MockState, credentials: LoginCredentials): void {
+  // The wire body carries one kind of credentials; empty strings count as not sent.
+  const wire: { apiKey?: string; username?: string; password?: string } = credentials
+  const hasKey = (wire.apiKey ?? '') !== ''
+  const hasPassword = (wire.username ?? '') !== '' || (wire.password ?? '') !== ''
+  if (hasKey === hasPassword) {
+    throw new ApiError(400, 'Send a user name and password, or the API key.')
+  }
   if ('apiKey' in credentials) {
     if (credentials.apiKey.trim() === '' || credentials.apiKey.trim() === 'wrong') {
       throw new ApiError(401, msgWrongKey)
