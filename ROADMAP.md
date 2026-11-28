@@ -372,6 +372,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 
 ### Web UI
 - `Logo` takes a `className` though both callers pass `size-5 shrink-0` and DESIGN.md fixes 20 px; the size could move inside the component (logo)
+- `Logo.tsx` has no comment pointing at the Frost Rule's brand exception, so its frost could be mistaken for a state colour (logo re-review)
 - Job detail (D2 Phase A): a per-file segment strip as in the D2 prototype (cells coloured by the server that delivered them, missing and repairing segments); needs per-segment data in `JobDetail` and the delivering server per segment stored by the engine
 - Status API (D2 T2): `Status.speedHistory` is no longer shown by the UI; drop it from the API and the daemon or use it again
 - Status API (fix/runbar-floor): `Status.freeBytes` is no longer shown by the UI; drop it from the API and the daemon or use it again
