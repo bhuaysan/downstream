@@ -55,6 +55,17 @@ func (s *Store) SabnzbdKey(ctx context.Context) (string, error) {
 	return out, nil
 }
 
+// StoredSabnzbdKey returns the SABnzbd key without creating it: "" while
+// none exists. The SABnzbd API's key check uses it, so a probe does not
+// store a setting (docs/api.md "SABnzbd API").
+func (s *Store) StoredSabnzbdKey(ctx context.Context) (string, error) {
+	var stored string
+	if err := s.getSetting(ctx, keySabnzbdKey, &stored); err != nil {
+		return "", fmt.Errorf("stored sabnzbd key: %w", err)
+	}
+	return stored, nil
+}
+
 // RegenerateSabnzbdKey replaces the SABnzbd key with a new random one of
 // the same form and returns it. The old key is gone once it returns.
 func (s *Store) RegenerateSabnzbdKey(ctx context.Context) (string, error) {
