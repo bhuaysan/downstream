@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
 import type { ConnectionState } from '../../api/types'
+import { Logo } from '../Logo'
 import { ThemeToggle } from '../ThemeToggle'
 import { Button } from '../ui/Button'
 import { State, type StateKind } from '../ui/State'
@@ -27,8 +28,9 @@ export function TopBar({ counts, conn }: { counts: SectionCounts; conn: Connecti
     <header className="grid h-12 grid-cols-[1fr_auto_1fr] items-center gap-6 border-b border-hair bg-deep px-8 text-small text-mute max-[1099px]:grid-cols-[auto_1fr_auto] max-[759px]:grid-cols-[1fr_auto] max-[759px]:gap-2 max-[759px]:px-4">
       <Link
         to="/"
-        className="justify-self-start rounded-part text-title font-semibold tracking-[-0.01em] text-ink no-underline"
+        className="flex items-center gap-2 justify-self-start rounded-part text-title font-semibold tracking-[-0.01em] text-ink no-underline"
       >
+        <Logo className="size-5 shrink-0" />
         Downstream
       </Link>
       <nav
