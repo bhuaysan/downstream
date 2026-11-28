@@ -10,6 +10,8 @@ import (
 type handlers struct {
 	deps Deps
 	log  *slog.Logger
+	// limiter counts failed logins for the whole router.
+	limiter *loginLimiter
 	// historyMu keeps a history delete (files, then entry) and a retry
 	// from interleaving: a retry in between would run on deleted files.
 	historyMu sync.Mutex

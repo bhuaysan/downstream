@@ -1,10 +1,15 @@
-//nolint:unused // M8 stub: the tests call it; the implementation drops this directive
 package api
 
 import (
+	"context"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"downstream/internal/store"
 )
 
 // Web UI login (docs/api.md "Session" and "Login", docs/ui-integration.md
@@ -97,24 +102,187 @@ func newLoginLimiter(maxFailures int, window time.Duration, now func() time.Time
 // full reports whether max failures lie within the window; it drops
 // failures older than the window.
 func (l *loginLimiter) full() bool {
-	return false
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.prune(l.now())
+	return len(l.failures) >= l.max
 }
 
 // fail records a failed login at now().
-func (l *loginLimiter) fail() {}
+func (l *loginLimiter) fail() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	l.prune(now)
+	l.failures = append(l.failures, now)
+}
 
-func notImplemented(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotImplemented, "not implemented")
+// prune drops the failures that are a full window old or older. The caller
+// holds mu.
+func (l *loginLimiter) prune(now time.Time) {
+	cutoff := now.Add(-l.window)
+	i := 0
+	for i < len(l.failures) && !l.failures[i].After(cutoff) {
+		i++
+	}
+	l.failures = l.failures[i:]
+}
+
+// loginMode is the mode the API reports: the stored one, else "setup" on an
+// empty install and "apikey" on a used one.
+func (h *handlers) loginMode(ctx context.Context) (string, error) {
+	l, err := h.deps.Store.Login(ctx)
+	if err != nil {
+		return "", err //nolint:wrapcheck // wrapped by the store
+	}
+	if l.Mode != store.LoginUnset {
+		return string(l.Mode), nil
+	}
+	open, err := h.deps.Store.SetupOpen(ctx)
+	if err != nil {
+		return "", err //nolint:wrapcheck // wrapped by the store
+	}
+	if open {
+		return "setup", nil
+	}
+	return "apikey", nil
 }
 
 // getAuth serves GET /api/auth.
-func (h *handlers) getAuth(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+func (h *handlers) getAuth(w http.ResponseWriter, r *http.Request) {
+	mode, err := h.loginMode(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, authInfoDTO{Mode: mode})
+}
+
+// setSessionCookie sets a fresh session cookie, keyed with the current
+// session secret.
+func (h *handlers) setSessionCookie(w http.ResponseWriter, r *http.Request) error {
+	secret, err := h.deps.Store.SessionSecret(r.Context())
+	if err != nil {
+		return err //nolint:wrapcheck // wrapped by the store
+	}
+	http.SetCookie(w, sessionCookie(r, newSessionValue(sessionKey(secret, h.deps.APIKey), time.Now()),
+		int(sessionLifetime/time.Second)))
+	return nil
+}
+
+// hasControl reports whether s has a control character.
+func hasControl(s string) bool {
+	return strings.IndexFunc(s, unicode.IsControl) >= 0
+}
+
+// validateLogin checks in and returns the settings to store. keep is the
+// stored hash that an empty password keeps; "" when there is none. It
+// answers a 400 text, or "" when in is valid.
+func validateLogin(in loginInputDTO, keep string) (store.LoginSettings, string) {
+	switch in.Mode {
+	case string(store.LoginOff):
+		return store.LoginSettings{Mode: store.LoginOff}, ""
+	case string(store.LoginPassword):
+	default:
+		return store.LoginSettings{}, msgLoginMode
+	}
+	user := strings.TrimSpace(in.Username)
+	if user == "" || utf8.RuneCountInString(user) > maxUsernameLen || hasControl(user) {
+		return store.LoginSettings{}, msgLoginUsername
+	}
+	l := store.LoginSettings{Mode: store.LoginPassword, Username: user, PasswordHash: keep}
+	if in.Password == "" {
+		if keep == "" {
+			return store.LoginSettings{}, msgLoginPasswordMissing
+		}
+		return l, ""
+	}
+	if len(in.Password) < minPasswordLen || len(in.Password) > maxPasswordLen {
+		return store.LoginSettings{}, msgLoginPasswordLength
+	}
+	return l, "" // the caller hashes the password
+}
+
+// prepareLogin decodes and validates the body of a login write. It answers
+// the error itself and returns false on failure. keepHash is the stored
+// hash an empty password keeps ("" for the setup).
+func (h *handlers) prepareLogin(w http.ResponseWriter, r *http.Request, keepHash string) (store.LoginSettings, bool) {
+	var in loginInputDTO
+	if !decodeJSON(w, r, &in) {
+		return store.LoginSettings{}, false
+	}
+	l, msg := validateLogin(in, keepHash)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, msg)
+		return store.LoginSettings{}, false
+	}
+	if l.Mode == store.LoginPassword && in.Password != "" {
+		hash, err := hashPassword(in.Password)
+		if err != nil {
+			h.fail(w, r, err)
+			return store.LoginSettings{}, false
+		}
+		l.PasswordHash = hash
+	}
+	return l, true
+}
 
 // setupLogin serves POST /api/setup/login.
-func (h *handlers) setupLogin(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+func (h *handlers) setupLogin(w http.ResponseWriter, r *http.Request) {
+	l, ok := h.prepareLogin(w, r, "")
+	if !ok {
+		return
+	}
+	if err := h.deps.Store.SetupLogin(r.Context(), l); err != nil {
+		h.failConflict(w, r, err, msgSetupDone, err)
+		return
+	}
+	if err := h.setSessionCookie(w, r); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func toLoginSettingsDTO(l store.LoginSettings) loginSettingsDTO {
+	switch l.Mode {
+	case store.LoginPassword:
+		return loginSettingsDTO{Mode: string(l.Mode), Username: l.Username}
+	case store.LoginOff:
+		return loginSettingsDTO{Mode: string(l.Mode)}
+	default:
+		return loginSettingsDTO{Mode: "apikey"}
+	}
+}
 
 // getLoginSettings serves GET /api/settings/login.
-func (h *handlers) getLoginSettings(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+func (h *handlers) getLoginSettings(w http.ResponseWriter, r *http.Request) {
+	l, err := h.deps.Store.Login(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toLoginSettingsDTO(l))
+}
 
 // putLoginSettings serves PUT /api/settings/login.
-func (h *handlers) putLoginSettings(w http.ResponseWriter, r *http.Request) { notImplemented(w, r) }
+func (h *handlers) putLoginSettings(w http.ResponseWriter, r *http.Request) {
+	cur, err := h.deps.Store.Login(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	l, ok := h.prepareLogin(w, r, cur.PasswordHash)
+	if !ok {
+		return
+	}
+	if err := h.deps.Store.SetLogin(r.Context(), l); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	if err := h.setSessionCookie(w, r); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toLoginSettingsDTO(l))
+}
