@@ -5,7 +5,9 @@ package api
 // the requireAuth middleware and the origin check around /api.
 //
 // The expected cookie values are computed here with crypto/hmac, not with
-// production helpers: the test is the specification of the format.
+// production helpers: the test is the specification of the format. Since M8
+// the cookie is v2 and keyed with session secret + API key (ui-integration.md
+// "M8: user name and password"); the secret comes from the router's store.
 
 import (
 	"bufio"
@@ -16,7 +18,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -32,31 +33,31 @@ const (
 	loginErrorMessage = "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml."
 )
 
-// mintCookie builds the cookie value for key issued at the given time:
+// mintCookie builds the v2 cookie value for secret and key issued at the
+// given time (ui-integration.md "M8", Cookie v2):
 //
-//	v1.<issued unix seconds>.<base64url(HMAC-SHA256(key, "downstream session v1|" + issued))>
+//	v2.<issued unix seconds>.<base64url(HMAC-SHA256(key = secret + key, "downstream session v2|" + issued))>
 //
 // Assumption (ui-integration.md only says "base64url"): the MAC is encoded
 // with base64.RawURLEncoding, that is without "=" padding, so the value is a
 // legal cookie value without quoting.
-func mintCookie(key string, issued time.Time) string {
-	return mintCookieAt(key, strconv.FormatInt(issued.Unix(), 10))
+func mintCookie(secret, key string, issued time.Time) string {
+	return mintCookieAt(secret, key, strconv.FormatInt(issued.Unix(), 10))
 }
 
-func mintCookieAt(key, issued string) string {
+func mintCookieAt(secret, key, issued string) string {
+	mac := hmac.New(sha256.New, []byte(secret+key))
+	mac.Write([]byte("downstream session v2|" + issued))
+	return "v2." + issued + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// mintCookieV1 builds the cookie value of M5 to M7, which M8 no longer
+// accepts: v1.<issued>.<base64url(HMAC-SHA256(API key, "downstream session v1|" + issued))>.
+func mintCookieV1(key string, issued time.Time) string {
+	stamp := strconv.FormatInt(issued.Unix(), 10)
 	mac := hmac.New(sha256.New, []byte(key))
-	mac.Write([]byte("downstream session v1|" + issued))
-	return "v1." + issued + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-}
-
-// sessionRouter is a router with the given API key and no engine; the
-// session routes and the auth middleware need none.
-func sessionRouter(key string, logOut io.Writer) http.Handler {
-	return NewRouter(Deps{
-		Logger: slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		APIKey: key,
-		UI:     http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-	})
+	mac.Write([]byte("downstream session v1|" + stamp))
+	return "v1." + stamp + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // sessionReq describes a request; the zero value of a field leaves it out.
@@ -153,7 +154,8 @@ func wantNoSessionCookie(t *testing.T, rec *httptest.ResponseRecorder) {
 func TestAuthHeaderAndCookieCombinations(t *testing.T) {
 	const otherKey = "test.key.api.0002"
 	now := time.Now()
-	valid := mintCookie(testKey, now.Add(-time.Hour))
+	rig := newAuthRig(t, testKey, io.Discard)
+	valid := rig.cookie(now.Add(-time.Hour))
 
 	tests := []struct {
 		name   string
@@ -170,14 +172,16 @@ func TestAuthHeaderAndCookieCombinations(t *testing.T) {
 		{name: "wrong header and valid cookie", apiKey: otherKey, cookie: valid, want: http.StatusUnauthorized},
 		// The header decides alone, so a bad cookie does not hurt a right header.
 		{name: "right header and garbage cookie", apiKey: testKey, cookie: "garbage", want: http.StatusNoContent},
-		{name: "right header and cookie of another key", apiKey: testKey, cookie: mintCookie(otherKey, now), want: http.StatusNoContent},
+		{name: "right header and cookie of another key", apiKey: testKey, cookie: mintCookie(rig.secret(), otherKey, now), want: http.StatusNoContent},
 		{name: "wrong header and garbage cookie", apiKey: otherKey, cookie: "garbage", want: http.StatusUnauthorized},
-		{name: "cookie of another key", cookie: mintCookie(otherKey, now), want: http.StatusUnauthorized},
+		{name: "cookie of another key", cookie: mintCookie(rig.secret(), otherKey, now), want: http.StatusUnauthorized},
+		// M8: the cookie of M5 to M7 is no longer accepted, even under the right key.
+		{name: "v1 cookie of the right key", cookie: mintCookieV1(testKey, now), want: http.StatusUnauthorized},
 		// The cookie holds a MAC, never the key: the key itself is no cookie value.
 		{name: "api key as cookie value", cookie: testKey, want: http.StatusUnauthorized},
 	}
 
-	h := newTestRouter(t, io.Discard)
+	h := rig.h
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := sessionServe(h, sessionReq{method: http.MethodGet, path: "/api/session", apiKey: tt.apiKey, cookie: tt.cookie})
@@ -207,8 +211,9 @@ func TestGetSessionWithHeader(t *testing.T) {
 // The cookie is valid on every authenticated route, including the "unknown
 // route" and "wrong method" handlers (which also sit behind auth).
 func TestCookieOnOtherRoutes(t *testing.T) {
-	h := newTestRouter(t, io.Discard)
-	cookie := mintCookie(testKey, time.Now())
+	rig := newAuthRig(t, testKey, io.Discard)
+	h := rig.h
+	cookie := rig.cookie(time.Now())
 	tests := []struct {
 		name   string
 		method string
@@ -233,7 +238,7 @@ func TestCookieOnOtherRoutes(t *testing.T) {
 // A cookie alone reaches a normal authenticated route that needs the engine.
 func TestCookieReachesQueue(t *testing.T) {
 	env := newEnv(t, envOpts{})
-	cookie := mintCookie(testKey, time.Now())
+	cookie := mintCookie(sessionSecret(t, env.st), testKey, time.Now())
 
 	rec := sessionServe(env.router, sessionReq{method: http.MethodGet, path: "/api/queue", cookie: cookie})
 	if rec.Code != http.StatusOK {
@@ -262,19 +267,25 @@ func TestCookieReachesQueue(t *testing.T) {
 func TestSessionCookieValidity(t *testing.T) {
 	now := time.Now()
 	day := 24 * time.Hour
-	validMAC := func(issued time.Time) string { return mintCookie(testKey, issued) }
+	rig := newAuthRig(t, testKey, io.Discard)
+	secret := rig.secret()
+	validMAC := func(issued time.Time) string { return mintCookie(secret, testKey, issued) }
+	// macOf signs msg with hmacKey and builds a v2 value for issued.
+	macOf := func(hmacKey, msg, issued string) string {
+		mac := hmac.New(sha256.New, []byte(hmacKey))
+		mac.Write([]byte(msg))
+		return "v2." + issued + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	}
+	stamp := strconv.FormatInt(now.Unix(), 10)
 	wrongMsg := func() string {
-		// MAC over the issued time alone, without the "downstream session v1|" prefix.
-		issued := strconv.FormatInt(now.Unix(), 10)
-		mac := hmac.New(sha256.New, []byte(testKey))
-		mac.Write([]byte(issued))
-		return "v1." + issued + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+		// MAC over the issued time alone, without the "downstream session v2|" prefix.
+		return macOf(secret+testKey, stamp, stamp)
 	}
 	// A real MAC of another issued time glued to a fresh issued time.
 	replay := func() string {
-		old := mintCookie(testKey, now.Add(-40*day))
+		old := validMAC(now.Add(-40 * day))
 		mac := old[strings.LastIndex(old, ".")+1:]
-		return "v1." + strconv.FormatInt(now.Unix(), 10) + "." + mac
+		return "v2." + stamp + "." + mac
 	}
 	tamperFirst := func(s string) string {
 		i := strings.LastIndex(s, ".") + 1
@@ -295,20 +306,28 @@ func TestSessionCookieValidity(t *testing.T) {
 		{name: "just under 30 days old", cookie: validMAC(now.Add(-30*day + time.Hour)), want: http.StatusNoContent},
 		{name: "30 days and 5 minutes old", cookie: validMAC(now.Add(-30*day - 5*time.Minute)), want: http.StatusUnauthorized},
 		{name: "a year old", cookie: validMAC(now.Add(-365 * day)), want: http.StatusUnauthorized},
-		{name: "issued at the epoch", cookie: mintCookieAt(testKey, "0"), want: http.StatusUnauthorized},
+		{name: "issued at the epoch", cookie: mintCookieAt(secret, testKey, "0"), want: http.StatusUnauthorized},
 		{name: "30 seconds in the future", cookie: validMAC(now.Add(30 * time.Second)), want: http.StatusNoContent},
 		{name: "2 minutes in the future", cookie: validMAC(now.Add(2 * time.Minute)), want: http.StatusUnauthorized},
 		{name: "a day in the future", cookie: validMAC(now.Add(day)), want: http.StatusUnauthorized},
 
-		{name: "wrong version prefix", cookie: "v2" + strings.TrimPrefix(validMAC(now), "v1"), want: http.StatusUnauthorized},
-		{name: "no version prefix", cookie: strings.TrimPrefix(validMAC(now), "v1."), want: http.StatusUnauthorized},
-		{name: "non-numeric issued", cookie: mintCookieAt(testKey, "yesterday"), want: http.StatusUnauthorized},
-		{name: "empty issued", cookie: mintCookieAt(testKey, ""), want: http.StatusUnauthorized},
-		{name: "negative issued", cookie: mintCookieAt(testKey, "-5"), want: http.StatusUnauthorized},
-		{name: "issued with a fraction", cookie: mintCookieAt(testKey, strconv.FormatInt(now.Unix(), 10)+".5"), want: http.StatusUnauthorized},
-		{name: "mac is not base64", cookie: "v1." + strconv.FormatInt(now.Unix(), 10) + ".!!!not base64!!!", want: http.StatusUnauthorized},
-		{name: "empty mac", cookie: "v1." + strconv.FormatInt(now.Unix(), 10) + ".", want: http.StatusUnauthorized},
-		{name: "missing mac part", cookie: "v1." + strconv.FormatInt(now.Unix(), 10), want: http.StatusUnauthorized},
+		{name: "wrong version prefix", cookie: "v3" + strings.TrimPrefix(validMAC(now), "v2"), want: http.StatusUnauthorized},
+		// M8: a v1 value, with the v1 MAC (key = API key) or the v2 MAC under a v1 prefix.
+		{name: "v1 cookie of the right key", cookie: mintCookieV1(testKey, now), want: http.StatusUnauthorized},
+		{name: "v2 mac under a v1 prefix", cookie: "v1" + strings.TrimPrefix(validMAC(now), "v2"), want: http.StatusUnauthorized},
+		{name: "no version prefix", cookie: strings.TrimPrefix(validMAC(now), "v2."), want: http.StatusUnauthorized},
+		// ui-integration.md M8: key = session secret + API key, both parts and in this order.
+		{name: "mac keyed with the API key only", cookie: macOf(testKey, "downstream session v2|"+stamp, stamp), want: http.StatusUnauthorized},
+		{name: "mac keyed with the secret only", cookie: macOf(secret, "downstream session v2|"+stamp, stamp), want: http.StatusUnauthorized},
+		{name: "mac keyed with API key + secret", cookie: macOf(testKey+secret, "downstream session v2|"+stamp, stamp), want: http.StatusUnauthorized},
+		{name: "mac with the v1 message prefix", cookie: macOf(secret+testKey, "downstream session v1|"+stamp, stamp), want: http.StatusUnauthorized},
+		{name: "non-numeric issued", cookie: mintCookieAt(secret, testKey, "yesterday"), want: http.StatusUnauthorized},
+		{name: "empty issued", cookie: mintCookieAt(secret, testKey, ""), want: http.StatusUnauthorized},
+		{name: "negative issued", cookie: mintCookieAt(secret, testKey, "-5"), want: http.StatusUnauthorized},
+		{name: "issued with a fraction", cookie: mintCookieAt(secret, testKey, stamp+".5"), want: http.StatusUnauthorized},
+		{name: "mac is not base64", cookie: "v2." + stamp + ".!!!not base64!!!", want: http.StatusUnauthorized},
+		{name: "empty mac", cookie: "v2." + stamp + ".", want: http.StatusUnauthorized},
+		{name: "missing mac part", cookie: "v2." + stamp, want: http.StatusUnauthorized},
 		{name: "tampered mac", cookie: tamperFirst(validMAC(now)), want: http.StatusUnauthorized},
 		{name: "truncated mac", cookie: validMAC(now)[:len(validMAC(now))-8], want: http.StatusUnauthorized},
 		{name: "trailing part", cookie: validMAC(now) + ".extra", want: http.StatusUnauthorized},
@@ -318,7 +337,7 @@ func TestSessionCookieValidity(t *testing.T) {
 		{name: "plain text", cookie: "hello", want: http.StatusUnauthorized},
 	}
 
-	h := newTestRouter(t, io.Discard)
+	h := rig.h
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := sessionServe(h, sessionReq{method: http.MethodGet, path: "/api/session", cookie: tt.cookie})
@@ -345,14 +364,15 @@ func TestSessionCookieValidity(t *testing.T) {
 func TestSessionCookieOfOldKeyIsRejected(t *testing.T) {
 	const oldKey = "test.key.api.0001"
 	const newKey = "test.key.api.0003"
-	cookie := mintCookie(oldKey, time.Now())
 
-	h := sessionRouter(newKey, io.Discard)
+	rig := newAuthRig(t, newKey, io.Discard)
+	h := rig.h
+	cookie := mintCookie(rig.secret(), oldKey, time.Now())
 	rec := sessionServe(h, sessionReq{method: http.MethodGet, path: "/api/session", cookie: cookie})
 	wantJSONError(t, rec, http.StatusUnauthorized, authErrorMessage)
 
 	// Control: the same router takes a cookie minted under its own key.
-	rec = sessionServe(h, sessionReq{method: http.MethodGet, path: "/api/session", cookie: mintCookie(newKey, time.Now())})
+	rec = sessionServe(h, sessionReq{method: http.MethodGet, path: "/api/session", cookie: rig.cookie(time.Now())})
 	if rec.Code != http.StatusNoContent {
 		t.Errorf("cookie of the current key: status = %d, want 204", rec.Code)
 	}
@@ -362,20 +382,24 @@ func TestSessionCookieOfOldKeyIsRejected(t *testing.T) {
 // empty key for the header; the same has to hold for login and the cookie).
 // Not spelled out in the spec; derived from the existing header behaviour.
 func TestEmptyAPIKeyNeverAuthenticates(t *testing.T) {
-	h := sessionRouter("", io.Discard)
+	rig := newAuthRig(t, "", io.Discard)
+	h := rig.h
 	tests := []struct {
 		name string
 		req  sessionReq
+		want int
 	}{
-		{name: "login with empty key", req: sessionReq{method: http.MethodPost, path: "/api/session", body: loginBody("")}},
-		{name: "cookie minted with empty key", req: sessionReq{method: http.MethodGet, path: "/api/session", cookie: mintCookie("", time.Now())}},
-		{name: "empty header", req: sessionReq{method: http.MethodGet, path: "/api/session", header: map[string]string{"X-Api-Key": ""}}},
+		// M8: an empty apiKey counts as "no API key given", so with no user
+		// name either the body is 400 (see TestLoginRejects).
+		{name: "login with empty key", req: sessionReq{method: http.MethodPost, path: "/api/session", body: loginBody("")}, want: http.StatusBadRequest},
+		{name: "cookie minted with empty key", req: sessionReq{method: http.MethodGet, path: "/api/session", cookie: mintCookie(rig.secret(), "", time.Now())}, want: http.StatusUnauthorized},
+		{name: "empty header", req: sessionReq{method: http.MethodGet, path: "/api/session", header: map[string]string{"X-Api-Key": ""}}, want: http.StatusUnauthorized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := sessionServe(h, tt.req)
-			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("status = %d, want 401", rec.Code)
+			if rec.Code != tt.want {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.want)
 			}
 			wantNoSessionCookie(t, rec)
 		})
@@ -428,7 +452,7 @@ func TestEventsAcceptSessionCookie(t *testing.T) {
 	}
 
 	t.Run("valid cookie only", func(t *testing.T) {
-		withStream(t, mintCookie(testKey, time.Now()), "", func(resp *http.Response) {
+		withStream(t, mintCookie(sessionSecret(t, env.st), testKey, time.Now()), "", func(resp *http.Response) {
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("status = %d, want 200", resp.StatusCode)
 			}
@@ -468,9 +492,10 @@ func TestEventsAcceptSessionCookie(t *testing.T) {
 		apiKey string
 	}{
 		{name: "no credentials"},
-		{name: "expired cookie", cookie: mintCookie(testKey, time.Now().Add(-31*24*time.Hour))},
-		{name: "cookie of another key", cookie: mintCookie("test.key.api.0002", time.Now())},
-		{name: "wrong header with valid cookie", cookie: mintCookie(testKey, time.Now()), apiKey: "test.key.api.0002"},
+		{name: "expired cookie", cookie: mintCookie(sessionSecret(t, env.st), testKey, time.Now().Add(-31*24*time.Hour))},
+		{name: "cookie of another key", cookie: mintCookie(sessionSecret(t, env.st), "test.key.api.0002", time.Now())},
+		{name: "v1 cookie", cookie: mintCookieV1(testKey, time.Now())},
+		{name: "wrong header with valid cookie", cookie: mintCookie(sessionSecret(t, env.st), testKey, time.Now()), apiKey: "test.key.api.0002"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			withStream(t, tt.cookie, tt.apiKey, func(resp *http.Response) {
@@ -487,7 +512,8 @@ func TestEventsAcceptSessionCookie(t *testing.T) {
 
 // ui-integration.md "Login" and "Cookie".
 func TestLoginSetsCookie(t *testing.T) {
-	h := newTestRouter(t, io.Discard)
+	rig := newAuthRig(t, testKey, io.Discard)
+	h := rig.h
 
 	for _, overTLS := range []bool{false, true} {
 		name := "plain http"
@@ -532,16 +558,19 @@ func TestLoginSetsCookie(t *testing.T) {
 				t.Errorf("Secure = %v, want %v", c.Secure, overTLS)
 			}
 
-			// The value: v1.<issued>.<mac>, a valid MAC under the key, no key inside.
+			// The value: v2.<issued>.<mac>, a valid MAC under secret + key, no key or secret inside.
 			if strings.Contains(c.Value, testKey) {
 				t.Errorf("cookie value %q contains the API key", c.Value)
+			}
+			if strings.Contains(c.Value, rig.secret()) {
+				t.Errorf("cookie value %q contains the session secret", c.Value)
 			}
 			if strings.ContainsAny(c.Value, "=\"; ") {
 				t.Errorf("cookie value %q has padding or characters that need quoting", c.Value)
 			}
 			parts := strings.Split(c.Value, ".")
-			if len(parts) != 3 || parts[0] != "v1" {
-				t.Fatalf("cookie value %q is not v1.<issued>.<mac>", c.Value)
+			if len(parts) != 3 || parts[0] != "v2" {
+				t.Fatalf("cookie value %q is not v2.<issued>.<mac>", c.Value)
 			}
 			issued, err := strconv.ParseInt(parts[1], 10, 64)
 			if err != nil {
@@ -550,7 +579,7 @@ func TestLoginSetsCookie(t *testing.T) {
 			if issued < before-5 || issued > after+5 {
 				t.Errorf("issued = %d, want within 5s of now (%d..%d)", issued, before, after)
 			}
-			if want := mintCookieAt(testKey, parts[1]); c.Value != want {
+			if want := mintCookieAt(rig.secret(), testKey, parts[1]); c.Value != want {
 				t.Errorf("cookie value = %q, want %q", c.Value, want)
 			}
 
@@ -563,8 +592,11 @@ func TestLoginSetsCookie(t *testing.T) {
 	}
 }
 
-// api.md "Session": wrong or missing key is 401 with the fixed text, bad
-// JSON is 400. No cookie in any of these.
+// api.md "Session": a wrong key is 401 with the fixed text, bad JSON is 400.
+// M8: a body with neither kind of credentials is 400 "Send a user name and
+// password, or the API key." (it was 401 with the key text before M8). No
+// cookie in any of these. Interpretation: an empty or null apiKey and an
+// empty user name and password count as "not given".
 func TestLoginRejects(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -573,10 +605,10 @@ func TestLoginRejects(t *testing.T) {
 		message string // empty: any non-empty message
 	}{
 		{name: "wrong key", body: loginBody("test.key.api.0002"), status: http.StatusUnauthorized, message: loginErrorMessage},
-		{name: "empty key", body: `{"apiKey":""}`, status: http.StatusUnauthorized, message: loginErrorMessage},
-		{name: "missing apiKey field", body: `{}`, status: http.StatusUnauthorized, message: loginErrorMessage},
-		{name: "other field only", body: `{"key":"` + testKey + `"}`, status: http.StatusUnauthorized, message: loginErrorMessage},
-		{name: "null key", body: `{"apiKey":null}`, status: http.StatusUnauthorized, message: loginErrorMessage},
+		{name: "empty key", body: `{"apiKey":""}`, status: http.StatusBadRequest, message: msgLoginBadBody},
+		{name: "missing apiKey field", body: `{}`, status: http.StatusBadRequest, message: msgLoginBadBody},
+		{name: "other field only", body: `{"key":"` + testKey + `"}`, status: http.StatusBadRequest, message: msgLoginBadBody},
+		{name: "null key", body: `{"apiKey":null}`, status: http.StatusBadRequest, message: msgLoginBadBody},
 		{name: "key is a prefix of the real one", body: loginBody(testKey[:len(testKey)-1]), status: http.StatusUnauthorized, message: loginErrorMessage},
 		{name: "key with trailing space", body: loginBody(testKey + " "), status: http.StatusUnauthorized, message: loginErrorMessage},
 		{name: "not json", body: `apiKey=` + testKey, status: http.StatusBadRequest},
@@ -584,6 +616,7 @@ func TestLoginRejects(t *testing.T) {
 		{name: "json array", body: `[]`, status: http.StatusBadRequest},
 	}
 
+	// Fewer than 10 of these are 401, so the failed-login limiter (M8) stays quiet.
 	h := newTestRouter(t, io.Discard)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -608,21 +641,23 @@ func TestLoginRejects(t *testing.T) {
 // api.md "Session": DELETE clears the cookie; it needs no authentication and
 // always answers 204 so an expired cookie can be removed too.
 func TestLogout(t *testing.T) {
+	rig := newAuthRig(t, testKey, io.Discard)
+	mint := rig.cookie
 	tests := []struct {
 		name string
 		req  sessionReq
 	}{
 		{name: "no cookie, no key", req: sessionReq{}},
-		{name: "valid cookie", req: sessionReq{cookie: mintCookie(testKey, time.Now())}},
-		{name: "expired cookie", req: sessionReq{cookie: mintCookie(testKey, time.Now().Add(-40*24*time.Hour))}},
+		{name: "valid cookie", req: sessionReq{cookie: mint(time.Now())}},
+		{name: "expired cookie", req: sessionReq{cookie: mint(time.Now().Add(-40 * 24 * time.Hour))}},
 		{name: "garbage cookie", req: sessionReq{cookie: "garbage"}},
 		{name: "right header", req: sessionReq{apiKey: testKey}},
 		{name: "wrong header", req: sessionReq{apiKey: "test.key.api.0002"}},
-		{name: "wrong header with valid cookie", req: sessionReq{apiKey: "test.key.api.0002", cookie: mintCookie(testKey, time.Now())}},
-		{name: "over tls", req: sessionReq{cookie: mintCookie(testKey, time.Now()), tls: true}},
+		{name: "wrong header with valid cookie", req: sessionReq{apiKey: "test.key.api.0002", cookie: mint(time.Now())}},
+		{name: "over tls", req: sessionReq{cookie: mint(time.Now()), tls: true}},
 	}
 
-	h := newTestRouter(t, io.Discard)
+	h := rig.h
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := tt.req
@@ -663,7 +698,8 @@ func TestLogout(t *testing.T) {
 // differs from Host. httptest requests have Host "example.com". A rejection
 // is 403 with our JSON error.
 func TestCrossOriginWritesAreRejected(t *testing.T) {
-	cookie := mintCookie(testKey, time.Now())
+	rig := newAuthRig(t, testKey, io.Discard)
+	cookie := rig.cookie(time.Now())
 	login := loginBody(testKey)
 	tests := []struct {
 		name string
@@ -686,7 +722,7 @@ func TestCrossOriginWritesAreRejected(t *testing.T) {
 		{name: "unknown route, cross-site", req: sessionReq{method: http.MethodPost, path: "/api/nope", cookie: cookie, header: map[string]string{"Sec-Fetch-Site": "cross-site"}}},
 	}
 
-	h := newTestRouter(t, io.Discard)
+	h := rig.h
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := sessionServe(h, tt.req)
@@ -700,7 +736,7 @@ func TestCrossOriginWritesAreRejected(t *testing.T) {
 // pass the origin check.
 func TestSameOriginAndHeaderClientsPassOriginCheck(t *testing.T) {
 	env := newEnv(t, envOpts{})
-	cookie := mintCookie(testKey, time.Now())
+	cookie := mintCookie(sessionSecret(t, env.st), testKey, time.Now())
 	login := loginBody(testKey)
 	tests := []struct {
 		name string
@@ -745,10 +781,12 @@ func TestSessionNeverLogsSecrets(t *testing.T) {
 	const wrongKey = "wrong-key-secret-5a1f"
 	const leakedBody = "leak-me-body-7c3d"
 	var logs syncBuffer
-	h := newTestRouter(t, &logs)
+	rig := newAuthRig(t, testKey, &logs)
+	h := rig.h
+	secret := rig.secret()
 
-	cookie := mintCookie(testKey, time.Now())
-	badCookie := mintCookie("test.key.api.0002", time.Now())
+	cookie := rig.cookie(time.Now())
+	badCookie := mintCookie(secret, "test.key.api.0002", time.Now())
 
 	// The successful login yields a cookie of its own; it must not be logged either.
 	rec := sessionServe(h, sessionReq{method: http.MethodPost, path: "/api/session", body: loginBody(testKey)})
@@ -785,6 +823,7 @@ func TestSessionNeverLogsSecrets(t *testing.T) {
 	out := logs.String()
 	for name, secret := range map[string]string{
 		"the API key":                testKey,
+		"the session secret":         secret,
 		"a wrong key":                wrongKey,
 		"the login body":             leakedBody,
 		"a cookie value":             cookie,

@@ -12,16 +12,12 @@ import (
 
 const testKey = "test.key.api.0001"
 
+// newTestRouter returns a router with the test key on a fresh, empty store
+// (the auth middleware reads the login mode and session secret from it since
+// M8) and no engine.
 func newTestRouter(t *testing.T, logOut io.Writer) http.Handler {
 	t.Helper()
-	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, "ui:"+r.URL.Path)
-	})
-	return NewRouter(Deps{
-		Logger: slog.New(slog.NewTextHandler(logOut, &slog.HandlerOptions{Level: slog.LevelDebug})),
-		APIKey: testKey,
-		UI:     ui,
-	})
+	return newAuthRig(t, testKey, logOut).h
 }
 
 func TestRouter(t *testing.T) {
