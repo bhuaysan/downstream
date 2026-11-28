@@ -1,9 +1,13 @@
-//nolint:unused // M8 stub: the tests call it; the implementation drops this directive
 package store
 
 import (
 	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 )
 
 // LoginMode says how the web UI logs in (docs/api.md "Login").
@@ -34,12 +38,65 @@ const (
 	keySessionSecret = "session_secret"
 )
 
-var errNotImplemented = errors.New("not implemented")
-
 // Login returns the stored login. Nothing stored: LoginSettings{} (Mode
 // LoginUnset) and no error.
 func (s *Store) Login(ctx context.Context) (LoginSettings, error) {
-	return LoginSettings{}, errNotImplemented
+	var j loginJSON
+	if err := s.getSetting(ctx, keyLogin, &j); err != nil {
+		return LoginSettings{}, fmt.Errorf("login: %w", err)
+	}
+	return LoginSettings(j), nil
+}
+
+// loginJSON is the stored form of LoginSettings.
+type loginJSON struct {
+	Mode         LoginMode `json:"mode"`
+	Username     string    `json:"username,omitempty"`
+	PasswordHash string    `json:"passwordHash,omitempty"`
+}
+
+// normalizeLogin validates l and drops the fields that its mode does not
+// use.
+func normalizeLogin(l LoginSettings) (LoginSettings, error) {
+	switch l.Mode {
+	case LoginPassword:
+		if l.Username == "" || l.PasswordHash == "" {
+			return LoginSettings{}, errors.New("login mode password needs a user name and a password hash")
+		}
+		return l, nil
+	case LoginOff:
+		return LoginSettings{Mode: LoginOff}, nil
+	default:
+		return LoginSettings{}, fmt.Errorf("login mode %q cannot be stored", l.Mode)
+	}
+}
+
+// writeLogin stores l and a new session secret in tx.
+func writeLogin(ctx context.Context, tx *sql.Tx, l LoginSettings) error {
+	secret, err := newSessionSecret()
+	if err != nil {
+		return err
+	}
+	for key, v := range map[string]any{keyLogin: loginJSON(l), keySessionSecret: secret} {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return fmt.Errorf("encode setting %s: %w", key, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+			key, string(raw)); err != nil {
+			return fmt.Errorf("write setting %s: %w", key, err)
+		}
+	}
+	return nil
+}
+
+func newSessionSecret() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("generate session secret: %w", err)
+	}
+	return hex.EncodeToString(b[:]), nil
 }
 
 // SetLogin stores l and replaces the session secret with a new random one
@@ -48,7 +105,29 @@ func (s *Store) Login(ctx context.Context) (LoginSettings, error) {
 // PasswordHash) or LoginOff (Username and PasswordHash are dropped);
 // anything else is an error (the API validates before it calls this).
 func (s *Store) SetLogin(ctx context.Context, l LoginSettings) error {
-	return errNotImplemented
+	l, err := normalizeLogin(l)
+	if err != nil {
+		return fmt.Errorf("set login: %w", err)
+	}
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error { return writeLogin(ctx, tx, l) })
+	if err != nil {
+		return fmt.Errorf("set login: %w", err)
+	}
+	return nil
+}
+
+// setupOpen is SetupOpen inside tx.
+func setupOpen(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var used bool
+	err := tx.QueryRowContext(ctx, `SELECT
+		EXISTS (SELECT 1 FROM settings WHERE key = ?)
+		OR EXISTS (SELECT 1 FROM servers)
+		OR EXISTS (SELECT 1 FROM indexers)
+		OR EXISTS (SELECT 1 FROM jobs)`, keyLogin).Scan(&used)
+	if err != nil {
+		return false, fmt.Errorf("check setup: %w", err)
+	}
+	return !used, nil
 }
 
 // SetupOpen reports whether the first-run setup may save a login without
@@ -57,7 +136,16 @@ func (s *Store) SetLogin(ctx context.Context, l LoginSettings) error {
 // server of a used install does not reopen it while indexers or jobs are
 // left.
 func (s *Store) SetupOpen(ctx context.Context) (bool, error) {
-	return false, errNotImplemented
+	var open bool
+	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var err error
+		open, err = setupOpen(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("setup open: %w", err)
+	}
+	return open, nil
 }
 
 // SetupLogin stores l like SetLogin, but only while SetupOpen holds;
@@ -65,7 +153,24 @@ func (s *Store) SetupOpen(ctx context.Context) (bool, error) {
 // checked first: an error that is not ErrConflict. The check and the write
 // are one transaction, so of two concurrent calls only one succeeds.
 func (s *Store) SetupLogin(ctx context.Context, l LoginSettings) error {
-	return errNotImplemented
+	l, err := normalizeLogin(l)
+	if err != nil {
+		return fmt.Errorf("setup login: %w", err)
+	}
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		open, err := setupOpen(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !open {
+			return ErrConflict
+		}
+		return writeLogin(ctx, tx, l)
+	})
+	if err != nil {
+		return fmt.Errorf("setup login: %w", err)
+	}
+	return nil
 }
 
 // SessionSecret returns the secret that session cookies are keyed with:
@@ -73,5 +178,39 @@ func (s *Store) SetupLogin(ctx context.Context, l LoginSettings) error {
 // creates it; concurrent first calls return the same secret (as
 // SabnzbdKey).
 func (s *Store) SessionSecret(ctx context.Context) (string, error) {
-	return "", errNotImplemented
+	var stored string
+	if err := s.getSetting(ctx, keySessionSecret, &stored); err != nil {
+		return "", fmt.Errorf("session secret: %w", err)
+	}
+	if stored != "" {
+		return stored, nil
+	}
+	secret, err := newSessionSecret()
+	if err != nil {
+		return "", fmt.Errorf("session secret: %w", err)
+	}
+	raw, err := json.Marshal(secret)
+	if err != nil {
+		return "", fmt.Errorf("encode session secret: %w", err)
+	}
+	var out string
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
+			keySessionSecret, string(raw)); err != nil {
+			return fmt.Errorf("insert secret: %w", err)
+		}
+		var v string
+		if err := tx.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = ?", keySessionSecret).Scan(&v); err != nil {
+			return fmt.Errorf("read secret: %w", err)
+		}
+		if err := json.Unmarshal([]byte(v), &out); err != nil {
+			return fmt.Errorf("decode secret: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", fmt.Errorf("session secret: %w", err)
+	}
+	return out, nil
 }
