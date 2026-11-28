@@ -41,10 +41,20 @@ jobs:
       # The tests do not need the built UI: web/dist/.gitkeep is enough to embed.
       - run: make test
 
+  # Each platform builds on its own native runner and pushes by digest; the
+  # manifest job joins them under the version tags. Emulated arm64 builds
+  # (QEMU) broke apt on the hosted runners ("getline: Cannot allocate memory").
   image:
     needs: test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -52,7 +62,47 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Image labels come from the Dockerfile.
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: VERSION=${{ github.ref_name }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Save digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p digests
+          touch "digests/${DIGEST#sha256:}"
+          echo "PLATFORM_PAIR=${PLATFORM//\//-}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digests-${{ env.PLATFORM_PAIR }}
+          path: digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  manifest:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: digests
+          pattern: digests-*
+          merge-multiple: true
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -66,23 +116,26 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: type=semver,pattern={{version}}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          build-args: VERSION=${{ github.ref_name }}
-          tags: ${{ steps.meta.outputs.tags }}
-          # Image labels come from the Dockerfile (metadata-action's would
-          # replace them with the repo's values, for example GPL-3.0). GHCR
-          # shows a multi-arch package's description from the index annotations.
-          annotations: |
-            index:org.opencontainers.image.description=Self-hosted Usenet downloader with search across Newznab indexers
-            index:org.opencontainers.image.source=https://github.com/bhuaysan/downstream
-            index:org.opencontainers.image.licenses=GPL-3.0-or-later
-          push: true
+      # GHCR shows a multi-arch package's description from the index annotations.
+      - name: Create and push the multi-arch index
+        working-directory: digests
+        run: |
+          mapfile -t tags < <(jq -r '.tags[]' <<< "${DOCKER_METADATA_OUTPUT_JSON}")
+          if [[ ${#tags[@]} -eq 0 ]]; then
+            echo "no image tags for ${GITHUB_REF_NAME}; is it a semver tag?" >&2
+            exit 1
+          fi
+          args=()
+          for t in "${tags[@]}"; do args+=(-t "$t"); done
+          for d in *; do args+=("${IMAGE}@sha256:${d}"); done
+          docker buildx imagetools create "${args[@]}" \
+            --annotation "index:org.opencontainers.image.description=Self-hosted Usenet downloader with search across Newznab indexers" \
+            --annotation "index:org.opencontainers.image.source=https://github.com/bhuaysan/downstream" \
+            --annotation "index:org.opencontainers.image.licenses=GPL-3.0-or-later"
+          docker buildx imagetools inspect "${tags[0]}"
 
   release:
-    needs: image
+    needs: manifest
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

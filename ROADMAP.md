@@ -345,7 +345,7 @@ Asked for by the owner on 2026-11-28: ship version 0.0.1 as a container image.
 
 Decisions (2026-11-28):
 - The image is published to **GHCR** (`ghcr.io/bhuaysan/downstream`) by a GitHub Actions workflow when a tag `v*` is pushed. No Docker Hub account.
-- **Multi-arch:** `linux/amd64` and `linux/arm64`. The web and Go stages run on the build platform and cross-compile; only the runtime stage runs under QEMU.
+- **Multi-arch:** `linux/amd64` and `linux/arm64`. The Dockerfile cross-compiles, so a local `buildx` build only emulates the runtime stage. The release workflow builds each platform on a native runner (`ubuntu-24.04-arm` for arm64) and joins them into one index, because apt under QEMU on the hosted runners failed ("getline: Cannot allocate memory", first release run).
 - Each tag gets a **GitHub release** with its `CHANGELOG.md` section as notes. Tags with a suffix (`-rc1`) are pre-releases and do not move `latest`.
 - Not in this release: standalone binaries and CI for pull requests (Later).
 - The owner pushes `main` and the tag and sets the GHCR package to public once (`docs/releasing.md`).
@@ -448,7 +448,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 
 ### Release (M9)
 - CI for pushes and pull requests: `make test` and `make lint` on GitHub Actions (today only the pre-commit hook and the release workflow run tests)
-- Release workflow (M9 review): "Re-run failed jobs" checks out the tagged commit again, so only failures outside the repo are fixed by a re-run (say so in `docs/releasing.md`); the image has no `org.opencontainers.image.created`/`revision` labels; description, source and license are written both in the Dockerfile and in the workflow annotations; setup-qemu and setup-buildx pull unpinned `binfmt`/`buildkit` images; the first CI run of the suite is the release's test job (`-race` on a slower runner)
+- Release workflow (M9 review): "Re-run failed jobs" checks out the tagged commit again, so only failures outside the repo are fixed by a re-run (say so in `docs/releasing.md`); the image has no `org.opencontainers.image.created`/`revision` labels; description, source and license are written both in the Dockerfile and in the workflow annotations; setup-buildx pulls an unpinned `buildkit` image; the first CI run of the suite is the release's test job (`-race` on a slower runner)
 - Post-processing with 7-Zip older than 25 (Ubuntu 24.04 ships 23.01): a zip with symlinks fails the job in `extracting` (`7z` exits 2, "Sub items Errors") instead of being extracted with the links removed; `TestExtractThenCheckTree_MaliciousZip` and `TestProcess_LinksFromArchivesAreRemovedWithAWarning/zip_with_symlinks` fail there. The image ships 25.01, and since 2026-11-28 the release test job runs in Debian trixie with the image's tools. Matters for installs from source on older distributions (M9 first release run)
 - Release binaries: `linux/amd64` and `linux/arm64` tarballs with `SHA256SUMS` on the GitHub release, for installs without Docker (without `par2`, `unrar`, `7z`)
 
