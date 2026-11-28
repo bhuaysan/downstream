@@ -20,25 +20,25 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # Same Go and Debian as the image's build stage, with the same par2, unrar
+    # and 7-Zip as the runtime stage, so the tool tests run against the
+    # versions that ship. (Ubuntu's 7-Zip 23.01 refuses zips with symlinks.)
+    container: golang:1.26.10-trixie
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "24.22.2" # same as the Dockerfile
-      # Same pnpm as the Dockerfile.
-      - run: corepack enable && corepack prepare pnpm@11.9.0 --activate
       # The changelog must have a section for this tag, or the release job fails late.
       - name: Check CHANGELOG.md
         run: grep -qF "## [${GITHUB_REF_NAME#v}]" CHANGELOG.md
-      # make web embeds the UI; tests that need par2, unrar or 7z skip without them.
-      - run: make web
+      - name: Install par2, unrar and 7-Zip
+        run: |
+          sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources
+          apt-get update
+          apt-get install -y --no-install-recommends par2 unrar 7zip
+      # The tests do not need the built UI: web/dist/.gitkeep is enough to embed.
       - run: make test
 
   image:
