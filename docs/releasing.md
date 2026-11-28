@@ -8,7 +8,7 @@ A release is a git tag `vX.Y.Z` on `main`. Pushing the tag starts [.github/workf
 
 The version comes from the tag alone. Nothing in the code needs a bump: the workflow passes the tag to the image build as `VERSION`, and `downstream --version` prints it.
 
-A tag with a suffix (`v0.2.0-rc1`) becomes a pre-release: the image gets only the `0.2.0-rc1` tag, not `latest`, and the GitHub release is marked as pre-release.
+A tag with a suffix (`v0.2.0-rc1`) becomes a pre-release: the image gets only the `0.2.0-rc1` tag, not `latest`, and the GitHub release is marked as pre-release. It needs its own changelog section, `## [0.2.0-rc1]`, or the test job fails.
 
 ## Steps
 
@@ -29,14 +29,15 @@ A tag with a suffix (`v0.2.0-rc1`) becomes a pre-release: the image gets only th
    git push origin vX.Y.Z
    ```
 
-4. Watch the run under **Actions → release**. If a job fails before the image is pushed, fix it on `main`, delete the tag (`git tag -d vX.Y.Z`, `git push origin :refs/tags/vX.Y.Z`) and tag again. Once an image is pushed, don't reuse the version: release `X.Y.Z+1` instead.
-5. Check the result:
+4. Watch the run under **Actions → release**.
+   - If `test` or `image` fails before the image is pushed, fix it on `main`, delete the tag (`git tag -d vX.Y.Z`, `git push origin :refs/tags/vX.Y.Z`) and tag again.
+   - If only `release` failed, the image is out: fix the cause and use **Re-run failed jobs**.
+   - Once an image is pushed, don't reuse the version. Release the next patch version instead.
+5. First release only: GHCR creates the package as private. Open it on GitHub (profile → **Packages** → `downstream` → **Package settings**) and set the visibility to **Public**, or `docker pull` asks for a login. The image's `org.opencontainers.image.source` label links the package to this repository.
+6. Check the result:
 
    ```sh
    docker pull ghcr.io/bhuaysan/downstream:X.Y.Z
    docker run --rm ghcr.io/bhuaysan/downstream:X.Y.Z --version
    ```
 
-## First release only
-
-GHCR creates the package as private. After the first run, open the package on GitHub (profile → **Packages** → `downstream` → **Package settings**) and set the visibility to **Public**, or `docker pull` asks for a login. The image's `org.opencontainers.image.source` label links the package to this repository.

@@ -26,7 +26,8 @@ COPY --from=web /src/web/dist/ web/dist/
 # Declared late so a new version does not invalidate the module download.
 ARG VERSION=dev
 # Set by buildx from --platform; plain docker build sets them to the host's.
-ARG TARGETOS TARGETARCH
+ARG TARGETOS
+ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
     -o /out/downstream ./cmd/downstream
 

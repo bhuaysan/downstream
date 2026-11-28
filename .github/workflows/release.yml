@@ -19,6 +19,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -30,7 +31,7 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version: "24.22.2" # same as the Dockerfile
       # Same pnpm as the Dockerfile.
       - run: corepack enable && corepack prepare pnpm@11.9.0 --activate
       # The changelog must have a section for this tag, or the release job fails late.
@@ -43,6 +44,7 @@ jobs:
   image:
     needs: test
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -70,14 +72,19 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: VERSION=${{ github.ref_name }}
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          # Image labels come from the Dockerfile (metadata-action's would
+          # replace them with the repo's values, for example GPL-3.0). GHCR
+          # shows a multi-arch package's description from the index annotations.
+          annotations: |
+            index:org.opencontainers.image.description=Self-hosted Usenet downloader with search across Newznab indexers
+            index:org.opencontainers.image.source=https://github.com/bhuaysan/downstream
+            index:org.opencontainers.image.licenses=GPL-3.0-or-later
           push: true
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   release:
     needs: image
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

@@ -13,7 +13,7 @@ The first public release. Downstream runs as one container, `ghcr.io/bhuaysan/do
 - Smart par2: recovery volumes are held back and fetched only when a repair needs them.
 - Post-processing: par2 verify and repair, rar and 7z extraction (nested archives too), cleanup, and a move into a folder per category.
 - Search across every Newznab indexer at once with one query language (`the expanse s02 res:1080p -hevc`), duplicates merged, facets, and results from the other indexers when one fails.
-- A SABnzbd-compatible API, so Sonarr, Radarr, Lidarr and Prowlarr can add Downstream as a download client.
+- A SABnzbd-compatible API, so Sonarr, Radarr and Prowlarr can add Downstream as a download client (tested against real containers). Lidarr uses the same calls as Sonarr but is untested.
 - Web UI with live updates over server-sent events, light and dark themes, usable on a phone.
 - Login with user name and password, or no login on a trusted network. The API key works as a fallback login.
 - Watch folder for NZB files, speed limit, history with retry.
