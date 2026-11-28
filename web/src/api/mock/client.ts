@@ -5,6 +5,7 @@ import type { ApiClient } from '../ApiClient'
 import { ApiError } from '../client'
 import type { ConnectionState, ServerEvent } from '../types'
 import { buildJobDetail } from './detail'
+import * as login from './loginOps'
 import * as queue from './queueOps'
 import { readScenario, createState } from './scenarios'
 import { getRun, retryIndexer, snapshotOf, startRun } from './searchRuns'
@@ -13,11 +14,8 @@ import { createSimulation } from './simulation'
 import type { MockContext } from './state'
 import { buildStatus, emitStatus } from './status'
 
-// The 401 texts: the middleware's (internal/api/api.go) and the wrong
-// login's (docs/api.md, Session).
+// The middleware's 401 text (internal/api/api.go).
 const msgUnauthorized = 'missing or invalid API key'
-const msgWrongKey =
-  "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml."
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -65,10 +63,11 @@ export function createMockClient(): ApiClient {
     }
     return structuredClone(fn())
   }
-  // Every route but the session ones needs a login (internal/api/api.go).
+  // Every route but the session ones needs a login (internal/api/api.go),
+  // unless the login is off.
   const authed = <T>(fn: () => T, signal?: AbortSignal): Promise<T> =>
     call(() => {
-      if (!state.loggedIn) {
+      if (!state.loggedIn && state.login.mode !== 'off') {
         throw new ApiError(401, msgUnauthorized)
       }
       return fn()
@@ -76,16 +75,19 @@ export function createMockClient(): ApiClient {
 
   return {
     session: (signal) => authed(() => undefined, signal),
-    login: (apiKey) =>
+    authInfo: (signal) => call(() => ({ mode: state.login.mode }), signal),
+    login: (credentials) =>
       call(() => {
-        if (apiKey.trim() === '' || apiKey.trim() === 'wrong') {
-          throw new ApiError(401, msgWrongKey)
-        }
+        login.checkLogin(state, credentials)
         state.loggedIn = true
         for (const onConnection of waiting) {
           onConnection('connected')
         }
         waiting.clear()
+      }),
+    setupLogin: (input) =>
+      call(() => {
+        login.setupLogin(state, input)
       }),
     logout: () =>
       call(() => {
@@ -184,6 +186,8 @@ export function createMockClient(): ApiClient {
         state.sabnzbd = { apiKey }
         return state.sabnzbd
       }),
+    loginSettings: (signal) => authed(() => login.loginSettings(state), signal),
+    updateLoginSettings: (input) => authed(() => login.updateLoginSettings(state, input)),
     tools: (signal) => authed(() => settings.tools, signal),
 
     subscribe: (onEvent, onConnection) => {

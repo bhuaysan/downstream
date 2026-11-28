@@ -4,6 +4,7 @@ export const sections = [
   { id: 'categories', label: 'Categories' },
   { id: 'paths', label: 'Paths' },
   { id: 'downloads', label: 'Downloads' },
+  { id: 'login', label: 'Login' },
   { id: 'apps', label: 'Apps' },
 ] as const
 

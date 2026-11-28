@@ -3,8 +3,12 @@ import { useContext, useSyncExternalStore } from 'react'
 import { ApiError } from './client'
 import { AuthContext } from './apiContext'
 
-/** 'checking' until the first GET /api/session answers. */
-export type AuthState = 'checking' | 'in' | 'out'
+/**
+ * 'checking' until GET /api/auth and GET /api/session have answered. 'setup'
+ * is a fresh install: the first-run setup runs without a login, and its first
+ * step moves the state to 'in'.
+ */
+export type AuthState = 'checking' | 'in' | 'out' | 'setup'
 
 export interface AuthStore {
   get: () => AuthState

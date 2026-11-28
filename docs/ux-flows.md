@@ -23,6 +23,7 @@ Downstream
 │   ├── Categories
 │   ├── Paths
 │   ├── Downloads     (speed limit, cleanup after success, post-processing tools)
+│   ├── Login         (user name and password, or no login)
 │   └── Apps          (SABnzbd values for Sonarr, Radarr, Lidarr, Prowlarr)
 ├── First run         ("/welcome", full screen)
 └── Login             (full screen when the browser has no valid session; no URL of its own)
@@ -39,14 +40,22 @@ Downstream
 
 ### Login
 
-Trigger: the browser has no valid session (first visit, the 30-day session ended, or the API key changed). Any request or the event stream answering 401 leads here. The route stays in the address bar, so after the login you are back where you were.
+Trigger: the browser has no valid session (first visit, the 30-day session ended, the API key or the login settings changed). Any request or the event stream answering 401 leads here. The route stays in the address bar, so after the login you are back where you were.
 
-1. Full-screen page without top bar or run bar: the wordmark, the theme choice, the heading "Log in", one field "API key" (with a show/hide button) and "Log in".
-2. The hint under the field says where the key is: the file `api_key` in Downstream's data folder, or `api_key` in `config.yaml`.
-3. "Log in" trades the key for a session cookie. The field is cleared after every attempt; the browser never stores the key.
-   - Wrong key: "That API key doesn't match." under the field, with the failed state mark.
+The page first asks `GET /api/auth` (open to everyone) for the login mode. The app does the same on load, before anything else:
+- `off`: no login. The app opens at once, and Settings shows no "Log out".
+- `setup`: a fresh install. The app opens the first-run setup at `/welcome` without a login (flow 1).
+- `password` or `apikey`: the session check decides, and a 401 shows this page.
+
+1. Full-screen page without top bar or run bar: the wordmark, the theme choice, the heading "Log in", the fields "User name" and "Password" (with a show/hide button) and "Log in".
+2. Under the form, a quiet button "Log in with the API key instead" swaps in the API key form (one field "API key" with show/hide); "Log in with a user name and password" swaps back. The key form keeps its hint: the file `api_key` in Downstream's data folder, or `api_key` in `config.yaml`.
+3. In mode `apikey` (no user is set up yet) only the key form is shown, with the extra hint that a user name and password can be set up in Settings, under Login.
+4. "Log in" trades the credentials for a session cookie. Password and key are cleared after every attempt; the browser never stores them.
+   - Wrong user name or password: "That user name or password doesn't match." under the password field, both fields marked.
+   - Wrong key: "That API key doesn't match." under the field.
+   - Too many failed tries (429): the daemon's text ("Too many failed logins. Wait a minute and try again.").
    - Daemon not reachable: "Can't reach Downstream."
-4. On success the app loads as usual (first run, if no server is configured yet).
+5. On success the app loads as usual (first run, if no server is configured yet).
 
 If the daemon is down when the page loads, the app opens with the offline banner instead, and switches to the login page once the daemon answers and the session turns out to be invalid.
 
@@ -54,7 +63,13 @@ If the daemon is down when the page loads, the app opens with the offline banner
 
 Trigger: the app loads with no news server and the setup has not been offered in this browser before. It runs at `/welcome`, full screen, with the steps listed in a 288 px column on the left (Welcome, News server, Indexer, Done; done steps get the done mark). Opened with a server already saved, it starts at the first step that is still missing.
 
-1. **Welcome:** what Downstream needs (a news server, and an indexer for searching), "Set up" and "Skip for now". Skipping lets you in; the run bar then shows "No news server" with "Add a server".
+On a **fresh install** (login mode `setup`) nobody is logged in yet, so the app opens `/welcome` straight away, without asking for a login, and the list has a step **Login** after Welcome (step 1a below). The daemon only allows this while nothing is set up and no server exists.
+
+1. **Welcome:** what Downstream needs (a news server, and an indexer for searching), "Set up" and "Skip for now". Skipping lets you in; the run bar then shows "No news server" with "Add a server". On a fresh install there is no "Skip for now", because nothing can be used before the Login step.
+1a. **Login** (fresh install only): "How to log in" with two choices.
+   - "User name and password" (default): user name, password and "Repeat the password". The page checks that the password has at least 8 characters and that both match; the daemon's 400 texts are shown at the top as they come.
+   - "No login": a warning says that anyone who can reach this address can add, change and delete downloads, so use it only on a network you trust.
+   - "Save and continue" calls `POST /api/setup/login`, which also logs this browser in; the steps after it run logged in. Passwords are cleared after the request. "Back" returns to Welcome; once saved, Welcome continues to the News server step.
 2. **News server:** name, host, port, TLS (on by default; the hint says 563 with TLS, 119 without), connections (default 8), username, password, in the six-column editor grid.
    - "Test connection" connects and logs in, then reports one of: works (with the number of connections that opened), cannot reach host, TLS error, login rejected, too many connections. The text says what to check.
    - "Save and continue" saves and moves on; "Back" returns to Welcome.
@@ -179,7 +194,7 @@ A filter column (Status with "Failed (n)", Category, Name contains) beside the t
 | Delete | An inline confirmation with "Also delete its files". |
 
 ### Settings
-A section column (Servers, Indexers and Categories with counts; Paths, Downloads, Apps; then Appearance with the theme choice, Keyboard shortcuts and Log out) beside the open section. On the phone `/settings` is the section list and each section has a way back. Editors open inline under their row, never in a dialog.
+A section column (Servers, Indexers and Categories with counts; Paths, Downloads, Login, Apps; then Appearance with the theme choice, Keyboard shortcuts and Log out, which is hidden while the login is off) beside the open section. On the phone `/settings` is the section list and each section has a way back. Editors open inline under their row, never in a dialog.
 
 | Section | Contents and states |
 |---|---|
@@ -188,19 +203,36 @@ A section column (Servers, Indexers and Categories with counts; Paths, Downloads
 | Categories | Name, folder, indexer categories, post-processing as a word; Default always exists. |
 | Paths | Incomplete, completed and watch folder, each with free space and whether it is writable. |
 | Downloads | Speed limit in MB/s (empty or 0 = no limit), cleanup after success, and the post-processing tools that were found. |
+| Login | Choice "User name and password" or "No login"; user name; "New password" and "Repeat the password" (empty keeps the stored password; required when no user is set up yet). See the Login states below. |
 | Apps | The values for Sonarr, Radarr, Lidarr or Prowlarr as a "SABnzbd" download client: host, port, SSL, URL base, API key with Copy, category names; "Generate new key" asks first. |
 | Form states | Unsaved changes (save bar inside the form, so neither run bar nor toast covers it), saving, saved, field errors next to the field, server errors at the top. Leaving with unsaved changes asks first. |
 
 ### Login
 | State | What is shown |
 |---|---|
-| Idle | Field empty and focused, "Log in" enabled. |
+| Checking | Blank page until the login mode and the session are known. |
+| Idle | First field empty and focused, "Log in" enabled. |
 | Logging in | The button reads "Logging in" with a spinner. |
+| Wrong user name or password | "That user name or password doesn't match." under the password; the password is cleared. |
 | Wrong key | "That API key doesn't match." under the field; the field is cleared. |
+| Too many tries | The daemon's text about waiting a minute. |
+| Mode `apikey` | Only the key form, with the hint about Settings > Login; no switch button. |
 | Daemon unreachable | "Can't reach Downstream."; trying again is up to the user. |
 
+### Settings: Login
+| State | What is shown |
+|---|---|
+| Loading / load failed | Skeleton / "Could not load the login settings" with "Try again". |
+| Mode `password` | "User name and password" chosen; the stored user name; "New password" with the hint "Leave empty to keep the current password."; save bar. |
+| Mode `apikey` | The lead says that the login still uses the API key until a user is set up. "User name and password" is preselected with empty fields; user name and password are required to save. |
+| Mode `off` | "No login" chosen with the warning "Anyone can use Downstream". Choosing "User name and password" needs a user name and a password. |
+| Choosing "No login" | The warning appears at once; saving drops the stored user. |
+| Field errors | "Enter a user name.", "Choose a password.", "Use at least 8 characters.", "The passwords don't match." next to the field after leaving it or on Save. |
+| Saved | "Saved"; this browser stays logged in, every other session ends. The auth info and the login settings are refetched, so "Log out" appears or disappears. |
+| Save failed | The daemon's text at the top ("Not saved"). |
+
 ### First run
-Welcome, News server, Indexer, Done (see flow 1). Each step: idle, testing, test passed, test failed (with reason), saving.
+Welcome, Login (fresh install only), News server, Indexer, Done (see flow 1). Each step: idle, testing, test passed, test failed (with reason), saving. The Login step: idle, saving, daemon error at the top (for example "The password must be 8 to 256 characters long.").
 
 ### Offline
 When the event stream is lost the top bar says "Reconnecting"; after a few seconds without it, "Offline". A banner under the top bar says "Can't reach Downstream. Retrying every few seconds. What you see is from HH:MM and stays read-only until it is back." The page is inert but not dimmed, running work loses its frost colour, the run bar shows "Last seen", and the queue sheet cannot open. Everything refreshes on its own when the daemon is back.

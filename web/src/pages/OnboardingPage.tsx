@@ -1,50 +1,87 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
-import { useIndexers, useServers } from '../api/queries'
+import { useAuthInfo, useIndexers, useServers } from '../api/queries'
 import { useConnection } from '../api/useConnection'
 import { Skeleton } from '../components/ui/Skeleton'
 import { DoneStep } from './onboarding/DoneStep'
 import { IndexerStep } from './onboarding/IndexerStep'
+import { LoginStep } from './onboarding/LoginStep'
 import { Steps, type StepId } from './onboarding/parts'
 import { ServerStep } from './onboarding/ServerStep'
 import { rememberSetup } from './onboarding/skip'
 import { SoloLayout } from './onboarding/SoloLayout'
 import { WelcomeStep } from './onboarding/WelcomeStep'
 
+function Loading() {
+  return (
+    <SoloLayout>
+      <div aria-busy="true" aria-label="Loading" className="flex flex-col gap-3">
+        <Skeleton className="h-8 w-2/3" />
+        <Skeleton className="h-5 w-full" />
+      </div>
+    </SoloLayout>
+  )
+}
+
 // First-run setup at /welcome, without the app chrome. Opened with a server
-// already saved, it starts at the first step that is still missing.
+// already saved, it starts at the first step that is still missing. On a
+// fresh install (login mode "setup") nobody is logged in yet, so nothing is
+// read from the daemon and the Login step comes after the welcome.
 export function OnboardingPage() {
+  const info = useAuthInfo()
+  // Read once: saving the login turns the mode into "password" or "off", and
+  // the flow must not start over for that.
+  const [fresh, setFresh] = useState<boolean | null>(null)
+  if (fresh === null && info.data !== undefined) {
+    setFresh(info.data.mode === 'setup')
+  }
+  if (fresh === null) {
+    return <Loading />
+  }
+  return fresh ? <Flow start="welcome" fresh /> : <Started />
+}
+
+function Started() {
   const { data: servers } = useServers()
   const { data: indexers } = useIndexers()
-
   if (servers === undefined || indexers === undefined) {
-    return (
-      <SoloLayout>
-        <div aria-busy="true" aria-label="Loading" className="flex flex-col gap-3">
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-5 w-full" />
-        </div>
-      </SoloLayout>
-    )
+    return <Loading />
   }
   return (
     <Flow start={servers.length === 0 ? 'welcome' : indexers.length === 0 ? 'indexer' : 'done'} />
   )
 }
 
-// The start step is read once: saving a server changes the lists before
-// the step moves on.
-function Flow({ start }: { start: StepId }) {
+// The start step and `fresh` are read once: saving the login or a server
+// changes what the daemon reports before the step moves on.
+function Flow({ start, fresh = false }: { start: StepId; fresh?: boolean }) {
   const [step, setStep] = useState(start)
+  const [loginDone, setLoginDone] = useState(false)
+  const [withLogin] = useState(fresh)
   return (
-    <SoloLayout sideLabel="Setup steps" side={<Steps current={step} />}>
-      <StepView step={step} setStep={setStep} />
+    <SoloLayout sideLabel="Setup steps" side={<Steps current={step} withLogin={withLogin} />}>
+      <StepView
+        step={step}
+        setStep={setStep}
+        askLogin={withLogin && !loginDone}
+        onLoginDone={() => {
+          setLoginDone(true)
+        }}
+      />
     </SoloLayout>
   )
 }
 
-function StepView({ step, setStep }: { step: StepId; setStep: (s: StepId) => void }) {
+interface ViewProps {
+  step: StepId
+  setStep: (s: StepId) => void
+  /** The Login step is next and has not been done yet. */
+  askLogin: boolean
+  onLoginDone: () => void
+}
+
+function StepView({ step, setStep, askLogin, onLoginDone }: ViewProps) {
   const navigate = useNavigate()
   const offline = useConnection() === 'offline'
 
@@ -65,11 +102,28 @@ function StepView({ step, setStep }: { step: StepId; setStep: (s: StepId) => voi
         <WelcomeStep
           onStart={() => {
             rememberSetup('offered')
-            setStep('server')
+            setStep(askLogin ? 'login' : 'server')
           }}
-          onSkip={() => {
-            rememberSetup('skipped')
-            void navigate({ to: '/queue' })
+          onSkip={
+            askLogin
+              ? undefined
+              : () => {
+                  rememberSetup('skipped')
+                  void navigate({ to: '/queue' })
+                }
+          }
+        />
+      )
+    case 'login':
+      return (
+        <LoginStep
+          offline={offline}
+          onBack={() => {
+            setStep('welcome')
+          }}
+          onNext={() => {
+            onLoginDone()
+            setStep('server')
           }}
         />
       )
