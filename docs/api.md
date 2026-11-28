@@ -2,7 +2,7 @@
 
 The contract between the daemon (`internal/api`) and the web UI (`web/`). The UI's two clients implement it: the real client (`web/src/api/realClient.ts`) and the mock (`web/src/api/mock/`, `VITE_API_MOCK=1`). The TypeScript shapes in [`web/src/api/types.ts`](../web/src/api/types.ts) are the reference for every body below. Change this file, `types.ts` and both clients together.
 
-Status: **M5 contract**, built. The daemon and the web UI both follow it. It was checked against the code at the end of M5; the reasons for the changes are in [ui-integration.md](ui-integration.md). A change on either side goes through this file. Open points are listed at the end.
+Status: **M5 contract**, built; the login (M8) is added. The daemon and the web UI both follow it. It was checked against the code at the end of M5; the reasons for the changes are in [ui-integration.md](ui-integration.md). A change on either side goes through this file. Open points are listed at the end.
 
 ## Conventions
 
@@ -12,7 +12,7 @@ Status: **M5 contract**, built. The daemon and the web UI both follow it. It was
 - IDs are opaque strings.
 - Errors: non-2xx status with `{"error": "<plain-language message>"}`. The UI shows the message as is, so it must say what went wrong and, where possible, what to do. Status codes: 200, 201 for a `POST` that creates a server, indexer or category, 204 for no body; 400 invalid input, 401 missing or wrong API key or session, 403 a write from another website (see Session below), 404 unknown id, 405 wrong method, 409 conflict (for example deleting the Default category), 413 body too large (1 MiB JSON, 100 MiB NZB upload), 415 `POST /api/nzb` with a body that is neither multipart nor JSON, 500 internal, 502 an indexer could not deliver (grab), 503 the daemon is starting or stopping. A connection test that runs and fails is still 200 (see Settings).
 - A 404 for an unknown id says what is gone ("This job is no longer in the queue.", "This server no longer exists."), not a bare "not found". A 500 says "Something went wrong in Downstream. The log has the details." The exact texts are in "Error texts" below.
-- Authentication: every route except `GET /api/health`, `POST /api/session` and `DELETE /api/session` needs either the API key in the `X-Api-Key` header (API clients such as Sonarr) or the browser session cookie `downstream_session`. A present `X-Api-Key` header decides alone: a wrong or empty one is 401 even when a valid cookie is also sent. Without the header, the cookie decides. The key is never accepted in a URL. The one exception is the SABnzbd API at `/api` itself (see "SABnzbd API" below), which takes its own, separate key in the query string. Unknown routes need the same auth, so without it they answer 401, not 404. Writes from another website are refused with 403 before auth runs; see "Session" below and [ui-integration.md](ui-integration.md).
+- Authentication: every route except `GET /api/health`, `GET /api/auth`, `POST /api/session`, `DELETE /api/session` and `POST /api/setup/login` needs either the API key in the `X-Api-Key` header (API clients such as Sonarr) or the browser session cookie `downstream_session`, unless the login mode is `off` (see "Login" below). A present `X-Api-Key` header decides alone in every mode: a wrong or empty one is 401 even when a valid cookie is also sent or the login is off. Without the header, the login mode and then the cookie decide. The key is never accepted in a URL. The one exception is the SABnzbd API at `/api` itself (see "SABnzbd API" below), which takes its own, separate key in the query string. Unknown routes need the same auth, so without it they answer 401, not 404. Writes from another website are refused with 403 before auth runs; see "Session" below and [ui-integration.md](ui-integration.md).
 - Secrets are write-only: server passwords and indexer API keys are never returned. Responses carry `hasPassword` / `hasApiKey` instead. Omitting the field on update keeps the stored value.
 
 ## Health and status
@@ -20,9 +20,11 @@ Status: **M5 contract**, built. The daemon and the web UI both follow it. It was
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/api/health` | | `{"status":"ok"}` (no auth) |
-| POST | `/api/session` | `{"apiKey"}` | 204 + session cookie; 401 wrong key; 400 bad JSON (no auth) |
+| GET | `/api/auth` | | `AuthInfo` (no auth) |
+| POST | `/api/session` | `{"username", "password"}` or `{"apiKey"}` | 204 + session cookie; 401 wrong credentials; 429 too many failed logins; 400 bad JSON (no auth) |
 | GET | `/api/session` | | 204 when authenticated, else 401 |
 | DELETE | `/api/session` | | 204, clears the cookie (no auth) |
+| POST | `/api/setup/login` | `LoginInput` | 204 + session cookie; 409 when setup is over; 400 invalid input (no auth) |
 | GET | `/api/status` | | `Status` |
 | GET | `/api/tools` | | `ToolStatus[]` (par2, unrar, 7z) |
 
@@ -30,7 +32,28 @@ Status: **M5 contract**, built. The daemon and the web UI both follow it. It was
 
 ### Session
 
-The web UI cannot send `X-Api-Key` on the event stream, so it trades the key for a cookie once. `POST /api/session` with the right key answers 204 and sets `downstream_session` (`Path=/api`, `HttpOnly`, `SameSite=Strict`, 30 days, `Secure` over TLS); a wrong key is 401 "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml." `GET /api/session` answers 204 or 401; the UI calls it when the event stream closes, to tell "logged out" from "daemon down". `DELETE /api/session` clears the cookie. Changing the API key ends every session. The web UI shows its own short text under the login field ("That API key doesn't match.").
+The web UI cannot send `X-Api-Key` on the event stream, so it logs in once and gets a cookie. `POST /api/session` takes either `{"username", "password"}` or `{"apiKey"}`:
+- User name and password work only in login mode `password`. The user name is compared exactly (after trimming), the password against the stored hash. A wrong pair, or a pair in another mode, is 401 "That user name or password is not right."
+- The API key works in every mode, as the way back in after a forgotten password. A wrong key is 401 "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml."
+- A body with neither, or with both, is 400 "Send a user name and password, or the API key."
+- After 10 failed logins within one minute (counted for the whole daemon, not per address), further `POST /api/session` requests are 429 "Too many failed logins. Wait a minute and try again." until the oldest failure is a minute old. A 429 does not count as a failure.
+
+A successful login answers 204 and sets `downstream_session` (`Path=/api`, `HttpOnly`, `SameSite=Strict`, 30 days, `Secure` over TLS). `GET /api/session` answers 204 or 401 (always 204 in mode `off`); the UI calls it when the event stream closes, to tell "logged out" from "daemon down". `DELETE /api/session` clears the cookie. Changing the API key or the login settings ends every session; `PUT /api/settings/login` and `POST /api/setup/login` give the browser that sent them a fresh cookie. The web UI shows its own short texts under the login fields ("That user name or password doesn't match.", "That API key doesn't match.").
+
+### Login
+
+`AuthInfo` is `{"mode": "password" | "apikey" | "off" | "setup"}`, from `GET /api/auth` without auth, so the UI knows what to show before anyone is logged in:
+- `password`: a user is set up. The login page asks for user name and password and offers the API key instead.
+- `off`: no login. Every route that needs auth passes without a cookie. `X-Api-Key` still decides when sent.
+- `apikey`: nothing is set up, but servers exist (an install from before M8). Login with the API key only; Settings offers to set up a user.
+- `setup`: nothing is set up and no server exists (a fresh install). The UI opens the first-run setup, whose first step calls `POST /api/setup/login`. Routes other than the open ones still need the API key or a cookie.
+
+`LoginInput` is `{"mode": "password" | "off", "username"?: string, "password"?: string}`. `LoginSettings` is `{"mode": "password" | "off" | "apikey", "username": string}` (`username` is "" unless the mode is `password`); the password and its hash are never returned.
+
+- `POST /api/setup/login` works only while `AuthInfo.mode` is `setup`, otherwise 409 "Setup is already done. Log in instead." It saves `LoginInput` and answers 204 with a session cookie, so the next setup steps run logged in.
+- `GET /api/settings/login` returns `LoginSettings`. `PUT /api/settings/login` takes `LoginInput` and answers with the new `LoginSettings` plus a fresh cookie for this browser; every other session ends. A logged-in browser may change it without the current password, because the API key login has to be able to set a new one.
+- Rules for `LoginInput`, each a 400 ([Error texts](#error-texts)): `mode` must be `password` or `off`. In mode `password` the user name is trimmed and must be 1 to 64 characters without control characters. The password must be 8 to 256 bytes; it is required unless a password is already stored (`PUT` only), and an omitted or empty password keeps the stored one. In mode `off`, `username` and `password` are ignored and the stored user and password are dropped.
+- Passwords are stored as PBKDF2-SHA256 hashes (600 000 iterations, 16-byte random salt). Neither the password nor the hash is ever logged.
 
 **Origin check.** Every route under `/api`, `POST /api/session` included, runs `http.CrossOriginProtection` before auth. A `POST`, `PUT`, `PATCH` or `DELETE` is refused with 403 "This request came from another website and was blocked." when:
 - its `Sec-Fetch-Site` header is present and is not `same-origin` or `none`. That includes `same-site`: another port on the same host is refused too; or
@@ -138,6 +161,8 @@ A repeated `POST /api/search` that reuses a live run recomputes `inQueue` and `a
 | PUT | `/api/settings/downloads` | `DownloadSettings` | `DownloadSettings` |
 | GET | `/api/settings/sabnzbd` | | `SabnzbdSettings` |
 | POST | `/api/settings/sabnzbd/key` | | `SabnzbdSettings` with a new key |
+| GET | `/api/settings/login` | | `LoginSettings` |
+| PUT | `/api/settings/login` | `LoginInput` | `LoginSettings` + fresh session cookie |
 
 - `POST` on servers, indexers and categories answers 201 with the created item. `PUT` and `DELETE` of an unknown id are 404. Invalid input is 400 with a plain message (servers: empty name or host, port outside 1–65535, connections outside 1–100; indexers: a URL that is not `http`/`https`, carries a user name or password or has `;` in its query; categories: empty or duplicate name (409), a `folder` that is not a plain relative folder).
 - `PUT /api/settings/downloads` needs both fields (400 otherwise). `speedLimit` is bytes per second: null or 0 means no limit, and a negative number is 400. It is 503 while the engine is starting or stopping. The web UI shows the field as "Empty or 0 means no limit."
@@ -214,8 +239,14 @@ The web UI shows these strings as they are, so they are copied from the daemon. 
 | 400 | NZB by URL that is not http or https | url must be an http or https link. |
 | 400 | Category with an empty name | name must not be empty. |
 | 400 | Category `folder` that is not a plain relative folder | folder must be a relative path inside the completed folder. |
+| 400 | `POST /api/session` with neither or both kinds of credentials | Send a user name and password, or the API key. |
+| 400 | Login `mode` | mode must be "password" or "off". |
+| 400 | Login user name empty, too long or with control characters | The user name must be 1 to 64 characters. |
+| 400 | Login password missing | Choose a password. |
+| 400 | Login password too short or too long | The password must be 8 to 256 characters long. |
 | 401 | No key, wrong key, or no valid cookie | missing or invalid API key |
 | 401 | `POST /api/session` with a wrong key | That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml. |
+| 401 | `POST /api/session` with a wrong user name or password | That user name or password is not right. |
 | 403 | Write from another website | This request came from another website and was blocked. |
 | 404 | `PATCH` or `DELETE` `/api/queue/{id}` | This job is no longer in the queue. |
 | 404 | `GET /api/jobs/{id}` | This job is no longer in the queue or the history. |
@@ -236,10 +267,12 @@ The web UI shows these strings as they are, so they are copied from the daemon. 
 | 409 | Delete the Default category | The Default category cannot be deleted. |
 | 409 | Move the incomplete folder while jobs are queued | Finish or remove the jobs in the queue before you move the incomplete folder. |
 | 409 | Search with no enabled indexer | Add an indexer in Settings to search. |
+| 409 | `POST /api/setup/login` after setup | Setup is already done. Log in instead. |
 | 409 | Other conflicts | This changed in the meantime. Reload and try again. |
 | 413 | JSON body over 1 MiB | The request body is too large. |
 | 413 | Upload over 100 MiB | The upload is too large. |
 | 415 | `POST /api/nzb` with another content type | Send the NZB as multipart/form-data or a URL as JSON. |
+| 429 | `POST /api/session` after 10 failed logins within a minute | Too many failed logins. Wait a minute and try again. |
 | 500 | Anything unexpected (details in the log) | Something went wrong in Downstream. The log has the details. |
 | 503 | Engine starting or stopping | Downstream is starting or stopping. Try again in a moment. |
 
@@ -247,7 +280,7 @@ The job texts for a job the engine paused are under Status (`job-paused`) and Qu
 
 ## Decisions
 
-- **Browser auth:** session cookie from a one-time key login, stateless HMAC value, same-origin check on writes. Reasons and the rejected options are in [ui-integration.md](ui-integration.md).
+- **Browser auth:** session cookie from a login with user name and password (or the API key as the fallback), stateless HMAC value, same-origin check on writes; the login can be switched off (M8). Reasons and the rejected options are in [ui-integration.md](ui-integration.md).
 - **Retry stage:** the daemon sends `retryStages`, so the UI no longer maps `failedStage` to a stage, and a retry that cannot help is not offered.
 
 - **SABnzbd API (M7):** served at `/api` so the *arr apps need no URL base; a separate key, because SABnzbd puts the key in the URL, where proxies log it; history delete archives instead of deleting; an unknown category is refused instead of falling back to Default. Details in [specs/sabnzbd.md](specs/sabnzbd.md).

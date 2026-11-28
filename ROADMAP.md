@@ -320,6 +320,26 @@ Touches `web/`, `DESIGN.md`, `PRODUCT.md`, `docs/ux-flows.md`, `docs/api.md` and
 ## Logo (`feat/logo`, 2026-11-28)
 Chevron logo (two down chevrons, `mid` above `frost`) before the wordmark in the top bar, login and first run, and a favicon on a `deep` tile. The Frost Rule in `DESIGN.md` names the logo as its one brand exception. Review: no blockers; the stale `SoloLayout` comment and the favicon stroke note were fixed.
 
+## M8: Login with user name and password (`feat/m8-login`)
+Asked for by the owner on 2026-11-28. The web UI logs in with a user name and password instead of the API key, and the login can be switched off in Settings. Apps keep their keys. Contract: [docs/api.md](docs/api.md) "Login"; reasons: [docs/ui-integration.md](docs/ui-integration.md) "Browser auth".
+
+Decisions (2026-11-28):
+- Login **off** means fully off: the UI and `/api` need no login. `X-Api-Key` still decides when sent, and the SABnzbd API keeps its own key.
+- The **API key stays a login**: the login page offers "Log in with the API key instead". That is the way back in after a forgotten password.
+- **First run:** while no login is set up and no server exists, the setup is open without login (as in Sonarr and Jellyfin); its first step sets the user and password, or no login. Installs from before M8 keep the API key login until a user is set up in Settings.
+- Passwords are hashed with PBKDF2-SHA256 from the standard library (`crypto/pbkdf2`), so there is no new dependency. A logged-in browser may change the login without the current password.
+- The session cookie moves to `v2`, keyed by a random session secret in SQLite plus the API key. Every browser logs in once after the update; changing the login ends all other sessions.
+- Failed logins are limited for the whole daemon: 10 per minute, then 429.
+
+Tasks:
+- [ ] Contracts (main): `docs/api.md` "Login", `docs/ui-integration.md`, store and handler stubs, router
+- [ ] Store: login settings and session secret in the settings table (no migration)
+- [ ] API: password hashing, cookie v2, `requireAuth` with the login mode, `GET /api/auth`, `POST /api/session` with user and password, `POST /api/setup/login`, `GET`/`PUT /api/settings/login`, failed-login limit
+- [ ] Web UI: login page (user and password, API key link), first-run step "Login", Settings section "Login" with the warning for no login, logout hidden when the login is off; `types.ts`, real client and mock
+- [ ] Docs: `docs/ux-flows.md`, README
+
+**Done when:** `make test`, `make lint` and `make build` are green, and `go list -deps ./cmd/downstream` shows no new module. Table-driven tests pin every auth rule, the setup closing, the limiter, and that `X-Api-Key` and the SABnzbd API behave as before. Checked in the browser on a running daemon at desktop and phone width: setup on a fresh data dir, login and logout with the password, the wrong-password text and 429, login with the API key, no login after switching it off, a password change ending a second browser's session, and the API key login with a hint on an old data dir. The daemon log has no password and no `apikey`. One whole-branch review plus one re-review.
+
 ## Later (not scheduled)
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
 
@@ -364,7 +384,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 
 ### API, auth and daemon
 - Shutdown: `POST /api/indexers/test` (15 s) and the `/api/nzb` URL fetch can outlive the 10 s shutdown timeout in `main.go`, so a SIGTERM during a hanging test exits with an error (M4 final review)
-- Auth (M5 final review): `requireAuth` reads only the first `downstream_session` cookie, so a stale one in front shows the login again; the 403 text is inline in `api.go`; `POST /api/session` has no rate limit
+- Auth (M5 final review): `requireAuth` reads only the first `downstream_session` cookie, so a stale one in front shows the login again; the 403 text is inline in `api.go`
 - Server test (M5 T10): only the 400 greeting keeps a saved server's status; a provider that answers 502 at its connection limit still marks the server `unreachable`. The router's 405 is still a bare "method not allowed"
 - Servers: two servers can share a priority (M5 T11)
 - History: the `damaged_segments` `EXISTS` runs per history row (M5 final review)
