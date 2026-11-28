@@ -5,10 +5,13 @@
 # Downloads go to /data/incomplete and /data/complete by default. To get
 # finished downloads in ./downloads instead, set the completed folder to
 # /downloads/complete under Settings → Paths.
+#
+# The image comes from GitHub's registry. Pin a version (for example
+# ghcr.io/bhuaysan/downstream:0.0.1) to update only when you choose to.
+# To run an image you built with `make docker`, use image: downstream:latest.
 services:
   downstream:
-    image: downstream:latest
-    build: .
+    image: ghcr.io/bhuaysan/downstream:latest
     ports: ["8080:8080"]
     # Run as your own user, so the files in ./data and ./downloads stay
     # yours. Put DOWNSTREAM_UID and DOWNSTREAM_GID (from `id -u`, `id -g`)

@@ -1,0 +1,115 @@
+# Release: on a pushed tag vX.Y.Z, test, publish the multi-arch image to
+# ghcr.io/bhuaysan/downstream and create the GitHub release from CHANGELOG.md.
+# Steps for the maintainer are in docs/releasing.md.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.2" # same as the Dockerfile
+      # Same pnpm as the Dockerfile.
+      - run: corepack enable && corepack prepare pnpm@11.9.0 --activate
+      # The changelog must have a section for this tag, or the release job fails late.
+      - name: Check CHANGELOG.md
+        run: grep -qF "## [${GITHUB_REF_NAME#v}]" CHANGELOG.md
+      # make web embeds the UI; tests that need par2, unrar or 7z skip without them.
+      - run: make web
+      - run: make test
+
+  image:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Tags: the version without "v" (0.0.1) and, for releases that are not
+      # pre-releases (no "-rc1" suffix), latest.
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: type=semver,pattern={{version}}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ github.ref_name }}
+          tags: ${{ steps.meta.outputs.tags }}
+          # Image labels come from the Dockerfile (metadata-action's would
+          # replace them with the repo's values, for example GPL-3.0). GHCR
+          # shows a multi-arch package's description from the index annotations.
+          annotations: |
+            index:org.opencontainers.image.description=Self-hosted Usenet downloader with search across Newznab indexers
+            index:org.opencontainers.image.source=https://github.com/bhuaysan/downstream
+            index:org.opencontainers.image.licenses=GPL-3.0-or-later
+          push: true
+
+  release:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          # The section from "## [version]" up to the next "## [" heading.
+          awk -v head="## [${version}]" '
+            /^## \[/ { on = (index($0, head) == 1); next }
+            on
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "CHANGELOG.md has no notes for ${version}" >&2
+            exit 1
+          fi
+          printf '\nImage: `docker pull %s:%s` (linux/amd64, linux/arm64)\n' "${IMAGE}" "${version}" >> notes.md
+          flags=()
+          # Versions with a suffix (1.2.0-rc1) are pre-releases.
+          if [[ "${version}" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" --verify-tag \
+            --title "Downstream ${version}" --notes-file notes.md "${flags[@]}"

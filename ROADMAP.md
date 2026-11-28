@@ -2,7 +2,7 @@
 
 Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `main` once every box under "Done when" is ticked. Tick tasks off (`[x]`) as you finish them, in the same commit as the work.
 
-**Status:** M0 to M8, D1 and D2 are merged. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API), and indexers and search (`indexer`, `search`; Newznab client, query and release-name parsers, fan-out, dedupe/ranking, indexer and search API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. The web UI runs against the real daemon (browser login with a session cookie, every screen on real data, the mock stays for UI work). Downstream ships as a container image (`make docker`, `docker-compose.example.yml`) with `par2`, `unrar` and `7z`, and `--version` reports the git version. M7 adds the SABnzbd API for Sonarr and Radarr (from the Later list), and M8 adds a login with user name and password that can be switched off. **D2** redesigns the whole web UI as "Fjordkarte" (Fjord and Papier themes, top bar, run bar and queue sheet, every page, motion, disjunctive facet counts, a `devstack` for checking the UI on a real daemon). D1 left a few deferred items, listed under D1.
+**Status:** M0 to M8, D1 and D2 are merged; M9 prepares release 0.0.1. The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API), and indexers and search (`indexer`, `search`; Newznab client, query and release-name parsers, fan-out, dedupe/ranking, indexer and search API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. The web UI runs against the real daemon (browser login with a session cookie, every screen on real data, the mock stays for UI work). Downstream ships as a container image (`make docker`, `docker-compose.example.yml`) with `par2`, `unrar` and `7z`, and `--version` reports the git version. M7 adds the SABnzbd API for Sonarr and Radarr (from the Later list), and M8 adds a login with user name and password that can be switched off. **D2** redesigns the whole web UI as "Fjordkarte" (Fjord and Papier themes, top bar, run bar and queue sheet, every page, motion, disjunctive facet counts, a `devstack` for checking the UI on a real daemon). D1 left a few deferred items, listed under D1.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag, resolved; M4: Newznab error codes and subcategories, resolved).
 
@@ -340,6 +340,26 @@ Tasks:
 
 **Done when:** (met 2026-11-28: `make test`, `make lint` and `make build` green, go.mod unchanged; checked in the browser on a fresh data dir: setup without login, user and password saved, setup then closed (409), login, logout, the wrong-password text, 429 after 10 failures even with the right password, API key login, a SABnzbd probe that leaves no key, a password change keeping this browser and ending another session, the login surviving a daemon restart, no login after switching it off (warning shown, Log out hidden, a wrong `X-Api-Key` still 401, a cross-site write 403), login page at phone width; the API key login on an old data dir is covered by tests only; the log had no password, hash or `apikey`; one full review and one re-review, no blockers left) `make test`, `make lint` and `make build` are green, and `go list -deps ./cmd/downstream` shows no new module. Table-driven tests pin every auth rule, the setup closing, the limiter, and that `X-Api-Key` and the SABnzbd API behave as before. Checked in the browser on a running daemon at desktop and phone width: setup on a fresh data dir, login and logout with the password, the wrong-password text and 429, login with the API key, no login after switching it off, a password change ending a second browser's session, and the API key login with a hint on an old data dir. The daemon log has no password and no `apikey`. One whole-branch review plus one re-review.
 
+## M9: Release 0.0.1 (`feat/m9-release`)
+Asked for by the owner on 2026-11-28: ship version 0.0.1 as a container image.
+
+Decisions (2026-11-28):
+- The image is published to **GHCR** (`ghcr.io/bhuaysan/downstream`) by a GitHub Actions workflow when a tag `v*` is pushed. No Docker Hub account.
+- **Multi-arch:** `linux/amd64` and `linux/arm64`. The web and Go stages run on the build platform and cross-compile; only the runtime stage runs under QEMU.
+- Each tag gets a **GitHub release** with its `CHANGELOG.md` section as notes. Tags with a suffix (`-rc1`) are pre-releases and do not move `latest`.
+- Not in this release: standalone binaries and CI for pull requests (Later).
+- The owner pushes `main` and the tag and sets the GHCR package to public once (`docs/releasing.md`).
+
+Tasks:
+- [x] `Dockerfile`: `--platform=$BUILDPLATFORM` for the web and Go stages, `GOOS`/`GOARCH` from `TARGETOS`/`TARGETARCH`, OCI labels (`source` links the package to the repo)
+- [x] `.github/workflows/release.yml`: test, multi-arch build and push, GitHub release; actions pinned to commit SHAs
+- [x] `CHANGELOG.md` with 0.0.1, `docs/releasing.md`
+- [x] `docker-compose.example.yml` and README use the published image; `make docker` stays for local builds
+- [x] Verified (2026-11-28): `make test`, `make lint`, `make docker` + `make e2e`; the arm64 image under QEMU prints `downstream v0.0.1` and has `par2` 0.8.1, `unrar` 7.12 and `7z` 25.01 (Debian's `7zip` installs `7z`, not `7zz`)
+- [x] Whole-branch review plus one re-review (2026-11-28: no blockers; labels, timeouts, node pin and doc fixes done; action SHAs checked with `git ls-remote`)
+
+**Done when:** the items above are ticked and the branch is merged. After the owner pushes `v0.0.1`, the workflow is green, `docker pull ghcr.io/bhuaysan/downstream:0.0.1` works on amd64 and arm64 without a login, and the GitHub release shows the 0.0.1 notes.
+
 ## Later (not scheduled)
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
 
@@ -422,9 +442,14 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 
 ### Packaging (M6)
 - Container e2e: `freePort` can lose its port to another process before the container binds it; a `go test -timeout` panic skips the cleanup (containers carry the label `downstream-e2e`); the test runs as the host uid, which is 1000 here, so a uid without a passwd entry (HOME=/) is only covered by reasoning; it calls `docker` only (Podman through its docker shim); `VERSION=dev` or a tree that turns dirty between `make docker` and `make e2e` fails the version check without saying why; the pre-commit hook does not lint the `e2e` tag (`make lint` does)
-- Image: no init process (`init: true`), so the daemon is PID 1 and orphaned tool processes are not reaped; no `tzdata`, logs are UTC; `WORKDIR /data` reads a `config.yaml` there silently; an image built through Compose's `build: .` reports `downstream dev`
+- Image: no init process (`init: true`), so the daemon is PID 1 and orphaned tool processes are not reaped; no `tzdata`, logs are UTC; `WORKDIR /data` reads a `config.yaml` there silently; an image built with a plain `docker build .` (no `VERSION` build arg) reports `downstream dev`
 - Build: `web/package.json` has no `packageManager` field, so the pnpm version can drift from the Dockerfile's; `git describe` runs on every `make` call, and a tag with `/` gives an invalid image tag
 - Compose: if `./data` or `./downloads` is missing at the first `compose up`, Docker creates it as root and the daemon cannot write; the README's `mkdir -p` covers it, a clearer startup error would help; rootless Docker and Podman are untested
+
+### Release (M9)
+- CI for pushes and pull requests: `make test` and `make lint` on GitHub Actions (today only the pre-commit hook and the release workflow run tests)
+- Release workflow (M9 review): "Re-run failed jobs" checks out the tagged commit again, so only failures outside the repo are fixed by a re-run (say so in `docs/releasing.md`); the image has no `org.opencontainers.image.created`/`revision` labels; description, source and license are written both in the Dockerfile and in the workflow annotations; setup-qemu and setup-buildx pull unpinned `binfmt`/`buildkit` images; the first CI run of the suite is the release's test job (ubuntu's `7z` turns on postproc tests, `-race` on a slower runner)
+- Release binaries: `linux/amd64` and `linux/arm64` tarballs with `SHA256SUMS` on the GitHub release, for installs without Docker (without `par2`, `unrar`, `7z`)
 
 ### Features
 - RSS watchlists that grab automatically

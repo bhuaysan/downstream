@@ -1,9 +1,13 @@
 # syntax=docker/dockerfile:1
 # Downstream container image. Build with `make docker`, or:
 #   docker build --build-arg VERSION=$(git describe --tags --always --dirty) -t downstream .
+# Multi-arch, as the release workflow does it:
+#   docker buildx build --platform linux/amd64,linux/arm64 --build-arg VERSION=... .
+# The web and Go stages run on the build machine's platform and cross-compile;
+# only the runtime stage runs (emulated, if need be) on the target platform.
 
 # --- Web UI: web/dist -------------------------------------------------------
-FROM node:24.22.2-trixie-slim AS web
+FROM --platform=$BUILDPLATFORM node:24.22.2-trixie-slim AS web
 WORKDIR /src/web
 # pnpm comes through corepack, which ships with Node 24.
 RUN corepack enable && corepack prepare pnpm@11.9.0 --activate
@@ -13,7 +17,7 @@ COPY web/ ./
 RUN pnpm build
 
 # --- Daemon: static binary with the UI embedded -----------------------------
-FROM golang:1.26.10-trixie AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.10-trixie AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -21,7 +25,10 @@ COPY . .
 COPY --from=web /src/web/dist/ web/dist/
 # Declared late so a new version does not invalidate the module download.
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
+# Set by buildx from --platform; plain docker build sets them to the host's.
+ARG TARGETOS
+ARG TARGETARCH
+RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" \
     -o /out/downstream ./cmd/downstream
 
 # --- Runtime ----------------------------------------------------------------
@@ -41,6 +48,12 @@ RUN sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.li
  && mkdir /data \
  && chown 1000:1000 /data
 COPY --from=build /out/downstream /usr/local/bin/downstream
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="Downstream" \
+      org.opencontainers.image.description="Self-hosted Usenet downloader with search across Newznab indexers" \
+      org.opencontainers.image.source="https://github.com/bhuaysan/downstream" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.version="${VERSION}"
 USER 1000:1000
 ENV DOWNSTREAM_DATA_DIR=/data DOWNSTREAM_LISTEN=:8080
 WORKDIR /data

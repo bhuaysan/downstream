@@ -17,17 +17,16 @@ You add your news servers (for example Eweka) and Newznab indexers in the UI. Do
 
 ## Quick start with Docker
 
-The image contains `par2`, `unrar` and `7z`. Build it and start the example compose file:
+The image is published as `ghcr.io/bhuaysan/downstream` for `linux/amd64` and `linux/arm64`. It contains `par2`, `unrar` and `7z`. Tags: `latest` and each version (`0.0.1`); changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
-make docker
-cp docker-compose.example.yml docker-compose.yml
+curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/bhuaysan/downstream/main/docker-compose.example.yml
 printf 'DOWNSTREAM_UID=%s\nDOWNSTREAM_GID=%s\n' "$(id -u)" "$(id -g)" >> .env
 mkdir -p data downloads
 docker compose up -d
 ```
 
-Then open <http://localhost:8080>.
+Then open <http://localhost:8080>. To update, run `docker compose pull` and `docker compose up -d`.
 
 - The container runs as the user and group in `.env`, so `./data` and `./downloads` stay owned by you and you can read the API key and finished downloads directly. Without `.env` it runs as `1000:1000`. `.env` is ignored by git. The `printf` line appends to `.env`; if the file already sets `DOWNSTREAM_UID` or `DOWNSTREAM_GID`, edit those lines instead.
 - The volumes carry `:z` so that SELinux (Fedora, RHEL) lets the container write to them; on other systems the flag does nothing.
@@ -37,7 +36,7 @@ Then open <http://localhost:8080>.
 - To set your own API key instead of a generated one, add `DOWNSTREAM_API_KEY` (at least 16 characters) to the service's `environment`.
 - The image sets `DOWNSTREAM_LISTEN=:8080` and `DOWNSTREAM_DATA_DIR=/data`. They win over `listen` and `data_dir` in a `config.yaml` you put in `/data`; the other keys there still apply.
 
-`make docker` tags the image as `downstream:<git version>` and `downstream:latest`.
+To build the image yourself from a clone, run `make docker`. It tags the image as `downstream:<git version>` and `downstream:latest`; set `image: downstream:latest` in your `docker-compose.yml` to use it. How a release is published is described in [docs/releasing.md](docs/releasing.md).
 
 ## Quick start from source
 
