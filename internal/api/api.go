@@ -103,8 +103,10 @@ func apiRouter(d Deps) http.Handler {
 	}
 	r.Get("/", root)
 	r.Post("/", root)
+	r.Get("/auth", h.getAuth)
 	r.Post("/session", h.login)
 	r.Delete("/session", h.logout)
+	r.Post("/setup/login", h.setupLogin)
 	r.Group(func(r chi.Router) {
 		r.Use(auth)
 
@@ -125,6 +127,8 @@ func apiRouter(d Deps) http.Handler {
 		r.Put("/settings/paths", h.putPaths)
 		r.Get("/settings/sabnzbd", h.getSabnzbdSettings)
 		r.Post("/settings/sabnzbd/key", h.regenerateSabnzbdKey)
+		r.Get("/settings/login", h.getLoginSettings)
+		r.Put("/settings/login", h.putLoginSettings)
 
 		r.Get("/history", h.listHistory)
 		r.Post("/history/{id}/retry", h.retryHistory)
