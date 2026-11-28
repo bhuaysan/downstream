@@ -326,7 +326,7 @@ Asked for by the owner on 2026-11-28. The web UI logs in with a user name and pa
 Decisions (2026-11-28):
 - Login **off** means fully off: the UI and `/api` need no login. `X-Api-Key` still decides when sent, and the SABnzbd API keeps its own key.
 - The **API key stays a login**: the login page offers "Log in with the API key instead". That is the way back in after a forgotten password.
-- **First run:** while no login is set up and no server exists, the setup is open without login (as in Sonarr and Jellyfin); its first step sets the user and password, or no login. Installs from before M8 keep the API key login until a user is set up in Settings.
+- **First run:** while no login is set up and the install is empty (no server, indexer or job), the setup is open without login (as in Sonarr and Jellyfin); its first step sets the user and password, or no login. Installs from before M8 keep the API key login until a user is set up in Settings.
 - Passwords are hashed with PBKDF2-SHA256 from the standard library (`crypto/pbkdf2`), so there is no new dependency. A logged-in browser may change the login without the current password.
 - The session cookie moves to `v2`, keyed by a random session secret in SQLite plus the API key. Every browser logs in once after the update; changing the login ends all other sessions.
 - Failed logins are limited for the whole daemon: 10 per minute, then 429.

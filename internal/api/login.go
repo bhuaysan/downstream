@@ -12,7 +12,7 @@ import (
 //
 // Behaviour the implementation must keep (the tests pin it):
 //   - GET /api/auth (no auth) answers authInfoDTO. Mode: the stored login
-//     mode; when nothing is stored, "setup" if no server exists, else
+//     mode; when nothing is stored, "setup" if store.SetupOpen, else
 //     "apikey".
 //   - POST /api/session (no auth) takes {"username","password"} or
 //     {"apiKey"}. Neither or both: 400 msgLoginBadBody. The API key works
@@ -22,7 +22,7 @@ import (
 //     Every 401 counts as a failure in the limiter; while the limiter is
 //     full the answer is 429 msgLoginTooMany without checking anything.
 //   - POST /api/setup/login (no auth) takes loginInputDTO; only while
-//     the login is unset and no server exists (store.SetupLogin), else
+//     store.SetupOpen holds (store.SetupLogin), else
 //     409 msgSetupDone. Success: 204 and a fresh session cookie.
 //   - GET /api/settings/login (auth) answers loginSettingsDTO.
 //   - PUT /api/settings/login (auth) takes loginInputDTO, stores it

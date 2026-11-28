@@ -45,8 +45,8 @@ A successful login answers 204 and sets `downstream_session` (`Path=/api`, `Http
 `AuthInfo` is `{"mode": "password" | "apikey" | "off" | "setup"}`, from `GET /api/auth` without auth, so the UI knows what to show before anyone is logged in:
 - `password`: a user is set up. The login page asks for user name and password and offers the API key instead.
 - `off`: no login. Every route that needs auth passes without a cookie. `X-Api-Key` still decides when sent.
-- `apikey`: nothing is set up, but servers exist (an install from before M8). Login with the API key only; Settings offers to set up a user.
-- `setup`: nothing is set up and no server exists (a fresh install). The UI opens the first-run setup, whose first step calls `POST /api/setup/login`. Routes other than the open ones still need the API key or a cookie.
+- `apikey`: nothing is set up, but the install is not empty (an install from before M8). Login with the API key only; Settings offers to set up a user.
+- `setup`: nothing is set up and the install is empty: no server, no indexer and no job in the queue or history (a fresh install). The UI opens the first-run setup, whose first step calls `POST /api/setup/login`. Routes other than the open ones still need the API key or a cookie.
 
 `LoginInput` is `{"mode": "password" | "off", "username"?: string, "password"?: string}`. `LoginSettings` is `{"mode": "password" | "off" | "apikey", "username": string}` (`username` is "" unless the mode is `password`); the password and its hash are never returned.
 

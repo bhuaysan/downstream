@@ -51,10 +51,19 @@ func (s *Store) SetLogin(ctx context.Context, l LoginSettings) error {
 	return errNotImplemented
 }
 
-// SetupLogin stores l like SetLogin, but only while no login is stored
-// and no server exists (the first-run setup); otherwise it changes nothing
-// and returns ErrConflict. The check and the write are one transaction,
-// so of two concurrent calls only one succeeds.
+// SetupOpen reports whether the first-run setup may save a login without
+// auth: no login is stored and the install is empty, that is no server, no
+// indexer and no job (queued or in the history) exists. Deleting every
+// server of a used install does not reopen it while indexers or jobs are
+// left.
+func (s *Store) SetupOpen(ctx context.Context) (bool, error) {
+	return false, errNotImplemented
+}
+
+// SetupLogin stores l like SetLogin, but only while SetupOpen holds;
+// otherwise it changes nothing and returns ErrConflict. Invalid input is
+// checked first: an error that is not ErrConflict. The check and the write
+// are one transaction, so of two concurrent calls only one succeeds.
 func (s *Store) SetupLogin(ctx context.Context, l LoginSettings) error {
 	return errNotImplemented
 }
