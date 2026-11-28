@@ -355,7 +355,7 @@ Tasks:
 - [x] `.github/workflows/release.yml`: test, multi-arch build and push, GitHub release; actions pinned to commit SHAs
 - [x] `CHANGELOG.md` with 0.0.1, `docs/releasing.md`
 - [x] `docker-compose.example.yml` and README use the published image; `make docker` stays for local builds
-- [ ] Verified: `make test`, `make lint`, `make docker` + `make e2e` (done 2026-11-28), arm64 binary cross-compiles and Debian trixie has `unrar`, `par2`, `7zip` for arm64 (done); open: arm64 image runs `--version` and has `par2`, `unrar`, `7zz` under QEMU
+- [x] Verified (2026-11-28): `make test`, `make lint`, `make docker` + `make e2e`; the arm64 image under QEMU prints `downstream v0.0.1` and has `par2` 0.8.1, `unrar` 7.12 and `7z` 25.01 (Debian's `7zip` installs `7z`, not `7zz`)
 - [x] Whole-branch review plus one re-review (2026-11-28: no blockers; labels, timeouts, node pin and doc fixes done; action SHAs checked with `git ls-remote`)
 
 **Done when:** the items above are ticked and the branch is merged. After the owner pushes `v0.0.1`, the workflow is green, `docker pull ghcr.io/bhuaysan/downstream:0.0.1` works on amd64 and arm64 without a login, and the GitHub release shows the 0.0.1 notes.
