@@ -148,9 +148,12 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		// Backstop against slow-body clients (login limiter decision, ROADMAP
 		// M10). The largest body is an NZB upload capped at 100 MiB
 		// (maxUploadBytes in internal/api/handlers.go), which 5 min still
-		// allows at ~350 KB/s. It does not end long-lived SSE responses
-		// (ReadTimeout only bounds reading the request). No WriteTimeout,
-		// because SSE streams stay open.
+		// allows at ~350 KB/s. It does not end long-lived SSE responses:
+		// net/http clears the read deadline when it starts its background
+		// read after the request body (connReader.startBackgroundRead), so
+		// the handler's context stays live past it
+		// (TestEventsStreamOutlivesReadTimeout). No WriteTimeout, because SSE
+		// streams stay open.
 		ReadTimeout: 5 * time.Minute,
 		ErrorLog:    slog.NewLogLogger(logHandler, slog.LevelWarn),
 		// Requests must not see the signal: Shutdown lets them finish. They are
