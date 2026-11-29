@@ -376,9 +376,9 @@ Decisions (2026-11-29):
 
 Tasks:
 - [x] Contracts (main): `config` field and env var, migration `0004`, store method stubs, `docs/api.md` (cookie `Secure` rule), `docs/ui-integration.md` if the browser auth notes change
-- [ ] API: limiter slot after decoding, body read deadline on `POST /api/session` (and the unauthenticated setup endpoints), server `ReadTimeout`; drop `loginLimiter.full()`/`fail()` and move their tests to `begin`/`end`; regression test with a slow body that must not block a normal login
+- [x] API: limiter slot after decoding, body read deadline on `POST /api/session` (and the unauthenticated setup endpoints), server `ReadTimeout`; drop `loginLimiter.full()`/`fail()` and move their tests to `begin`/`end`; regression test with a slow body that must not block a normal login
 - [ ] API: `trusted_proxies` and `X-Forwarded-Proto` for the cookie's `Secure` flag; table-driven tests (trusted peer with https, trusted peer with http, untrusted peer with https, IPv6, CIDR)
-- [ ] Daemon: shutdown grace period that cancels request contexts before the shutdown timeout; test that a hanging indexer test ends and `run` returns nil
+- [x] Daemon: shutdown grace period that cancels request contexts before the shutdown timeout; test that a hanging indexer test ends and `run` returns nil
 - [ ] Engine and store: save, load and clear the engine pause reason; test that an engine-paused job keeps its reason across a restart
 - [x] CI: `.github/workflows/ci.yml` on push and pull request (test, lint, build), reused by `release.yml`; actions pinned to commit SHAs
 - [x] Image: `tini` and `tzdata` in the runtime stage, `ENTRYPOINT` through `tini`, `TZ` in `docker-compose.example.yml`; `make e2e` checks that `tini` is PID 1 and reaps an orphaned child
