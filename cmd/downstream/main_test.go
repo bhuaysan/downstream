@@ -3,11 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,6 +111,32 @@ func freeAddr(t *testing.T) string {
 	return addr
 }
 
+// waitHealthy polls GET /api/health on addr until it answers 200 and fails
+// the test with the logs when the server does not come up within 5 s.
+func waitHealthy(ctx context.Context, t *testing.T, addr string, logs *syncBuffer) {
+	t.Helper()
+	url := "http://" + addr + "/api/health"
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("health status = %d", resp.StatusCode)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("server did not come up: %v\nlogs:\n%s", err, logs.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestRunServesAndShutsDown(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts a real listener")
@@ -126,28 +154,9 @@ func TestRunServesAndShutsDown(t *testing.T) {
 	defer cancel()
 	var logs syncBuffer
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs) }()
+	go func() { done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs, requestGrace) }()
 
-	url := "http://" + addr + "/api/health"
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("health status = %d", resp.StatusCode)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("server did not come up: %v\nlogs:\n%s", err, logs.String())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitHealthy(ctx, t, addr, &logs)
 
 	keyFile := filepath.Join(dataDir, config.APIKeyFile)
 	key, err := os.ReadFile(keyFile)
@@ -176,10 +185,121 @@ func TestRunServesAndShutsDown(t *testing.T) {
 	}
 }
 
+// ROADMAP M10 "Daemon: shutdown grace period": after the signal, requests
+// get the grace period to finish and are then cancelled, so a hanging
+// request (here the caps fetch of POST /api/indexers/test, bounded only by
+// search.DefaultTimeout) does not outlive shutdownTimeout.
+func TestRunShutdownCancelsHangingRequest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a real listener")
+	}
+	const grace = 200 * time.Millisecond
+	const margin = 3 * time.Second
+
+	arrived := make(chan struct{}, 1)
+	release := make(chan struct{})
+	hang := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	// Deferred calls run last-in first-out: release the handlers before
+	// Close, which waits for them.
+	defer hang.Close()
+	defer close(release)
+
+	dataDir := filepath.Join(t.TempDir(), "data")
+	addr := freeAddr(t)
+	env := func(k string) (string, bool) {
+		if k == "DOWNSTREAM_LISTEN" {
+			return addr, true
+		}
+		return "", false
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var logs syncBuffer
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs, grace) }()
+	waitHealthy(ctx, t, addr, &logs)
+
+	key, err := os.ReadFile(filepath.Join(dataDir, config.APIKeyFile))
+	if err != nil {
+		t.Fatalf("api key file: %v", err)
+	}
+	body, err := json.Marshal(map[string]any{"name": "Hanging", "url": hang.URL, "apiKey": "secret", "enabled": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type outcome struct {
+		status int
+		err    error
+	}
+	reqDone := make(chan outcome, 1)
+	reqCtx, reqCancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer reqCancel()
+	go func() {
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, "http://"+addr+"/api/indexers/test", bytes.NewReader(body))
+		if err != nil {
+			reqDone <- outcome{err: err}
+			return
+		}
+		req.Header.Set("X-Api-Key", strings.TrimSpace(string(key)))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			reqDone <- outcome{err: err}
+			return
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		reqDone <- outcome{status: resp.StatusCode}
+	}()
+
+	select {
+	case <-arrived:
+	case r := <-reqDone:
+		t.Fatalf("request ended before it reached the indexer: status %d, err %v\nlogs:\n%s", r.status, r.err, logs.String())
+	case <-time.After(5 * time.Second):
+		t.Fatalf("the indexer test never reached the hanging server\nlogs:\n%s", logs.String())
+	}
+
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run() = %v after %v\nlogs:\n%s", err, time.Since(start), logs.String())
+		}
+	case <-time.After(grace + margin):
+		t.Fatalf("run did not return within %v (grace %v) of the signal\nlogs:\n%s", grace+margin, grace, logs.String())
+	}
+	if elapsed := time.Since(start); elapsed < grace/2 {
+		t.Errorf("run returned after %v, before the grace period of %v could have run out", elapsed, grace)
+	}
+
+	select {
+	case r := <-reqDone:
+		t.Logf("in-flight request ended: status %d, err %v", r.status, r.err)
+	case <-time.After(2 * time.Second):
+		t.Error("the in-flight request did not finish after run returned")
+	}
+	if out := logs.String(); !strings.Contains(out, "stopped") {
+		t.Errorf("logs missing %q:\n%s", "stopped", out)
+	}
+}
+
 func TestRunVersion(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "data")
 	var out, logs bytes.Buffer
-	if err := run(t.Context(), []string{"--version", "--data-dir", dataDir}, noEnv, &out, &logs); err != nil {
+	if err := run(t.Context(), []string{"--version", "--data-dir", dataDir}, noEnv, &out, &logs, requestGrace); err != nil {
 		t.Fatalf("run(--version) = %v", err)
 	}
 	if want := "downstream " + version + "\n"; out.String() != want {
