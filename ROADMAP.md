@@ -430,7 +430,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - M4 final review nits: the grab rate-limit message promises a retry time although grabs set no backoff (`service_grab.go`); a cancelled client request on an indexer test ends as 500 with an ERROR log (`isIndexerOutcome`); `indexer.Caps.Supports`/`HasCategory` are used only by tests and duplicated in `plan.go`; a stored indexer API key cannot be cleared (empty means keep); `docs/api.md` does not mention the 400 for `;` in an indexer URL
 
 ### API, auth and daemon
-- Login (M8 re-review): `loginLimiter.full()`/`fail()` are only used by tests; move those tests to `begin`/`end` and drop both. The mock does not trim the user name and misses C1 control characters; editing the Default category does not close the first-run setup (harmless)
+- Login (M8 re-review): the mock does not trim the user name and misses C1 control characters; editing the Default category does not close the first-run setup (harmless)
 - Auth (M5 final review): `requireAuth` reads only the first `downstream_session` cookie, so a stale one in front shows the login again; the 403 text is inline in `api.go`
 - Server test (M5 T10): only the 400 greeting keeps a saved server's status; a provider that answers 502 at its connection limit still marks the server `unreachable`. The router's 405 is still a bare "method not allowed"
 - Servers: two servers can share a priority (M5 T11)
@@ -473,7 +473,8 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Compose: if `./data` or `./downloads` is missing at the first `compose up`, Docker creates it as root and the daemon cannot write; the README's `mkdir -p` covers it, a clearer startup error would help; rootless Docker and Podman are untested
 
 ### Release (M9)
-- Release workflow (M9 review): "Re-run failed jobs" checks out the tagged commit again, so only failures outside the repo are fixed by a re-run (say so in `docs/releasing.md`); the image has no `org.opencontainers.image.created`/`revision` labels; description, source and license are written both in the Dockerfile and in the workflow annotations; setup-buildx pulls an unpinned `buildkit` image; the first CI run of the suite is the release's test job (`-race` on a slower runner)
+- Release workflow (M9 review): "Re-run failed jobs" checks out the tagged commit again, so only failures outside the repo are fixed by a re-run (say so in `docs/releasing.md`); the image has no `org.opencontainers.image.created`/`revision` labels; description, source and license are written both in the Dockerfile and in the workflow annotations; setup-buildx pulls an unpinned `buildkit` image
+- CI (M10 review): a pull request from a branch of this repo runs CI twice (`push` and `pull_request`, separate concurrency groups); cosmetic
 - Post-processing with 7-Zip older than 25 (Ubuntu 24.04 ships 23.01): a zip with symlinks fails the job in `extracting` (`7z` exits 2, "Sub items Errors") instead of being extracted with the links removed; `TestExtractThenCheckTree_MaliciousZip` and `TestProcess_LinksFromArchivesAreRemovedWithAWarning/zip_with_symlinks` fail there. The image ships 25.01, and since 2026-11-28 the release test job runs in Debian trixie with the image's tools. Matters for installs from source on older distributions (M9 first release run)
 - Release binaries: `linux/amd64` and `linux/arm64` tarballs with `SHA256SUMS` on the GitHub release, for installs without Docker (without `par2`, `unrar`, `7z`)
 
