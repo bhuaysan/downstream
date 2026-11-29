@@ -375,7 +375,7 @@ Decisions (2026-11-29):
 - **Real-world check by the owner** with real news server and indexer accounts runs alongside (several days, large releases, failover to a block account, restarts mid-download). Blockers it finds go into this milestone; everything else into Later.
 
 Tasks:
-- [ ] Contracts (main): `config` field and env var, migration `0004`, store method stubs, `docs/api.md` (cookie `Secure` rule), `docs/ui-integration.md` if the browser auth notes change
+- [x] Contracts (main): `config` field and env var, migration `0004`, store method stubs, `docs/api.md` (cookie `Secure` rule), `docs/ui-integration.md` if the browser auth notes change
 - [ ] API: limiter slot after decoding, body read deadline on `POST /api/session` (and the unauthenticated setup endpoints), server `ReadTimeout`; drop `loginLimiter.full()`/`fail()` and move their tests to `begin`/`end`; regression test with a slow body that must not block a normal login
 - [ ] API: `trusted_proxies` and `X-Forwarded-Proto` for the cookie's `Secure` flag; table-driven tests (trusted peer with https, trusted peer with http, untrusted peer with https, IPv6, CIDR)
 - [ ] Daemon: shutdown grace period that cancels request contexts before the shutdown timeout; test that a hanging indexer test ends and `run` returns nil
