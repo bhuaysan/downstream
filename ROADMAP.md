@@ -4,7 +4,7 @@ Each milestone is built on its own branch, `feat/m<N>-<slug>`, and merged into `
 
 **Status:** M0 to M8, D1 and D2 are merged; M9 shipped release 0.0.1 (`ghcr.io/bhuaysan/downstream:0.0.1`, amd64 and arm64). M10 (production hardening: CI on every push, `tini` and `tzdata` in the image, `trusted_proxies`, slow-body-safe login, shutdown grace period, persisted engine pause reason) is merged; it shipped release 0.0.2 (`ghcr.io/bhuaysan/downstream:0.0.2`, amd64 and arm64). The daemon starts and serves the UI; the protocol layer (`nzb`, `yenc`, `nntp`, `nntptest`), the download engine (`store`, `engine`, queue/server/status/SSE API) and post-processing (`postproc`: par2 verify/repair, unrar/7z extraction, cleanup and move; history, categories and tools API), and indexers and search (`indexer`, `search`; Newznab client, query and release-name parsers, fan-out, dedupe/ranking, indexer and search API) are on `main`; the D1 UI prototype runs on mock data (`VITE_API_MOCK=1`) with `DESIGN.md` and the final `docs/api.md`. The web UI runs against the real daemon (browser login with a session cookie, every screen on real data, the mock stays for UI work). Downstream ships as a container image (`make docker`, `docker-compose.example.yml`) with `par2`, `unrar` and `7z`, and `--version` reports the git version. M7 adds the SABnzbd API for Sonarr and Radarr (from the Later list), and M8 adds a login with user name and password that can be switched off. **D2** redesigns the whole web UI as "Fjordkarte" (Fjord and Papier themes, top bar, run bar and queue sheet, every page, motion, disjunctive facet counts, a `devstack` for checking the UI on a real daemon). D1 left a few deferred items, listed under D1.
 
-**Next:** M11 (fixes from the whole-codebase review of 2026-11-29) is entered below and not started. Agree its scope and order with the owner first.
+**Next:** M11 (fixes from the whole-codebase review of 2026-11-29) is entered below and not started. Its scope was agreed with the owner on 2026-11-29; it ends with release 0.0.3.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them (M1: NZB link, resolved; M3: par2 exit codes, par2 output text, 7z password flag, resolved; M4: Newznab error codes and subcategories, resolved).
 
@@ -392,14 +392,17 @@ Tasks:
 ## M11: Review fixes (`feat/m11-review-fixes`)
 Entered on 2026-11-29 at the owner's request, from a review of the whole codebase on `main` at release 0.0.2. Eight reviewers each read one area completely. `make test` and `make lint` were green. The review found no data loss, no deadlock and no security hole in normal use. Most findings are at the edges: answers from real providers and indexers that the fakes do not produce, and races between a fetch and SSE in the UI.
 
-This milestone holds the high and medium findings. The low ones are under Later, marked "(2026-11-29 review)". Every high finding and part of the medium ones were checked against the code a second time. "(suspected)" means the code path is confirmed but the behaviour of the other side (provider, indexer, tool) is not.
+This milestone holds the 7 high findings and 25 of the 28 medium ones. The low ones are under Later, marked "(2026-11-29 review)". Every high finding and part of the medium ones were checked against the code a second time. "(suspected)" means the code path is confirmed but the behaviour of the other side (provider, indexer, tool) is not.
 
-Not started. Open questions for the owner before work begins:
-- Which medium items stay in this milestone and which move to Later.
-- First-run setup: a one-time setup code printed to the log, or only refuse mode `off` during setup and show a banner while the login is off.
-- One event stream per tab: close it while the tab is hidden, share one stream across tabs, or serve unencrypted HTTP/2.
-- Stale queue fetches: a sequence number from the daemon changes `docs/api.md`, the mock and the real client; the alternative is client-only bookkeeping.
-- Whether the milestone ends with release 0.0.3.
+Decisions (2026-11-29, with the owner):
+- **Scope:** three larger par2 changes move to Later, because they are features and performance work, not bug fixes: smart par2 per set, trimming the extra files par2 scans, and recognising par2 files by their magic.
+- **First-run setup:** `POST /api/setup/login` refuses mode `off`. The login can be switched off afterwards in Settings. While the login is off, the UI shows a permanent banner. A one-time setup code in the log was rejected: it costs a `docker logs` on every install.
+- **Event stream per tab:** the stream closes while the tab is hidden and reopens, with the refetch of a reconnect, when the tab shows again. Sharing one stream across tabs was rejected as too much code for the gain. Unencrypted HTTP/2 is no option: browsers speak HTTP/2 over TLS only.
+- **Stale queue fetches:** the daemon numbers queue snapshots and job events with one increasing sequence, and the client drops a fetched snapshot that is older than what SSE already delivered, as search does with `revision`. Client-only bookkeeping was rejected: it does not cover changed fields.
+- **Release 0.0.3** at the end: `CHANGELOG.md` section, the owner pushes `main` and the tag `v0.0.3` as for 0.0.2.
+
+Tasks, contracts:
+- [ ] Contracts (main): `docs/api.md` (the sequence number on `QueueSnapshot` and on the job events, the 400 for mode `off` in `POST /api/setup/login`, the corrected note on logging URL paths, the 1 MiB cap for urlencoded SABnzbd forms), the types in `web/src/api/` and the mock, `docs/search-syntax.md` rule 6, and the `nntptest` option that refuses after `AUTHINFO PASS`
 
 Tasks, high priority:
 - [ ] Engine and NNTP: a per-article reply other than 430, 500 or 501 (423, 451, 411, 503) counts as transient. The segment goes back to the front of the same server's queue without a tried mark, the backup server is never asked and the job never ends (`internal/engine/worker.go` `classifyFetch`, `internal/nntp/errors.go` `ResponseError.Is`, `internal/engine/sched.go` `requeue`). Treat 411, 423 and 451 as a miss and cap transient retries per segment and server. Two reviewers found this independently; which providers send these codes is not verified.
@@ -414,16 +417,13 @@ Tasks, medium priority, engine and protocol:
 - [ ] A checkpoint that keeps failing (data dir full or read-only) is only logged; downloads go on without resume state and no warning shows (`internal/engine/resume.go`). After a few failures in a row, show a status warning and pause the queue as `diskProblem` does.
 - [ ] A job folder name the file system refuses (vfat, exFAT, CIFS, a name over the limit) pauses the whole queue instead of failing the job, and does so again after every resume (`internal/engine/worker.go` `handle`). Send a folder-create error that matches `nameError` to `failJob`.
 - [ ] `MoveJob` and `CategoriesChanged` publish one `job.updated` per changed job. With 300 or more jobs that overruns the 256-event buffer and drops every SSE client (`internal/engine/commands.go`, `internal/engine/post.go`, `internal/engine/events.go`). Publish one queue-level event above a threshold.
-- [ ] Smart par2 picks recovery volumes without regard to their set, so a job with one par2 set per episode downloads volumes of the wrong set and runs extra verify rounds (`internal/engine/commands.go` `releaseRecoveryLocked`, `internal/postproc/process.go`). Carry the need per set in `Outcome`.
 - [ ] An NZB that declares `iso-8859-1`, `windows-1252` or `us-ascii` is rejected as invalid (`internal/nzb/parse.go`). Set a `CharsetReader` from the standard library.
 - [ ] A subject without quotes gives a file name such as `x.part01.rar yEnc (1_52)`, which `Classify` does not recognise: no par2 hold-back, no verify, no extraction. The yEnc `name=` is never used (`internal/nzb/name.go`). Strip the `yEnc (n/m)` counter in the fallback.
 
 Tasks, medium priority, post-processing:
 - [ ] One broken nested archive fails the whole job and removes everything already extracted; "Retry extract" hits the same archive again (`internal/postproc/process.go`). Leave a failing nested set as a file, write a warning and go on.
 - [ ] A volume group without a recognised first volume is skipped without a warning, so the job ends `completed` with raw volumes (`internal/postproc/archive.go`). Write a warning for each such group.
-- [ ] par2 files without a `.par2` extension (fully obfuscated posts) are never used (`internal/postproc/process.go`, `internal/nzb/classify.go`). Recognise them by their magic `PAR2\0PKT`.
 - [ ] Old-style volumes after `.r99` (`.s00`, `.t00`) are not part of the set, so cleanup leaves them and they are moved as content (`internal/postproc/archive.go` `reOldRar`).
-- [ ] Every incomplete par2 set gets all other files of the job as extra files, for verify and again for repair. A 50 GB job with many sets reads hundreds of GB (`internal/postproc/process.go`). Pass only files that no other set explains.
 - [ ] `Discover` records the tool version but never compares it, and link safety during a tool run depends on the tool build (unrar before 6.12, p7zip 16.02). Warn below a minimum version. The image is not affected. (suspected)
 
 Tasks, medium priority, search and indexers:
@@ -435,12 +435,12 @@ Tasks, medium priority, search and indexers:
 Tasks, medium priority, API and security:
 - [ ] An open `/api/events` stream survives logout, a password change and cookie expiry, although `docs/api.md` says a login change ends every session (`internal/api/events.go`). Check the session again on every ping.
 - [ ] The SABnzbd multipart reader stores text fields before the key is checked: up to 100 MiB of memory per unauthenticated request (`internal/api/sabnzbd.go` `sabReadMultipart`). Keep only the `apikey` field until the request is authenticated.
-- [ ] Anyone who reaches a fresh instance before the owner can finish the first-run setup, mode `off` included (`internal/api/login.go` `setupLogin`). See the open question above.
+- [ ] Anyone who reaches a fresh instance before the owner can finish the first-run setup, mode `off` included (`internal/api/login.go` `setupLogin`). Refuse mode `off` in the setup with a 400, take the choice out of the setup step (`web/src/pages/onboarding/LoginStep.tsx`) and the mock, and show a permanent banner while the login is off. The banner uses an existing `DESIGN.md` component; a new one goes through `DESIGN.md` first.
 - [ ] No response sets `Content-Security-Policy`, `frame-ancestors`, `X-Content-Type-Options` or `Referrer-Policy`; with the login off the UI can be framed (`internal/webui/webui.go`, `internal/api/api.go`). Add one middleware in `NewRouter`.
-- [ ] Each tab holds one event stream over HTTP/1.1, so from the sixth tab on every request waits for a free connection (`web/src/api/sse.ts`, `cmd/downstream/main.go`). See the open question above.
+- [ ] Each tab holds one event stream over HTTP/1.1, so from the sixth tab on every request waits for a free connection (`web/src/api/sse.ts`). Close the stream while `document.hidden` and reopen it, with the reconnect refetch, when the tab is visible again. Six visible windows still hit the limit; say so in the README.
 
 Tasks, medium priority, web UI:
-- [ ] A queue GET that answers late overwrites newer SSE data: a finished job comes back and a new job vanishes. Search guards against this with `revision`, the queue does not (`web/src/api/queries.ts` `useQueue`). See the open question above; also drop the extra queue invalidation after a PATCH.
+- [ ] A queue GET that answers late overwrites newer SSE data: a finished job comes back and a new job vanishes. Search guards against this with `revision`, the queue does not (`web/src/api/queries.ts` `useQueue`). The engine numbers queue snapshots and job events with one increasing sequence; the client keeps the highest number it has seen and drops an older fetched snapshot. Also drop the extra queue invalidation after a PATCH.
 - [ ] `fetchNextPage` in History cancels a refetch in flight, so the newest entry is missing after a job finishes (`web/src/pages/HistoryPage.tsx`). Check `isFetching`, or pass `cancelRefetch: false`.
 - [ ] History refetches every loaded page on each finished job and each window focus (`web/src/api/queries.ts`, `web/src/api/cache.ts`). Set `staleTime: Infinity` and refetch only the first page on `history.added`.
 - [ ] The age facet treats `age:<30d` and `age:>30d` as the same value, because `opnorm` strips `<` and `>` (`web/src/pages/search/queryText.ts` `canonical`). Compare the raw operator text for `age` and `size`.
@@ -449,9 +449,10 @@ Tasks, medium priority, web UI:
 - [ ] "Test" with an empty name fails with "name must not be empty", although the setup step asks the user to test first (`web/src/pages/onboarding/IndexerStep.tsx`, `ServerStep.tsx`, `web/src/pages/settings/ServerEditor.tsx`, `IndexerEditor.tsx`). Check the name before the test, or let the test endpoints skip it.
 
 Tasks, closing:
+- [ ] Docs: `CHANGELOG.md` 0.0.3, README (the six-connection limit, login-off banner)
 - [ ] Whole-branch review plus one re-review
 
-**Done when:** the tasks that stay in scope are ticked and the branch is merged. `make test` and `make lint` are green, and `go list -deps ./cmd/downstream` shows no new module. Every high-priority fix has a regression test that fails without it; for the pool fix that test uses the new `nntptest` option. `docs/api.md`, `docs/search-syntax.md`, the mock and the real client agree with the changed behaviour.
+**Done when:** the tasks are ticked and the branch is merged. `make test`, `make lint`, `make build`, `make docker` and `make e2e` are green, and `go list -deps ./cmd/downstream` shows no new module. Every high-priority fix has a regression test that fails without it; for the pool fix that test uses the new `nntptest` option. `docs/api.md`, `docs/search-syntax.md`, the mock and the real client agree with the changed behaviour. After the owner pushes `v0.0.3`, the release workflow is green and `docker run ghcr.io/bhuaysan/downstream:0.0.3 --version` prints `downstream v0.0.3`.
 
 ## Later (not scheduled)
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
@@ -469,6 +470,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Post-processing: a nested archive, or one renamed by par2, whose path contains `*` or `?` fails the job in `extracting`; rename the set before extracting or use 7z `-spd` (M3 final review)
 - Post-processing: a crash between `claimDest`'s `Mkdir` and `SetOutputPath` leaves an empty `<name>` folder in the category folder; the resume claims `<name>.2` (no data lost; M3 final review)
 - Post-processing: a crash while deleting the source of a cross-filesystem folder move leaves a leftover that resume copies again as `<name>.2` (M3 T3, accepted)
+- par2 (2026-11-29 review, medium priority, moved out of M11 by the owner): smart par2 picks recovery volumes without regard to their set, so a job with one par2 set per episode downloads volumes of the wrong set and runs extra verify rounds; carry the need per set in `Outcome` (`internal/engine/commands.go` `releaseRecoveryLocked`, `internal/postproc/process.go`). Every incomplete par2 set gets all other files of the job as extra files, for verify and again for repair, so a 50 GB job with many sets reads hundreds of GB; pass only files that no other set explains (`internal/postproc/process.go`). par2 files without a `.par2` extension (fully obfuscated posts) are never used; recognise them by their magic `PAR2\0PKT` (`internal/postproc/process.go`, `internal/nzb/classify.go`). The last one overlaps "Renaming obfuscated files using par2 hashes" under Features
 - Engine (2026-11-29 review): if saving `downloading` fails once, the job shows as `queued` for its whole download, with no speed and no progress events (`jobs.go` `startDownloading`); a missing watch folder logs a WARN every 5 s without backoff (`watch.go`); the first part delivered fixes the file size and no part is checked against its segment number (`assembly.go`); delete-with-files runs `RemoveAll` under `cmdMu` and blocks every command, and a crash before the removal leaves a folder nothing remembers (`commands.go`); NZB warnings are counted but never logged or shown (`commands.go`); `store.DeleteJob` wraps a failed DELETE as "read position" (`store/jobs.go`)
 - Engine memory (2026-11-29 review, not measured): each worker keeps its largest body and decode buffer, about 300 MB at 200 workers and several GB with articles near the 32 MiB `MaxBodySize` (`worker.go`, `nntp/config.go`); startup parses every queued NZB under `cmdMu` and every queued job keeps its full segment list in memory (`resume.go`, `jobs.go`)
 - yEnc and NZB (2026-11-29 review): a malformed `=yend` throws away a fully decoded body instead of keeping it as damaged (`yenc/decode.go`, suspected); the same message-id under two segment numbers is not detected, so one range stays zero while its bit says done (`nzb/parse.go`)
