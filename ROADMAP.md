@@ -380,7 +380,7 @@ Tasks:
 - [ ] API: `trusted_proxies` and `X-Forwarded-Proto` for the cookie's `Secure` flag; table-driven tests (trusted peer with https, trusted peer with http, untrusted peer with https, IPv6, CIDR)
 - [ ] Daemon: shutdown grace period that cancels request contexts before the shutdown timeout; test that a hanging indexer test ends and `run` returns nil
 - [ ] Engine and store: save, load and clear the engine pause reason; test that an engine-paused job keeps its reason across a restart
-- [ ] CI: `.github/workflows/ci.yml` on push and pull request (test, lint, build), reused by `release.yml`; actions pinned to commit SHAs
+- [x] CI: `.github/workflows/ci.yml` on push and pull request (test, lint, build), reused by `release.yml`; actions pinned to commit SHAs
 - [x] Image: `tini` and `tzdata` in the runtime stage, `ENTRYPOINT` through `tini`, `TZ` in `docker-compose.example.yml`; `make e2e` checks that `tini` is PID 1 and reaps an orphaned child
 - [ ] Docs: README (reverse proxy, time zone), `config.example.yaml`, `CHANGELOG.md` 0.0.2
 - [ ] Whole-branch review plus one re-review
