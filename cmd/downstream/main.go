@@ -142,6 +142,8 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 			Store:  db,
 			Search: searcher,
 			Tools:  tools.Status(),
+
+			TrustedProxies: cfg.TrustedProxies,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,

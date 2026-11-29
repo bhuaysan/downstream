@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"downstream/internal/config"
 	"downstream/internal/engine"
 	"downstream/internal/indexer"
 	"downstream/internal/postproc"
@@ -68,6 +69,10 @@ type Deps struct {
 	// Tools is what postproc.Discover found at startup, for GET
 	// /api/tools.
 	Tools []postproc.ToolStatus
+	// TrustedProxies are the TCP peers whose X-Forwarded-Proto decides the
+	// session cookie's Secure flag (docs/api.md, "Secure flag"). Empty
+	// trusts no peer: only the daemon's own TLS makes the cookie Secure.
+	TrustedProxies config.TrustedProxies
 }
 
 // NewRouter returns the daemon's root HTTP handler.
