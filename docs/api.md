@@ -21,10 +21,10 @@ Status: **M5 contract**, built; the login (M8) is added. The daemon and the web 
 |---|---|---|---|
 | GET | `/api/health` | | `{"status":"ok"}` (no auth) |
 | GET | `/api/auth` | | `AuthInfo` (no auth) |
-| POST | `/api/session` | `{"username", "password"}` or `{"apiKey"}` | 204 + session cookie; 401 wrong credentials; 429 too many failed logins; 400 bad JSON; 408 body too slow (no auth) |
+| POST | `/api/session` | `{"username", "password"}` or `{"apiKey"}` | 204 + session cookie; 401 wrong credentials; 429 too many failed logins; 400 bad JSON; 408 body too slow; 413 body too large (no auth) |
 | GET | `/api/session` | | 204 when authenticated, else 401 |
 | DELETE | `/api/session` | | 204, clears the cookie (no auth) |
-| POST | `/api/setup/login` | `LoginInput` | 204 + session cookie; 409 when setup is over; 400 invalid input; 408 body too slow (no auth) |
+| POST | `/api/setup/login` | `LoginInput` | 204 + session cookie; 409 when setup is over; 400 invalid input; 408 body too slow; 413 body too large (no auth) |
 | GET | `/api/status` | | `Status` |
 | GET | `/api/tools` | | `ToolStatus[]` (par2, unrar, 7z) |
 

@@ -139,15 +139,28 @@ Downstream does not terminate TLS. If you put nginx or Caddy in front of it:
 
 Downstream marks the session cookie `Secure` only when it knows the browser used HTTPS. Behind a proxy it learns that from `X-Forwarded-Proto: https`, and it believes that header only from an address in `trusted_proxies`. Without that setting the cookie is not `Secure`, and a browser would also send it over plain HTTP.
 
-1. Set `trusted_proxies` to the proxy's address as Downstream sees it: the TCP peer of the connection, not the public address of your server. With Docker or Compose that is the proxy container's address on the bridge network, which can change on a restart, so give the network's CIDR. `docker network inspect <network>` shows the subnet.
+1. Set `trusted_proxies` to the proxy's address as Downstream sees it: the TCP peer of the connection, not the public address of your server. Trust only the proxy. Don't use a wide range like `172.16.0.0/12`: connections to a published port arrive from the Docker bridge's gateway address, so that range would trust every client in your LAN too.
+
+   With Compose, add both to your file and put the proxy and Downstream on a network with a fixed subnet and give the proxy a fixed address:
 
    ```yaml
-   # config.yaml
-   trusted_proxies:
-     - 172.16.0.0/12
+   services:
+     proxy:
+       networks:
+         web:
+           ipv4_address: 172.30.0.10
+     downstream:
+       environment:
+         DOWNSTREAM_TRUSTED_PROXIES: "172.30.0.10"
+       networks: [web]
+   networks:
+     web:
+       ipam:
+         config:
+           - subnet: 172.30.0.0/24
    ```
 
-   Or, in the Compose file's `environment`, as a comma-separated list: `DOWNSTREAM_TRUSTED_PROXIES: "172.16.0.0/12"`. The variable replaces the list from `config.yaml`.
+   `DOWNSTREAM_TRUSTED_PROXIES` takes a comma-separated list and replaces `trusted_proxies` from `config.yaml`. Trusting the whole subnet (`172.30.0.0/24`) is fine only if Downstream's port is not published, since the subnet also contains its gateway.
 
 2. Have the proxy send `X-Forwarded-Proto: https`. Caddy's `reverse_proxy` does this by default. In nginx:
 

@@ -20,6 +20,7 @@ Hardening for running Downstream in production, mostly behind a reverse proxy an
 
 - Slow clients can no longer block logins. A login takes its slot in the attempt limiter only after its request body has been read, login and first-run setup have a deadline for reading the body, and the server has a read timeout.
 - On shutdown, long requests are cancelled after a grace period, so the daemon exits cleanly within the container's stop timeout.
+- A shutdown that still has stalled connections after its timeout now closes them and exits cleanly.
 - A job the engine paused on its own keeps its pause reason after a restart.
 
 ## [0.0.1] - 2026-11-28
