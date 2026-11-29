@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -63,6 +64,10 @@ type Job struct {
 	FailureReason   string
 	FailureOutput   string
 	OutputPath      string
+	// PauseReason is why the engine paused the job on its own, as a plain
+	// sentence for the UI; "" for a job the engine did not pause. It is
+	// only set while State is paused (see PauseJobWithReason).
+	PauseReason string
 }
 
 // NewJob is what CreateJob stores.
@@ -300,6 +305,26 @@ func (s *Store) SetJobState(ctx context.Context, id string, state JobState, reas
 	return affected(res, "set state of job "+id)
 }
 
+// PauseJobWithReason saves that the engine paused job id on its own: it sets
+// State to paused and PauseReason to reason in one statement, so a crash
+// cannot leave the one without the other. Position, FailureReason and
+// StartedAt stay as they are. It also works on a job that is already paused
+// and then replaces its reason. reason must not be empty (an error); an
+// unknown id returns ErrNotFound.
+//
+// The reason is cleared by the store, never by a separate call: every write
+// that moves the job out of paused (SetJobState with any state other than
+// paused, finishing the job into history, requeueing it from history) sets
+// PauseReason to "" in the same statement. SetJobState(paused) for a user's
+// pause leaves PauseReason unchanged. Queue and Job return PauseReason, so
+// after a restart the engine reads it back from the job row.
+//
+// Contract stub for M10 (docs/m10-contracts.md); the engine and store task
+// implements it.
+func (s *Store) PauseJobWithReason(ctx context.Context, id, reason string) error {
+	return fmt.Errorf("pause job %s: %w", id, errors.ErrUnsupported)
+}
+
 // MoveJob moves a queued job to position pos (clamped to the queue) and
 // renumbers the others to 0..n-1 in one transaction. It returns
 // ErrNotFound for an unknown job and ErrConflict for a job that is no
@@ -371,7 +396,7 @@ func (s *Store) SetFileHeldBack(ctx context.Context, fileID int64, heldBack bool
 
 const jobSelect = `SELECT j.id, j.name, j.dir, c.name, j.state, j.position, j.source, j.password,
 	j.size_bytes, j.done_bytes, j.missing_articles, j.total_articles, j.added_at, j.started_at,
-	j.finished_at, j.failure_reason, j.failure_output, j.output_path
+	j.finished_at, j.failure_reason, j.failure_output, j.output_path, j.pause_reason
 	FROM jobs j JOIN categories c ON c.id = j.category_id`
 
 func scanJob(r rowScanner) (Job, error) {
@@ -381,7 +406,7 @@ func scanJob(r rowScanner) (Job, error) {
 	var started, finished sql.NullString
 	err := r.Scan(&j.ID, &j.Name, &j.Dir, &j.Category, &j.State, &pos, &j.Source, &j.Password,
 		&j.SizeBytes, &j.DoneBytes, &j.MissingArticles, &j.TotalArticles, &added, &started, &finished,
-		&j.FailureReason, &j.FailureOutput, &j.OutputPath)
+		&j.FailureReason, &j.FailureOutput, &j.OutputPath, &j.PauseReason)
 	if err != nil {
 		return Job{}, fmt.Errorf("scan job: %w", err)
 	}
