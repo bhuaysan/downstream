@@ -2,7 +2,7 @@
 
 All notable changes to Downstream are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version may change the API or the database in ways that need a note here.
 
-## [0.0.2] - Unreleased
+## [0.0.2] - 2026-11-29
 
 Hardening for running Downstream in production, mostly behind a reverse proxy and in a container.
 
