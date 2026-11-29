@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,6 +43,87 @@ type Config struct {
 	// installation, not to the user's settings, so they live here and not
 	// in SQLite (docs/postproc.md, "Tools").
 	Tools Tools `yaml:"tools"`
+	// TrustedProxies are the reverse proxies whose X-Forwarded-Proto the
+	// API believes for the session cookie's Secure flag (docs/api.md,
+	// "Session cookie"). Empty by default: no forwarded header is read.
+	TrustedProxies TrustedProxies `yaml:"trusted_proxies"`
+}
+
+// TrustedProxies is the parsed trusted_proxies list. Every entry is a
+// masked prefix: a bare IPv4 address becomes a /32, a bare IPv6 address a
+// /128, and a CIDR with host bits set (10.0.0.5/8) is masked to its network
+// (10.0.0.0/8). A nil or empty list trusts no peer.
+type TrustedProxies []netip.Prefix
+
+// ParseTrustedProxies parses entries, each an IP address or a CIDR prefix.
+// Surrounding whitespace is trimmed. An empty entry, an address with a zone
+// (fe80::1%eth0) or anything else that is not an address or prefix is an
+// error that quotes the trimmed entry with %q. No entries give a nil list,
+// and an error gives a nil list.
+func ParseTrustedProxies(entries []string) (TrustedProxies, error) {
+	var out TrustedProxies
+	for _, e := range entries {
+		e = strings.TrimSpace(e)
+		p, err := parseProxyEntry(e)
+		if err != nil {
+			return nil, fmt.Errorf("entry %q: not an IP address or CIDR: %w", e, err)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func parseProxyEntry(e string) (netip.Prefix, error) {
+	if strings.Contains(e, "%") {
+		return netip.Prefix{}, errors.New("zones are not allowed")
+	}
+	if strings.Contains(e, "/") {
+		p, err := netip.ParsePrefix(e)
+		if err != nil {
+			return netip.Prefix{}, fmt.Errorf("parse prefix: %w", err)
+		}
+		return p.Masked(), nil
+	}
+	a, err := netip.ParseAddr(e)
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("parse address: %w", err)
+	}
+	return netip.PrefixFrom(a, a.BitLen()).Masked(), nil
+}
+
+// UnmarshalYAML reads trusted_proxies as a YAML sequence of strings and
+// parses it with ParseTrustedProxies, so a bad entry fails Load with
+// "trusted_proxies: ..." in the error.
+func (t *TrustedProxies) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.SequenceNode {
+		return fmt.Errorf("line %d: trusted_proxies must be a list of strings", n.Line)
+	}
+	var entries []string
+	if err := n.Decode(&entries); err != nil {
+		return fmt.Errorf("trusted_proxies: %w", err)
+	}
+	parsed, err := ParseTrustedProxies(entries)
+	if err != nil {
+		return fmt.Errorf("trusted_proxies: %w", err)
+	}
+	*t = parsed
+	return nil
+}
+
+// Contains reports whether addr lies in one of the prefixes. An
+// IPv4-mapped IPv6 address (::ffff:192.0.2.1) is matched as its IPv4
+// address, and a zone is ignored. The zero Addr is never contained.
+func (t TrustedProxies) Contains(addr netip.Addr) bool {
+	if !addr.IsValid() {
+		return false
+	}
+	addr = addr.WithZone("").Unmap()
+	for _, p := range t {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // Tools are the external tool paths. "" means look the tool up on PATH.
@@ -63,7 +145,13 @@ func Default() Config {
 
 // Load builds a Config from defaults, then the YAML file at path, then
 // DOWNSTREAM_* variables from lookupEnv. Empty variables are ignored, so an
-// unset ${VAR} in docker-compose cannot wipe a value from the file. A missing file is only an error when
+// unset ${VAR} in docker-compose cannot wipe a value from the file.
+// DOWNSTREAM_TRUSTED_PROXIES is a comma-separated list that replaces the
+// file's trusted_proxies; items are trimmed and empty items ("a,,b", a
+// trailing comma) are skipped; a value with no items left (",") is ignored
+// like an empty one. trusted_proxies is parsed here, so a bad entry
+// in the file or the variable fails Load with an error that quotes the entry
+// and names its source ("trusted_proxies" or "DOWNSTREAM_TRUSTED_PROXIES"). A missing file is only an error when
 // required is true; an empty path skips the file. Load does not validate; call
 // Validate after applying any command-line overrides.
 func Load(path string, required bool, lookupEnv func(string) (string, bool)) (Config, error) {
@@ -88,7 +176,32 @@ func Load(path string, required bool, lookupEnv func(string) (string, bool)) (Co
 			*field = v
 		}
 	}
+	if err := cfg.applyProxiesEnv(lookupEnv); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+func (c *Config) applyProxiesEnv(lookupEnv func(string) (string, bool)) error {
+	v, ok := lookupEnv("DOWNSTREAM_TRUSTED_PROXIES")
+	if !ok {
+		return nil
+	}
+	var items []string
+	for _, item := range strings.Split(v, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	parsed, err := ParseTrustedProxies(items)
+	if err != nil {
+		return fmt.Errorf("DOWNSTREAM_TRUSTED_PROXIES: %w", err)
+	}
+	c.TrustedProxies = parsed
+	return nil
 }
 
 func (c *Config) readFile(path string, required bool) error {
