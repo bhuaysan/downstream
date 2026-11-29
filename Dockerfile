@@ -37,11 +37,15 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldfl
 # Alpine only has unrar-free / unar, which cannot open every RAR5 set, and a
 # distroless image has no package manager for par2 and 7-Zip. 7zip (7zz) and
 # par2 come from main. ca-certificates is needed for TLS news servers and
-# HTTPS indexers; slim images ship no CA bundle.
+# HTTPS indexers; slim images ship no CA bundle. tini runs as PID 1: it
+# forwards signals to the daemon and reaps orphaned par2/unrar/7z children,
+# which a Go program as PID 1 would leave as zombies. tzdata lets TZ (for
+# example TZ=Europe/Berlin) set the zone of the log times; without TZ it is UTC.
+# The slim base already has tzdata; it is listed so it stays if that changes.
 FROM debian:13.8-slim
 RUN sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
  && apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates par2 unrar 7zip \
+ && apt-get install -y --no-install-recommends ca-certificates par2 unrar 7zip tini tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 1000 downstream \
  && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /data --shell /usr/sbin/nologin downstream \
@@ -59,4 +63,4 @@ ENV DOWNSTREAM_DATA_DIR=/data DOWNSTREAM_LISTEN=:8080
 WORKDIR /data
 VOLUME /data
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/downstream"]
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/downstream"]

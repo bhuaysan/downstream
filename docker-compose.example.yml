@@ -24,6 +24,7 @@ services:
       - ./downloads:/downloads:z
     # environment:
     #   DOWNSTREAM_API_KEY: "<at least 16 characters>"
+    #   TZ: Europe/Berlin  # time zone of the log times; UTC without it
     # Give the daemon time to save its last checkpoint on shutdown
     # (it waits up to 10 s for open requests first).
     stop_grace_period: 30s
