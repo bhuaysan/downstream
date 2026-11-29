@@ -360,6 +360,33 @@ Tasks:
 
 **Done when:** (met 2026-11-28: the third release run was green, `test` in Debian trixie, native amd64 and arm64 builds, manifest and release; the package was public without a manual step, an anonymous registry request for `0.0.1` got 200, and `docker run ghcr.io/bhuaysan/downstream:0.0.1 --version` printed `downstream v0.0.1`; the first two runs failed before anything was pushed, see the fixes above and Later) the items above are ticked and the branch is merged. After the owner pushes `v0.0.1`, the workflow is green, `docker pull ghcr.io/bhuaysan/downstream:0.0.1` works on amd64 and arm64 without a login, and the GitHub release shows the 0.0.1 notes.
 
+## M10: Production hardening and release 0.0.2 (`feat/m10-hardening`)
+Asked for by the owner on 2026-11-29: close the gaps between "works" and "safe to run every day", then ship 0.0.2. Taken from the Later list.
+
+Decisions (2026-11-29):
+- **Login cannot be locked out by slow clients.** `POST /api/session` takes its limiter slot only after the body is decoded, and the request body has a read deadline. The server gets a `ReadTimeout` as a backstop that still allows large NZB uploads; there is no `WriteTimeout`, because SSE streams stay open.
+- **CI** runs on every push and pull request: `make test` and `make lint` in the same `golang:*-trixie` container with `par2`, `unrar` and `7z` as the release test job, plus `make build`. The release workflow reuses that job instead of keeping its own copy.
+- **Init process:** the image installs Debian's `tini` and starts the daemon through it (`ENTRYPOINT ["tini", "--", ...]`), so orphaned tool processes are reaped with `docker run`, Compose and Kubernetes alike. No Go module.
+- **Time zone:** the image ships `tzdata`; `TZ` (for example `Europe/Berlin`) sets the zone for logs. The Compose example shows it, commented out. Without `TZ` it stays UTC.
+- **Shutdown:** on SIGINT/SIGTERM short requests may finish; request contexts are cancelled after a grace period (about 8 s), so the indexer test and the NZB URL fetch end before the 10 s shutdown timeout and the daemon exits with 0. The engine's final checkpoint is unaffected.
+- **Behind a reverse proxy:** a new startup setting `trusted_proxies` in `config.yaml` (`DOWNSTREAM_TRUSTED_PROXIES`, comma-separated IPs or CIDRs, empty by default). Only for a request whose peer address is in that list, `X-Forwarded-Proto: https` marks the session cookie `Secure`. Nothing else is read from forwarded headers. `config.example.yaml`, README "Behind a reverse proxy" and `docs/api.md` describe it.
+- **Engine pause reason survives a restart:** migration `0004` adds the reason to the job row; the engine saves it when it pauses a job on its own and clears it on resume. A job the engine paused before the restart still shows its reason afterwards.
+- **Release 0.0.2** at the end: `CHANGELOG.md` section, the owner pushes `main` and the tag `v0.0.2` as for 0.0.1.
+- **Real-world check by the owner** with real news server and indexer accounts runs alongside (several days, large releases, failover to a block account, restarts mid-download). Blockers it finds go into this milestone; everything else into Later.
+
+Tasks:
+- [ ] Contracts (main): `config` field and env var, migration `0004`, store method stubs, `docs/api.md` (cookie `Secure` rule), `docs/ui-integration.md` if the browser auth notes change
+- [ ] API: limiter slot after decoding, body read deadline on `POST /api/session` (and the unauthenticated setup endpoints), server `ReadTimeout`; drop `loginLimiter.full()`/`fail()` and move their tests to `begin`/`end`; regression test with a slow body that must not block a normal login
+- [ ] API: `trusted_proxies` and `X-Forwarded-Proto` for the cookie's `Secure` flag; table-driven tests (trusted peer with https, trusted peer with http, untrusted peer with https, IPv6, CIDR)
+- [ ] Daemon: shutdown grace period that cancels request contexts before the shutdown timeout; test that a hanging indexer test ends and `run` returns nil
+- [ ] Engine and store: save, load and clear the engine pause reason; test that an engine-paused job keeps its reason across a restart
+- [ ] CI: `.github/workflows/ci.yml` on push and pull request (test, lint, build), reused by `release.yml`; actions pinned to commit SHAs
+- [ ] Image: `tini` and `tzdata` in the runtime stage, `ENTRYPOINT` through `tini`, `TZ` in `docker-compose.example.yml`; `make e2e` checks that `tini` is PID 1 and reaps an orphaned child
+- [ ] Docs: README (reverse proxy, time zone), `config.example.yaml`, `CHANGELOG.md` 0.0.2
+- [ ] Whole-branch review plus one re-review
+
+**Done when:** the items above are ticked and the branch is merged. `make test`, `make lint`, `make build`, `make docker` and `make e2e` are green, and `go list -deps ./cmd/downstream` shows no new module. The CI workflow is green on the branch's first push. Checked on a running daemon: ten slow-body login requests do not stop a normal login; behind a proxy listed in `trusted_proxies` the cookie is `Secure`, from any other peer it is not; `docker stop` during a hanging indexer test exits with 0 within the grace period; an engine-paused job shows its reason after a restart; with `TZ=Europe/Berlin` the log times are local. The daemon log has no password and no `apikey`. After the owner pushes `v0.0.2`, the release workflow is green and `docker run ghcr.io/bhuaysan/downstream:0.0.2 --version` prints `downstream v0.0.2`.
+
 ## Later (not scheduled)
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
 
@@ -368,7 +395,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Engine: the `RetryJob` race fix (history entry read under `e.mu`) has no deterministic test (M3 re-review)
 - Engine: after a restart, a recovery volume finished before the restart also counts as owned by post-processing, so an external deletion of it goes unnoticed (M3 final review fixes)
 - Detect a same-size file replaced while the daemon was stopped (startup checks only the size; M3 engine rework)
-- Engine (M5 T3): `pausedReason` lives in memory only (a column needs a migration), so after a restart an engine-paused job looks user-paused; `RetryStages` does not check that post-processing is wired in; jobs that `failUnloadable` fails again publish `history.added` without `Damaged`; the engine-pause tests rely on a slow fake server catching the download in flight (5/5 and 3/3 green, watch for flakes)
+- Engine (M5 T3): `RetryStages` does not check that post-processing is wired in; jobs that `failUnloadable` fails again publish `history.added` without `Damaged`; the engine-pause tests rely on a slow fake server catching the download in flight (5/5 and 3/3 green, watch for flakes)
 - Damaged flag (M5 review fixes and re-review): a job that ends through `failJob` loses finished bits that were not saved yet, so the saved damaged count can be ahead of the saved bitmap (no effect, the download retry is refused anyway); on the `failJob` path a periodic checkpoint that took its snapshot before a late damaged delivery can save its older count after `FinishJobWithDamage` (`failJob` does not take `ckMu`), so a download retry that cannot help may be offered in that narrow window; damaged counts of untrusted files are saved while their done bits are not (matters only for counting on a later repair retry); no store unit test of its own for `FinishJobWithDamage`; `engine/doc.go` still names `store.FinishJob`; the damaged-flag tests rely on in-order pipelined answers (stable 15/15, timing-dependent by design)
 - Paths (M5 T2, final review): moving `incomplete` leaves the files of failed history jobs in the old folder (a retry downloads again or fails, `deleteFiles` misses them); a job already in post-processing still ends in the old `completed` folder; `freeSpace` runs under `e.mu` and `report()` can show the old folder's free space for about a second; `within` does not resolve symlinks; nested-folder errors always name `completed`; the watch folder is not checked against incomplete and completed; the queue check cleans the old path but the `moved` check does not; `MkdirAll` runs under `cmdMu` without `ctx`; without post-processing a completed job's output stays under `<incomplete>/<dir>`, so delete-with-files always keeps it
 - Status: the ETA counts the bytes of paused jobs (M5 final review)
@@ -403,8 +430,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - M4 final review nits: the grab rate-limit message promises a retry time although grabs set no backoff (`service_grab.go`); a cancelled client request on an indexer test ends as 500 with an ERROR log (`isIndexerOutcome`); `indexer.Caps.Supports`/`HasCategory` are used only by tests and duplicated in `plan.go`; a stored indexer API key cannot be cleared (empty means keep); `docs/api.md` does not mention the 400 for `;` in an indexer URL
 
 ### API, auth and daemon
-- Login (M8 re-review): the limiter slot is taken before the body is read, and the server has no `ReadTimeout`, so 10 slow-body `POST /api/session` requests hold every slot and every login gets 429 without a failure being logged; take the slot after decoding. `loginLimiter.full()`/`fail()` are only used by tests; move those tests to `begin`/`end` and drop both. The mock does not trim the user name and misses C1 control characters; editing the Default category does not close the first-run setup (harmless)
-- Shutdown: `POST /api/indexers/test` (15 s) and the `/api/nzb` URL fetch can outlive the 10 s shutdown timeout in `main.go`, so a SIGTERM during a hanging test exits with an error (M4 final review)
+- Login (M8 re-review): `loginLimiter.full()`/`fail()` are only used by tests; move those tests to `begin`/`end` and drop both. The mock does not trim the user name and misses C1 control characters; editing the Default category does not close the first-run setup (harmless)
 - Auth (M5 final review): `requireAuth` reads only the first `downstream_session` cookie, so a stale one in front shows the login again; the 403 text is inline in `api.go`
 - Server test (M5 T10): only the 400 greeting keeps a saved server's status; a provider that answers 502 at its connection limit still marks the server `unreachable`. The router's 405 is still a bare "method not allowed"
 - Servers: two servers can share a priority (M5 T11)
@@ -442,12 +468,11 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 
 ### Packaging (M6)
 - Container e2e: `freePort` can lose its port to another process before the container binds it; a `go test -timeout` panic skips the cleanup (containers carry the label `downstream-e2e`); the test runs as the host uid, which is 1000 here, so a uid without a passwd entry (HOME=/) is only covered by reasoning; it calls `docker` only (Podman through its docker shim); `VERSION=dev` or a tree that turns dirty between `make docker` and `make e2e` fails the version check without saying why; the pre-commit hook does not lint the `e2e` tag (`make lint` does)
-- Image: no init process (`init: true`), so the daemon is PID 1 and orphaned tool processes are not reaped; no `tzdata`, logs are UTC; `WORKDIR /data` reads a `config.yaml` there silently; an image built with a plain `docker build .` (no `VERSION` build arg) reports `downstream dev`
+- Image: `WORKDIR /data` reads a `config.yaml` there silently; an image built with a plain `docker build .` (no `VERSION` build arg) reports `downstream dev`
 - Build: `web/package.json` has no `packageManager` field, so the pnpm version can drift from the Dockerfile's; `git describe` runs on every `make` call, and a tag with `/` gives an invalid image tag
 - Compose: if `./data` or `./downloads` is missing at the first `compose up`, Docker creates it as root and the daemon cannot write; the README's `mkdir -p` covers it, a clearer startup error would help; rootless Docker and Podman are untested
 
 ### Release (M9)
-- CI for pushes and pull requests: `make test` and `make lint` on GitHub Actions (today only the pre-commit hook and the release workflow run tests)
 - Release workflow (M9 review): "Re-run failed jobs" checks out the tagged commit again, so only failures outside the repo are fixed by a re-run (say so in `docs/releasing.md`); the image has no `org.opencontainers.image.created`/`revision` labels; description, source and license are written both in the Dockerfile and in the workflow annotations; setup-buildx pulls an unpinned `buildkit` image; the first CI run of the suite is the release's test job (`-race` on a slower runner)
 - Post-processing with 7-Zip older than 25 (Ubuntu 24.04 ships 23.01): a zip with symlinks fails the job in `extracting` (`7z` exits 2, "Sub items Errors") instead of being extracted with the links removed; `TestExtractThenCheckTree_MaliciousZip` and `TestProcess_LinksFromArchivesAreRemovedWithAWarning/zip_with_symlinks` fail there. The image ships 25.01, and since 2026-11-28 the release test job runs in Debian trixie with the image's tools. Matters for installs from source on older distributions (M9 first release run)
 - Release binaries: `linux/amd64` and `linux/arm64` tarballs with `SHA256SUMS` on the GitHub release, for installs without Docker (without `par2`, `unrar`, `7z`)
