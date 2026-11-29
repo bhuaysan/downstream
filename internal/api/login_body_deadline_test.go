@@ -16,6 +16,7 @@ package api
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -258,6 +259,22 @@ func TestLoginBodyDeadline(t *testing.T) {
 			name: "setup, headers only", path: "/api/setup/login", pick: pickSetupLogin,
 			partial: ``, after: wantSetupStillOpen,
 		},
+		// Complete JSON, but Content-Length announces more bytes that never
+		// come. The rest of the body is read under the same deadline, so the
+		// request is 408 and does not leave the connection waiting for the
+		// rest without any deadline (review of M10, should-fix 1).
+		{
+			name: "session, right key but more bytes announced", path: "/api/session", pick: pickLogin,
+			partial: loginBody(testKey), after: wantNoLoginFailureRecorded,
+		},
+		{
+			name: "session, wrong key but more bytes announced", path: "/api/session", pick: pickLogin,
+			partial: loginBody("wrong"), after: wantNoLoginFailureRecorded,
+		},
+		{
+			name: "setup, valid input but more bytes announced", path: "/api/setup/login", pick: pickSetupLogin,
+			partial: loginInput("password", loginUser, loginPass), after: wantSetupStillOpen,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -268,8 +285,27 @@ func TestLoginBodyDeadline(t *testing.T) {
 			if got := res.Header.Values("Set-Cookie"); len(got) != 0 {
 				t.Errorf("Set-Cookie = %q on a timed-out body, want none", got)
 			}
+			wantConnClosed(t, conn)
 			tt.after(t, rig)
 		})
+	}
+}
+
+// wantConnClosed checks that the server closed conn after its answer: the
+// next read ends with EOF (or a reset) well before the safety deadline,
+// instead of the server keeping the connection open for the rest of a body.
+func wantConnClosed(t *testing.T, conn net.Conn) {
+	t.Helper()
+	if err := conn.SetReadDeadline(time.Now().Add(bodyWait)); err != nil {
+		t.Fatalf("SetReadDeadline: %v", err)
+	}
+	n, err := conn.Read(make([]byte, 1))
+	if n != 0 || err == nil {
+		t.Fatalf("read after the 408: %d bytes, err %v; want the connection closed", n, err)
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		t.Fatalf("connection still open %v after the 408, want it closed by the server", bodyWait)
 	}
 }
 
@@ -282,6 +318,10 @@ func wantNoLoginFailureRecorded(t *testing.T, rig *bodyRig) {
 	}
 	if got := failuresIn(rig.h.limiter); got != 0 {
 		t.Errorf("%d failures recorded for a body that timed out, want 0", got)
+	}
+	// A normal login right after is let in (and records nothing).
+	if status, body := rig.post("/api/session", loginBody(testKey)); status != http.StatusNoContent {
+		t.Fatalf("normal login after the timeout: status = %d, want 204 (body %q)", status, body)
 	}
 	for i := 1; i <= loginMaxFailures; i++ {
 		if status, body := rig.post("/api/session", loginBody("wrong")); status != http.StatusUnauthorized {

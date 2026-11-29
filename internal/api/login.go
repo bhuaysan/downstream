@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -245,17 +246,17 @@ func (h *handlers) decodeLoginBody(w http.ResponseWriter, r *http.Request, v any
 		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBytes)
-	err := json.NewDecoder(r.Body).Decode(v)
-	if err != nil {
-		var netErr net.Error
-		switch {
-		case isTooLarge(err):
-			writeError(w, http.StatusRequestEntityTooLarge, "The request body is too large.")
-		case errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
-			writeError(w, http.StatusRequestTimeout, msgLoginBodyTimeout)
-		default:
-			writeError(w, http.StatusBadRequest, "The request body is not valid JSON for this route.")
-		}
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		writeLoginBodyError(w, err)
+		return false
+	}
+	// The decoder stops at the closing brace. Read the rest that
+	// Content-Length announces under the same deadline too: otherwise
+	// net/http drains it after the handler with no deadline at all, and a
+	// client that never sends it holds the connection (and a graceful
+	// shutdown) forever.
+	if _, err := io.Copy(io.Discard, r.Body); err != nil {
+		writeLoginBodyError(w, err)
 		return false
 	}
 	// The body is read; an expired deadline must not hit a later background
@@ -264,6 +265,20 @@ func (h *handlers) decodeLoginBody(w http.ResponseWriter, r *http.Request, v any
 		h.log.Warn("clear login body deadline", "err", err)
 	}
 	return true
+}
+
+// writeLoginBodyError answers a failed read of a login body: 413 too large,
+// 408 msgLoginBodyTimeout on a missed read deadline, else 400.
+func writeLoginBodyError(w http.ResponseWriter, err error) {
+	var netErr net.Error
+	switch {
+	case isTooLarge(err):
+		writeError(w, http.StatusRequestEntityTooLarge, "The request body is too large.")
+	case errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()):
+		writeError(w, http.StatusRequestTimeout, msgLoginBodyTimeout)
+	default:
+		writeError(w, http.StatusBadRequest, "The request body is not valid JSON for this route.")
+	}
 }
 
 // prepareLogin validates a decoded login write. It answers the error itself
