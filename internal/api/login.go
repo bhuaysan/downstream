@@ -191,7 +191,7 @@ func (h *handlers) setSessionCookie(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err //nolint:wrapcheck // wrapped by the store
 	}
-	http.SetCookie(w, sessionCookie(r, newSessionValue(sessionKey(secret, h.deps.APIKey), time.Now()),
+	http.SetCookie(w, sessionCookie(secureRequest(r, h.deps.TrustedProxies), newSessionValue(sessionKey(secret, h.deps.APIKey), time.Now()),
 		int(sessionLifetime/time.Second)))
 	return nil
 }
