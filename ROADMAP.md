@@ -382,8 +382,8 @@ Tasks:
 - [x] Engine and store: save, load and clear the engine pause reason; test that an engine-paused job keeps its reason across a restart
 - [x] CI: `.github/workflows/ci.yml` on push and pull request (test, lint, build), reused by `release.yml`; actions pinned to commit SHAs
 - [x] Image: `tini` and `tzdata` in the runtime stage, `ENTRYPOINT` through `tini`, `TZ` in `docker-compose.example.yml`; `make e2e` checks that `tini` is PID 1 and reaps an orphaned child
-- [ ] Docs: README (reverse proxy, time zone), `config.example.yaml`, `CHANGELOG.md` 0.0.2
-- [ ] Whole-branch review plus one re-review
+- [x] Docs: README (reverse proxy, time zone), `config.example.yaml`, `CHANGELOG.md` 0.0.2
+- [x] Whole-branch review plus one re-review (2026-11-29: no blockers; fixed the login body drain under the deadline, force-close after the shutdown timeout, IPv4-mapped proxy entries and doc nits; re-review ready to merge, its two non-blockers are under Later)
 
 **Done when:** the items above are ticked and the branch is merged. `make test`, `make lint`, `make build`, `make docker` and `make e2e` are green, and `go list -deps ./cmd/downstream` shows no new module. The CI workflow is green on the branch's first push. Checked on a running daemon: ten slow-body login requests do not stop a normal login; behind a proxy listed in `trusted_proxies` the cookie is `Secure`, from any other peer it is not; `docker stop` during a hanging indexer test exits with 0 within the grace period; an engine-paused job shows its reason after a restart; with `TZ=Europe/Berlin` the log times are local. The daemon log has no password and no `apikey`. After the owner pushes `v0.0.2`, the release workflow is green and `docker run ghcr.io/bhuaysan/downstream:0.0.2 --version` prints `downstream v0.0.2`.
 
@@ -435,6 +435,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Server test (M5 T10): only the 400 greeting keeps a saved server's status; a provider that answers 502 at its connection limit still marks the server `unreachable`. The router's 405 is still a bare "method not allowed"
 - Servers: two servers can share a priority (M5 T11)
 - History: the `damaged_segments` `EXISTS` runs per history row (M5 final review)
+- Shutdown (M10 re-review): after the shutdown timeout `srv.Close()` does not wait for cut handlers, so `run` can close the store while one still finishes (logs an error; such a handler has not written a job yet). `TestRunShutdownClosesStalledUpload` only proves the connection did not stay open 10 s, not that the server closed it (require EOF or reset)
 - Startup log: `listening` reports `data_dir` as configured (`./data`), not the absolute path, so the log does not show where the data actually lives (fix/relative-data-dir review)
 
 ### Web UI
@@ -458,7 +459,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - UI (D2 review): History's `act` compares a stale `openId` after the await, so a finishing retry can close an entry opened meanwhile (`HistoryPage.tsx`); the Add NZB form loses picked files and the link when the sheet closes because the connection dropped (`SheetHost.tsx`); a drop while offline still shows "Drop to add to queue" and then does nothing
 - UI (D2 T10b): `ui/Table.tsx` still says a selected row gets a leading bar; `ui/Dialog.tsx` and `DesignPage.tsx` switch at `sm:`/`md:` instead of 760 px; `shell/useFlight.ts` hard-codes 460 ms and its easing instead of reading `--motion-travel` and `--ease-out`
 - Web unit tests: decide on a test runner (vitest would be a new dev dependency) and test the pure auth/SSE/cache helpers from M5 T4 (`afterProbe`, `isFinished`, `isUnauthorized`, `createAuthStore`)
-- Web build: the JS chunk is 513 kB, over Vite's 500 kB warning (M5 review fixes)
+- Web build: the JS chunk is 568 kB (173 kB gzip, M10), over Vite's 500 kB warning (M5 review fixes)
 - Job detail (M5 T6): no `failedStage` in `JobDetail`, so "Failed while …" uses the last stage in `stages`
 - Queue (M5 T5, T11): no select-all (hurts with 500 jobs); in the windowed list, content above the table that changes height shifts the rendered rows until the next scroll, measured row heights are not reset after a rotation or resize, rows outside the window are missing for Tab, Ctrl+F and screen readers (no `aria-rowcount`), a row scrolled out of view loses checkbox focus and its open menu, and a minor animation-frame cleanup
 - Queue and drawer (M5 T11, T12): "N par2 volumes are held back" still shows on completed jobs; on phones the "held back" badge is hidden while the note above the table still mentions it; the status line keeps the last speed while offline; a 409 when a job moves from extracting to cleaning between click and PATCH says "The job is no longer in the queue."
