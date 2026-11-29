@@ -21,7 +21,7 @@ func (t TrustedProxies) Contains(addr netip.Addr) bool
 
 - `config.yaml` takes a YAML list of IPs or CIDRs. `DOWNSTREAM_TRUSTED_PROXIES` takes a comma-separated list that replaces the file's list. Items are trimmed and empty items are skipped. A value with no items left is ignored, like an empty variable. The default is an empty list.
 - `Load` parses the list. A bad entry fails `Load` with an error that quotes the entry and names `trusted_proxies` or `DOWNSTREAM_TRUSTED_PROXIES`. Entries with a zone (`fe80::1%eth0`) are rejected.
-- Every entry is a masked prefix. A bare IPv4 address becomes a /32 and a bare IPv6 address a /128. `10.0.0.5/8` becomes `10.0.0.0/8`.
+- Every entry is a masked prefix. A bare IPv4 address becomes a /32 and a bare IPv6 address a /128. `10.0.0.5/8` becomes `10.0.0.0/8`. An IPv4-mapped entry is stored in its IPv4 form: `::ffff:10.0.0.1` becomes `10.0.0.1/32` and `::ffff:10.0.0.0/104` becomes `10.0.0.0/8`. A mapped prefix shorter than /96 is rejected with an error that names the entry.
 - `Contains` matches an IPv4-mapped IPv6 address as its IPv4 address and ignores a zone. The zero `Addr` and an empty list never match.
 
 ## Cookie `Secure` rule (API task)
@@ -44,12 +44,12 @@ type Job struct {
 	PauseReason string // "" unless the engine paused the job on its own
 }
 
-func (s *Store) PauseJobWithReason(ctx context.Context, id, reason string) error // stub
+func (s *Store) PauseJobWithReason(ctx context.Context, id, reason string) error
 ```
 
 - `Queue` and `Job` already return `PauseReason`. That part is implemented and tested by `TestMigration0004UpgradesExistingDatabase`.
-- `PauseJobWithReason` sets `state = 'paused'` and `pause_reason = reason` in one statement, so a crash cannot save one without the other. Position, `FailureReason` and `StartedAt` stay as they are. On a job that is already paused it replaces the reason. An empty reason is an error, and an unknown id returns `ErrNotFound`. The stub returns `errors.ErrUnsupported` for now.
-- **Clearing is done by the store in the same statement, never by a separate call.** Every write that moves a job out of paused sets `pause_reason = ''`: `SetJobState` with any state other than paused, finishing into history (`history.go`), and requeueing from history (`postproc.go`). `SetJobState(paused)` for a user's pause leaves the reason unchanged. The Phase B task adds this to those three statements.
+- `PauseJobWithReason` sets `state = 'paused'` and `pause_reason = reason` in one statement, so a crash cannot save one without the other. Position, `FailureReason` and `StartedAt` stay as they are. On a job that is already paused it replaces the reason. An empty reason is an error, and an unknown id returns `ErrNotFound`. It is implemented, together with the clearing below.
+- **Clearing is done by the store in the same statement, never by a separate call.** Every write that moves a job out of paused sets `pause_reason = ''`: `SetJobState` with any state other than paused, finishing into history (`history.go`), and requeueing from history (`postproc.go`). `SetJobState(paused)` for a user's pause leaves the reason unchanged. The engine and store task added this to those three statements.
 - Engine use:
   - When the engine pauses a job on its own (`distrust`), it calls `PauseJobWithReason(ctx, id, j.pausedReason)` instead of `SetJobState(paused)`.
   - A resume needs no extra call, because `SetJobState(queued)` clears the reason.

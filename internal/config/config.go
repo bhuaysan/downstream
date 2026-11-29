@@ -58,8 +58,10 @@ type TrustedProxies []netip.Prefix
 // ParseTrustedProxies parses entries, each an IP address or a CIDR prefix.
 // Surrounding whitespace is trimmed. An empty entry, an address with a zone
 // (fe80::1%eth0) or anything else that is not an address or prefix is an
-// error that quotes the trimmed entry with %q. No entries give a nil list,
-// and an error gives a nil list.
+// error that quotes the trimmed entry with %q. An IPv4-mapped entry
+// (::ffff:10.0.0.1, ::ffff:10.0.0.0/104) is stored in its IPv4 form
+// (10.0.0.1/32, 10.0.0.0/8); a mapped prefix shorter than /96 is an error.
+// No entries give a nil list, and an error gives a nil list.
 func ParseTrustedProxies(entries []string) (TrustedProxies, error) {
 	var out TrustedProxies
 	for _, e := range entries {
@@ -77,18 +79,34 @@ func parseProxyEntry(e string) (netip.Prefix, error) {
 	if strings.Contains(e, "%") {
 		return netip.Prefix{}, errors.New("zones are not allowed")
 	}
+	var p netip.Prefix
 	if strings.Contains(e, "/") {
-		p, err := netip.ParsePrefix(e)
-		if err != nil {
+		var err error
+		if p, err = netip.ParsePrefix(e); err != nil {
 			return netip.Prefix{}, fmt.Errorf("parse prefix: %w", err)
 		}
+	} else {
+		a, err := netip.ParseAddr(e)
+		if err != nil {
+			return netip.Prefix{}, fmt.Errorf("parse address: %w", err)
+		}
+		p = netip.PrefixFrom(a, a.BitLen())
+	}
+	return unmapPrefix(p)
+}
+
+// unmapPrefix turns an IPv4-mapped prefix (::ffff:a.b.c.d/n, n >= 96) into
+// its IPv4 form (a.b.c.d/n-96), because Contains unmaps the peer address and
+// a mapped entry would never match it. A mapped prefix shorter than /96 also
+// covers non-mapped IPv6 addresses and is refused. The result is masked.
+func unmapPrefix(p netip.Prefix) (netip.Prefix, error) {
+	if !p.Addr().Is4In6() {
 		return p.Masked(), nil
 	}
-	a, err := netip.ParseAddr(e)
-	if err != nil {
-		return netip.Prefix{}, fmt.Errorf("parse address: %w", err)
+	if p.Bits() < 96 {
+		return netip.Prefix{}, errors.New("an IPv4-mapped prefix needs at least /96; write it as an IPv4 CIDR")
 	}
-	return netip.PrefixFrom(a, a.BitLen()).Masked(), nil
+	return netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96).Masked(), nil
 }
 
 // UnmarshalYAML reads trusted_proxies as a YAML sequence of strings and

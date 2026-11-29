@@ -68,6 +68,15 @@ func TestParseTrustedProxies(t *testing.T) {
 		{name: "octet out of range", in: []string{"10.0.0.256"}, wantErr: "10.0.0.256", quote: "10.0.0.256"},
 		{name: "bad entry among good ones", in: []string{"10.0.0.1", "bogus", "::1"}, wantErr: "bogus", quote: "bogus"},
 		{name: "empty entry among good ones", in: []string{"10.0.0.1", "", "::1"}, wantErr: `""`},
+
+		// "An IPv4-mapped entry (::ffff:10.0.0.1) is stored in its IPv4 form; a
+		// mapped prefix shorter than /96 is an error."
+		{name: "mapped address becomes ipv4 /32", in: []string{"::ffff:10.0.0.1"}, want: prefixes("10.0.0.1/32")},
+		{name: "mapped /128 becomes ipv4 /32", in: []string{"::ffff:10.0.0.1/128"}, want: prefixes("10.0.0.1/32")},
+		{name: "mapped /104 becomes ipv4 /8", in: []string{"::ffff:10.0.0.0/104"}, want: prefixes("10.0.0.0/8")},
+		{name: "mapped /96 becomes ipv4 /0", in: []string{"::ffff:0.0.0.0/96"}, want: prefixes("0.0.0.0/0")},
+		{name: "mapped prefix with host bits is masked", in: []string{"::ffff:10.1.2.3/112"}, want: prefixes("10.1.0.0/16")},
+		{name: "mapped prefix shorter than /96 is an error", in: []string{"::ffff:0.0.0.0/95"}, wantErr: "::ffff:0.0.0.0/95", quote: "::ffff:0.0.0.0/95"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -314,6 +323,34 @@ func TestLoadTrustedProxies(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got.TrustedProxies, tt.want) {
 				t.Errorf("Load().TrustedProxies = %#v, want %#v", got.TrustedProxies, tt.want)
+			}
+		})
+	}
+}
+
+// A mapped entry is normalised at parse time, so a plain IPv4 peer and the
+// same peer in IPv4-mapped form both match it.
+func TestTrustedProxiesMappedEntryMatchesBothPeerForms(t *testing.T) {
+	tests := []struct {
+		entry string
+		peers []string
+	}{
+		{entry: "::ffff:10.0.0.1", peers: []string{"10.0.0.1", "::ffff:10.0.0.1"}},
+		{entry: "::ffff:10.0.0.0/104", peers: []string{"10.9.8.7", "::ffff:10.9.8.7"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.entry, func(t *testing.T) {
+			list, err := ParseTrustedProxies([]string{tt.entry})
+			if err != nil {
+				t.Fatalf("ParseTrustedProxies(%q): %v", tt.entry, err)
+			}
+			for _, peer := range tt.peers {
+				if !list.Contains(netip.MustParseAddr(peer)) {
+					t.Errorf("Contains(%s) = false for entry %q, want true", peer, tt.entry)
+				}
+			}
+			if list.Contains(netip.MustParseAddr("192.0.2.1")) {
+				t.Errorf("Contains(192.0.2.1) = true for entry %q, want false", tt.entry)
 			}
 		})
 	}
