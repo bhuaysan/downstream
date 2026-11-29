@@ -114,6 +114,7 @@ Servers, indexers, categories and download folders are stored in the database (`
 | `data_dir` | `DOWNSTREAM_DATA_DIR` | `./data` | Database, API key, default download folders |
 | `api_key` | `DOWNSTREAM_API_KEY` | generated in `<data dir>/api_key` | At least 16 characters, no whitespace |
 | `log_level` | `DOWNSTREAM_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `trusted_proxies` | `DOWNSTREAM_TRUSTED_PROXIES` | empty | Reverse proxies (IPs or CIDRs) whose `X-Forwarded-Proto` is trusted; see [Behind a reverse proxy](#behind-a-reverse-proxy). The variable is comma-separated |
 | `tools.par2` | `DOWNSTREAM_PAR2` | `par2` on `PATH` | Path of par2 |
 | `tools.unrar` | `DOWNSTREAM_UNRAR` | `unrar` on `PATH` | Path of unrar |
 | `tools.sevenzip` | `DOWNSTREAM_7Z` | `7z`, then `7zz` on `PATH` | Path of 7-Zip |
@@ -131,7 +132,51 @@ Downstream does not terminate TLS. If you put nginx or Caddy in front of it:
 
 - Pass the original `Host` header (`proxy_set_header Host $host;` in nginx; Caddy's `reverse_proxy` does it by default). Downstream blocks writes from other websites. Browsers that send `Sec-Fetch-Site` (current browsers over HTTPS) are checked by that header alone. For browsers that don't send it, Downstream compares `Origin` with `Host`, so with a rewritten `Host` their saves in the UI fail with 403.
 - Live updates use server-sent events on `/api/events`. Downstream sends `X-Accel-Buffering: no`, so nginx does not buffer them; with another proxy, make sure it does not buffer that path either.
-- Downstream does not read `X-Forwarded-Proto`, so behind a proxy the session cookie is not marked `Secure`, and a browser would also send it over plain HTTP. Serve the proxy host over HTTPS only: redirect HTTP to HTTPS and turn on HSTS.
+- Tell Downstream which address the proxy has, so the session cookie gets the `Secure` flag (see below).
+- Serve the proxy host over HTTPS only: redirect HTTP to HTTPS and turn on HSTS.
+
+### Secure session cookie
+
+Downstream marks the session cookie `Secure` only when it knows the browser used HTTPS. Behind a proxy it learns that from `X-Forwarded-Proto: https`, and it believes that header only from an address in `trusted_proxies`. Without that setting the cookie is not `Secure`, and a browser would also send it over plain HTTP.
+
+1. Set `trusted_proxies` to the proxy's address as Downstream sees it: the TCP peer of the connection, not the public address of your server. Trust only the proxy. Don't use a wide range like `172.16.0.0/12`: connections to a published port arrive from the Docker bridge's gateway address, so that range would trust every client in your LAN too.
+
+   With Compose, add both to your file and put the proxy and Downstream on a network with a fixed subnet and give the proxy a fixed address:
+
+   ```yaml
+   services:
+     proxy:
+       networks:
+         web:
+           ipv4_address: 172.30.0.10
+     downstream:
+       environment:
+         DOWNSTREAM_TRUSTED_PROXIES: "172.30.0.10"
+       networks: [web]
+   networks:
+     web:
+       ipam:
+         config:
+           - subnet: 172.30.0.0/24
+   ```
+
+   `DOWNSTREAM_TRUSTED_PROXIES` takes a comma-separated list and replaces `trusted_proxies` from `config.yaml`. Trusting the whole subnet (`172.30.0.0/24`) is fine only if Downstream's port is not published, since the subnet also contains its gateway.
+
+2. Have the proxy send `X-Forwarded-Proto: https`. Caddy's `reverse_proxy` does this by default. In nginx:
+
+   ```nginx
+   location / {
+       proxy_pass http://downstream:8080;
+       proxy_set_header Host $host;
+       proxy_set_header X-Forwarded-Proto $scheme;
+   }
+   ```
+
+Downstream reads no other forwarded header. `X-Forwarded-For`, `Forwarded` and `X-Real-IP` are ignored, so the client address, the check against writes from other websites and the limit on login attempts all use the address of the TCP connection, which behind a proxy is the proxy itself. A request from an address outside `trusted_proxies` never gets a `Secure` cookie from the header, whatever it sends. The exact rule is in [docs/api.md](docs/api.md), "Session".
+
+## Time zone
+
+Log times are in UTC unless you set `TZ`. The image includes the time zone database, so set `TZ` to a zone name such as `Europe/Berlin` in the service's `environment`. The Compose example has a commented `TZ` line for this.
 
 ## Development
 

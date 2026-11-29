@@ -1,0 +1,84 @@
+# CI: make test, make lint and make build on every branch push and pull
+# request. release.yml calls this workflow before it builds the image.
+name: ci
+
+on:
+  push:
+    # Tags are left out: a release tag runs this through release.yml.
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request cancels the older run.
+# Release runs (tags) always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Same Go and Debian as the image's build stage, with the same par2, unrar
+    # and 7-Zip as the runtime stage, so the tool tests run against the
+    # versions that ship. (Ubuntu's 7-Zip 23.01 refuses zips with symlinks.)
+    container: golang:1.26.10-trixie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install par2, unrar and 7-Zip
+        run: |
+          sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources
+          apt-get update
+          apt-get install -y --no-install-recommends par2 unrar 7zip
+      # The tests do not need the built UI: web/dist/.gitkeep is enough to embed.
+      - run: make test
+
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: golang:1.26.10-trixie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Built with the container's Go, so it understands this Go version.
+      # go install checks the module against the Go checksum database.
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.3
+      # Node and pnpm as in the Dockerfile's web stage.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          package-manager-cache: false
+      - name: Install pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.9.0 --activate
+      - run: make lint
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: golang:1.26.10-trixie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The checkout belongs to another user than the container's root, so git
+      # refuses it, and go build fails to stamp the VCS info into the binary.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+          package-manager-cache: false
+      - name: Install pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.9.0 --activate
+      - run: make build

@@ -37,18 +37,7 @@ const (
 )
 
 func TestContainerDownload(t *testing.T) {
-	docker, err := exec.LookPath("docker")
-	if err != nil {
-		t.Skip("docker is not on PATH")
-	}
-	image := os.Getenv("DOWNSTREAM_E2E_IMAGE")
-	if image == "" {
-		image = "downstream:latest"
-	}
-	if out, err := exec.CommandContext(t.Context(), docker, "image", "inspect", image).CombinedOutput(); err != nil {
-		t.Skipf("image %s is missing (run make docker): %v: %s", image, err, bytes.TrimSpace(out))
-	}
-
+	docker, image := requireImage(t)
 	checkVersion(t, docker, image)
 
 	// The fake news server, on 127.0.0.1 of the host network.
@@ -95,6 +84,24 @@ func TestContainerDownload(t *testing.T) {
 	}
 }
 
+// requireImage returns the docker binary and the image under test, and
+// skips the test when either is missing.
+func requireImage(t *testing.T) (docker, image string) {
+	t.Helper()
+	docker, err := exec.LookPath("docker")
+	if err != nil {
+		t.Skip("docker is not on PATH")
+	}
+	image = os.Getenv("DOWNSTREAM_E2E_IMAGE")
+	if image == "" {
+		image = "downstream:latest"
+	}
+	if out, err := exec.CommandContext(t.Context(), docker, "image", "inspect", image).CombinedOutput(); err != nil {
+		t.Skipf("image %s is missing (run make docker): %v: %s", image, err, bytes.TrimSpace(out))
+	}
+	return docker, image
+}
+
 // checkVersion runs the image with --version.
 func checkVersion(t *testing.T, docker, image string) {
 	t.Helper()
@@ -120,7 +127,9 @@ type container struct {
 	client *http.Client
 }
 
-func startContainer(t *testing.T, docker, image, dataDir string) *container {
+// startContainer starts the image in the background. env holds extra
+// NAME=value pairs for the container's environment.
+func startContainer(t *testing.T, docker, image, dataDir string, env ...string) *container {
 	t.Helper()
 	port := freePort(t)
 	c := &container{
@@ -137,8 +146,11 @@ func startContainer(t *testing.T, docker, image, dataDir string) *container {
 		"-e", "DOWNSTREAM_LISTEN=127.0.0.1:" + strconv.Itoa(port),
 		// :z relabels the dir for SELinux hosts; it is a no-op elsewhere.
 		"-v", dataDir + ":" + containerData + ":z",
-		image,
 	}
+	for _, e := range env {
+		args = append(args, "-e", e)
+	}
+	args = append(args, image)
 	out, err := exec.CommandContext(t.Context(), docker, args...).CombinedOutput()
 	// Registered before checking err: a failed run can still leave a
 	// created container behind.

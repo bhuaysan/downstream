@@ -1,4 +1,4 @@
-# Release: on a pushed tag vX.Y.Z, test, publish the multi-arch image to
+# Release: on a pushed tag vX.Y.Z, run CI (ci.yml), publish the multi-arch image to
 # ghcr.io/bhuaysan/downstream and create the GitHub release from CHANGELOG.md.
 # Steps for the maintainer are in docs/releasing.md.
 name: release
@@ -17,35 +17,30 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  test:
+  # make test, make lint and make build, as on every push.
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  # The changelog must have a section for this tag, or the release job fails late.
+  changelog:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    # Same Go and Debian as the image's build stage, with the same par2, unrar
-    # and 7-Zip as the runtime stage, so the tool tests run against the
-    # versions that ship. (Ubuntu's 7-Zip 23.01 refuses zips with symlinks.)
-    container: golang:1.26.10-trixie
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The changelog must have a section for this tag, or the release job fails late.
       - name: Check CHANGELOG.md
         run: grep -qF "## [${GITHUB_REF_NAME#v}]" CHANGELOG.md
-      - name: Install par2, unrar and 7-Zip
-        run: |
-          sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources
-          apt-get update
-          apt-get install -y --no-install-recommends par2 unrar 7zip
-      # The tests do not need the built UI: web/dist/.gitkeep is enough to embed.
-      - run: make test
 
   # Each platform builds on its own native runner and pushes by digest; the
   # manifest job joins them under the version tags. Emulated arm64 builds
   # (QEMU) broke apt on the hosted runners ("getline: Cannot allocate memory").
   image:
-    needs: test
+    needs: [ci, changelog]
     strategy:
       matrix:
         include:

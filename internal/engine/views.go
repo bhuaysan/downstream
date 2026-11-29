@@ -149,6 +149,7 @@ func jobViewOf(rec store.Job) JobView {
 		TotalArticles:   rec.TotalArticles,
 		Source:          rec.Source,
 		AddedAt:         rec.AddedAt,
+		PausedReason:    rec.PauseReason,
 	}
 }
 

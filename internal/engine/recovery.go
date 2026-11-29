@@ -113,7 +113,7 @@ func (e *Engine) distrust(ctx context.Context, j *job, f *jobFile, why string) {
 	}
 	// The pause holds in memory even when saving it fails: the job keeps
 	// out of checkpoints, and a restart checks its files on disk.
-	if err := e.deps.Store.SetJobState(ctx, j.rec.ID, store.StatePaused, ""); err != nil {
+	if err := e.deps.Store.PauseJobWithReason(ctx, j.rec.ID, j.pausedReason); err != nil {
 		e.log.ErrorContext(ctx, "save job state", "job", j.rec.ID, "err", err)
 	}
 	j.rec.State = store.StatePaused

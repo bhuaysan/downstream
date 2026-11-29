@@ -29,8 +29,14 @@ import (
 	"downstream/web"
 )
 
-// shutdownTimeout bounds how long open requests may take after SIGINT/SIGTERM.
+// shutdownTimeout bounds how long open requests may take after SIGINT/SIGTERM;
+// connections still open then are closed.
 const shutdownTimeout = 10 * time.Second
+
+// requestGrace is how long requests may keep running after SIGINT/SIGTERM.
+// After that their contexts are cancelled, so long handlers (indexer test,
+// NZB URL fetch) end before shutdownTimeout and run returns nil.
+const requestGrace = 8 * time.Second
 
 // dbFile is the SQLite database in the data dir.
 const dbFile = "downstream.db"
@@ -46,7 +52,7 @@ var errVersion = errors.New("version requested")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr)
+	err := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr, requestGrace, shutdownTimeout)
 	stop()
 	if errors.Is(err, flag.ErrHelp) {
 		return
@@ -59,8 +65,10 @@ func main() {
 
 // run starts the daemon and blocks until ctx is cancelled and the server has
 // shut down, or until startup fails. With --version it prints the version to
-// out and returns nil.
-func run(ctx context.Context, args []string, lookupEnv func(string) (string, bool), out, logOut io.Writer) error {
+// out and returns nil. After ctx is cancelled, open requests may run for grace
+// before their contexts are cancelled; connections still open after timeout
+// are closed (main passes requestGrace and shutdownTimeout).
+func run(ctx context.Context, args []string, lookupEnv func(string) (string, bool), out, logOut io.Writer, grace, timeout time.Duration) error {
 	cfg, err := loadConfig(args, lookupEnv, logOut)
 	if errors.Is(err, errVersion) {
 		if _, err := fmt.Fprintf(out, "downstream %s\n", version); err != nil {
@@ -122,6 +130,11 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		return fmt.Errorf("web UI: %w", err)
 	}
 
+	// Request contexts ignore the signal so requests can finish, but are
+	// cancelled once the grace period after the signal has passed.
+	requestCtx, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelRequests()
+
 	srv := &http.Server{
 		Handler: api.NewRouter(api.Deps{
 			Logger: logger,
@@ -131,12 +144,25 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 			Store:  db,
 			Search: searcher,
 			Tools:  tools.Status(),
+
+			TrustedProxies: cfg.TrustedProxies,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(logHandler, slog.LevelWarn),
-		// Requests must not see the signal: Shutdown lets them finish.
-		BaseContext: func(net.Listener) context.Context { return context.WithoutCancel(ctx) },
+		// Backstop against slow-body clients (login limiter decision, ROADMAP
+		// M10). The largest body is an NZB upload capped at 100 MiB
+		// (maxUploadBytes in internal/api/handlers.go), which 5 min still
+		// allows at ~350 KB/s. It does not end long-lived SSE responses:
+		// net/http clears the read deadline when it starts its background
+		// read after the request body (connReader.startBackgroundRead), so
+		// the handler's context stays live past it
+		// (TestEventsStreamOutlivesReadTimeout). No WriteTimeout, because SSE
+		// streams stay open.
+		ReadTimeout: 5 * time.Minute,
+		ErrorLog:    slog.NewLogLogger(logHandler, slog.LevelWarn),
+		// Requests must not see the signal: Shutdown lets them finish. They are
+		// cancelled via cancelRequests after the grace period.
+		BaseContext: func(net.Listener) context.Context { return requestCtx },
 	}
 
 	var lc net.ListenConfig
@@ -171,10 +197,25 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	g.Go(func() error {
 		<-gctx.Done()
 		logger.InfoContext(ctx, "shutting down")
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		timer := time.AfterFunc(grace, cancelRequests)
+		defer timer.Stop()
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shut down http server: %w", err)
+		err := srv.Shutdown(shutdownCtx)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			if err != nil {
+				return fmt.Errorf("shut down http server: %w", err)
+			}
+			return nil
+		}
+		// Cancelled request contexts do not unblock a handler that waits for
+		// a stalled request body (a slow upload), so Shutdown would wait for it
+		// until ReadTimeout. Cut those connections: the client gets no answer,
+		// but the daemon exits cleanly, and the engine's final checkpoint runs
+		// in its own goroutine regardless.
+		logger.WarnContext(ctx, "closed connections still open after the shutdown timeout; their requests were cut", "timeout", timeout)
+		if err := srv.Close(); err != nil {
+			return fmt.Errorf("close http server: %w", err)
 		}
 		return nil
 	})

@@ -7,10 +7,12 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
 
+	"downstream/internal/config"
 	"downstream/internal/store"
 )
 
@@ -29,8 +31,9 @@ import (
 // before now (and at most one minute in the future).
 //
 // Cookie: name downstream_session, Path=/api, HttpOnly, SameSite=Strict,
-// Max-Age 30 days (not extended by use), Secure when the request came in
-// over TLS.
+// Max-Age 30 days (not extended by use), Secure when the request
+// came in over TLS or via a trusted proxy that reports https (see
+// secureRequest).
 const (
 	sessionCookieKey  = "downstream_session"
 	sessionCookiePath = "/api"
@@ -85,7 +88,24 @@ func validSession(key, value string, now time.Time) bool {
 	return age >= -sessionMaxSkew && age <= sessionLifetime
 }
 
-func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
+// secureRequest reports whether the session cookie gets the Secure flag
+// (docs/api.md, "Secure flag"): the request arrived over TLS, or its TCP
+// peer is a trusted proxy and sent exactly one X-Forwarded-Proto header
+// equal to https. No other forwarded header is read.
+func secureRequest(r *http.Request, trusted config.TrustedProxies) bool {
+	if r.TLS != nil {
+		return true
+	}
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil || !trusted.Contains(peer.Addr()) {
+		return false
+	}
+	v := r.Header.Values("X-Forwarded-Proto")
+	return len(v) == 1 && strings.EqualFold(strings.TrimSpace(v[0]), "https")
+}
+
+// sessionCookie builds the session cookie; secure comes from secureRequest.
+func sessionCookie(secure bool, value string, maxAge int) *http.Cookie {
 	return &http.Cookie{
 		Name:     sessionCookieKey,
 		Value:    value,
@@ -93,7 +113,7 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode,
-		Secure:   r.TLS != nil,
+		Secure:   secure,
 	}
 }
 
@@ -102,22 +122,18 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 // mode, the pair only in mode password. Success is 204 and a fresh session
 // cookie. A wrong key is 401 loginRejectedMessage, a wrong pair (or a pair
 // in another mode) 401 msgLoginWrongPassword; both count as a failure in
-// the limiter, and while it is full every attempt is 429 without checking
-// anything. Neither or both kinds is 400, bad JSON too. Nothing of the
-// body is logged.
+// the limiter, and while it is full every well-formed attempt is 429 without
+// checking anything. The body is read and checked first: neither or both
+// kinds is 400, bad JSON too (413 when too large), and a body not in within
+// loginBodyTimeout is 408; none of these touch the limiter or hold a slot.
+// Nothing of the body is logged.
 func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
-	if !h.limiter.begin() {
-		writeError(w, http.StatusTooManyRequests, msgLoginTooMany)
-		return
-	}
-	failed := false
-	defer func() { h.limiter.end(failed) }()
 	var body struct {
 		Username *string `json:"username"`
 		Password *string `json:"password"`
 		APIKey   *string `json:"apiKey"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !h.decodeLoginBody(w, r, &body) {
 		return
 	}
 	hasKey := body.APIKey != nil && *body.APIKey != ""
@@ -126,6 +142,12 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, msgLoginBadBody)
 		return
 	}
+	if !h.limiter.begin() {
+		writeError(w, http.StatusTooManyRequests, msgLoginTooMany)
+		return
+	}
+	failed := false
+	defer func() { h.limiter.end(failed) }()
 	var ok bool
 	msg := loginRejectedMessage
 	if hasKey {
@@ -187,6 +209,6 @@ func (h *handlers) getSession(w http.ResponseWriter, _ *http.Request) {
 // expires or the API key changes; the cookie is HttpOnly, so only this
 // browser held it.
 func (h *handlers) logout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, sessionCookie(r, "", -1))
+	http.SetCookie(w, sessionCookie(secureRequest(r, h.deps.TrustedProxies), "", -1))
 	w.WriteHeader(http.StatusNoContent)
 }

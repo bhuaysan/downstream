@@ -63,6 +63,10 @@ type Job struct {
 	FailureReason   string
 	FailureOutput   string
 	OutputPath      string
+	// PauseReason is why the engine paused the job on its own, as a plain
+	// sentence for the UI; "" for a job the engine did not pause. It is
+	// only set while State is paused (see PauseJobWithReason).
+	PauseReason string
 }
 
 // NewJob is what CreateJob stores.
@@ -285,19 +289,47 @@ func (s *Store) JobNZB(ctx context.Context, jobID string) ([]byte, error) {
 // when it is not empty. The first change to an active state (downloading,
 // verifying, repairing, extracting, cleaning) sets StartedAt: a retried
 // job may start its run in a post-processing state.
+// Any state other than paused also clears PauseReason in the same
+// statement; paused leaves it unchanged.
 // The store does not check transitions; the engine does.
 func (s *Store) SetJobState(ctx context.Context, id string, state JobState, reason string) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE jobs SET state = ?,
 		 failure_reason = CASE WHEN ? = '' THEN failure_reason ELSE ? END,
+		 pause_reason = CASE WHEN ? = 'paused' THEN pause_reason ELSE '' END,
 		 started_at = CASE WHEN ? IN ('downloading', 'verifying', 'repairing', 'extracting', 'cleaning')
 		   AND started_at IS NULL THEN ? ELSE started_at END
 		 WHERE id = ?`,
-		state, reason, reason, state, formatTime(time.Now()), id)
+		state, reason, reason, state, state, formatTime(time.Now()), id)
 	if err != nil {
 		return fmt.Errorf("set state of job %s: %w", id, err)
 	}
 	return affected(res, "set state of job "+id)
+}
+
+// PauseJobWithReason saves that the engine paused job id on its own: it sets
+// State to paused and PauseReason to reason in one statement, so a crash
+// cannot leave the one without the other. Position, FailureReason and
+// StartedAt stay as they are. It also works on a job that is already paused
+// and then replaces its reason. reason must not be empty (an error); an
+// unknown id returns ErrNotFound.
+//
+// The reason is cleared by the store, never by a separate call: every write
+// that moves the job out of paused (SetJobState with any state other than
+// paused, finishing the job into history, requeueing it from history) sets
+// PauseReason to "" in the same statement. SetJobState(paused) for a user's
+// pause leaves PauseReason unchanged. Queue and Job return PauseReason, so
+// after a restart the engine reads it back from the job row.
+func (s *Store) PauseJobWithReason(ctx context.Context, id, reason string) error {
+	if reason == "" {
+		return fmt.Errorf("pause job %s: empty pause reason", id)
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE jobs SET state = 'paused', pause_reason = ? WHERE id = ?`, reason, id)
+	if err != nil {
+		return fmt.Errorf("pause job %s: %w", id, err)
+	}
+	return affected(res, "pause job "+id)
 }
 
 // MoveJob moves a queued job to position pos (clamped to the queue) and
@@ -371,7 +403,7 @@ func (s *Store) SetFileHeldBack(ctx context.Context, fileID int64, heldBack bool
 
 const jobSelect = `SELECT j.id, j.name, j.dir, c.name, j.state, j.position, j.source, j.password,
 	j.size_bytes, j.done_bytes, j.missing_articles, j.total_articles, j.added_at, j.started_at,
-	j.finished_at, j.failure_reason, j.failure_output, j.output_path
+	j.finished_at, j.failure_reason, j.failure_output, j.output_path, j.pause_reason
 	FROM jobs j JOIN categories c ON c.id = j.category_id`
 
 func scanJob(r rowScanner) (Job, error) {
@@ -381,7 +413,7 @@ func scanJob(r rowScanner) (Job, error) {
 	var started, finished sql.NullString
 	err := r.Scan(&j.ID, &j.Name, &j.Dir, &j.Category, &j.State, &pos, &j.Source, &j.Password,
 		&j.SizeBytes, &j.DoneBytes, &j.MissingArticles, &j.TotalArticles, &added, &started, &finished,
-		&j.FailureReason, &j.FailureOutput, &j.OutputPath)
+		&j.FailureReason, &j.FailureOutput, &j.OutputPath, &j.PauseReason)
 	if err != nil {
 		return Job{}, fmt.Errorf("scan job: %w", err)
 	}

@@ -3,7 +3,8 @@
 #
 # Every setting can also be set with an environment variable, which wins
 # over this file: DOWNSTREAM_LISTEN, DOWNSTREAM_DATA_DIR, DOWNSTREAM_API_KEY,
-# DOWNSTREAM_LOG_LEVEL, DOWNSTREAM_PAR2, DOWNSTREAM_UNRAR, DOWNSTREAM_7Z.
+# DOWNSTREAM_LOG_LEVEL, DOWNSTREAM_PAR2, DOWNSTREAM_UNRAR, DOWNSTREAM_7Z,
+# DOWNSTREAM_TRUSTED_PROXIES (comma-separated).
 # The --data-dir flag wins over both.
 
 # Address the web UI and API listen on.
@@ -25,3 +26,11 @@ tools:
   par2: ""
   unrar: ""
   sevenzip: ""
+
+# Reverse proxies (IPs or CIDRs) whose X-Forwarded-Proto header is trusted.
+# A request from one of these addresses with "X-Forwarded-Proto: https" gets
+# a Secure session cookie. No other forwarded header is read. Leave it empty
+# when the browser talks to Downstream directly.
+# trusted_proxies:
+#   - 127.0.0.1
+#   - 172.16.0.0/12

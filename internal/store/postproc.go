@@ -382,7 +382,7 @@ func (s *Store) RequeueJob(ctx context.Context, jobID string, state JobState) (J
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE jobs SET state = ?, position = (SELECT COALESCE(MAX(position) + 1, 0) FROM jobs),
-			 started_at = NULL, finished_at = NULL, failure_reason = '', failure_output = '', output_path = '' WHERE id = ?`,
+			 pause_reason = '', started_at = NULL, finished_at = NULL, failure_reason = '', failure_output = '', output_path = '' WHERE id = ?`,
 			state, jobID); err != nil {
 			return fmt.Errorf("update job: %w", err)
 		}
