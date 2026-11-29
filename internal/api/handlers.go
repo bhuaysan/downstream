@@ -12,6 +12,10 @@ type handlers struct {
 	log  *slog.Logger
 	// limiter counts failed logins for the whole router.
 	limiter *loginLimiter
+	// bodyTimeout is the read deadline for the body of the unauthenticated
+	// login routes (POST /api/session, POST /api/setup/login); 0 uses
+	// loginBodyTimeout. Tests set a short one.
+	bodyTimeout time.Duration
 	// historyMu keeps a history delete (files, then entry) and a retry
 	// from interleaving: a retry in between would run on deleted files.
 	historyMu sync.Mutex

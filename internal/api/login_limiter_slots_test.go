@@ -45,7 +45,8 @@ func TestLoginLimiterBeginUpToMax(t *testing.T) {
 		{name: "max-1 failures: exactly one", max: 10, failures: 9, tries: 5, want: 1},
 		{name: "5 failures: the other 5", max: 10, failures: 5, tries: 20, want: 5},
 		{name: "max failures: none", max: 10, failures: 10, tries: 3, want: 0},
-		{name: "more failures than max: none", max: 10, failures: 12, tries: 3, want: 0},
+		// "More failures than max" cannot be recorded through begin (it refuses
+		// at max), so that case is covered by TestLoginLimiterStaysFullPastMax.
 		{name: "small limiter", max: 3, tries: 10, want: 3},
 		{name: "limiter of one", max: 1, tries: 4, want: 1},
 	}
@@ -53,7 +54,7 @@ func TestLoginLimiterBeginUpToMax(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			clock := newFakeClock()
 			l := newLoginLimiter(tt.max, time.Minute, clock.Now)
-			failN(l, tt.failures)
+			failN(t, l, tt.failures)
 			if got := beginN(l, tt.tries); got != tt.want {
 				t.Errorf("%d begins after %d failures: %d succeeded, want %d", tt.tries, tt.failures, got, tt.want)
 			}
@@ -71,8 +72,11 @@ func TestLoginLimiterBeginRecordsNothing(t *testing.T) {
 	// 9 failures plus a slot would be full if the slots were failures; they
 	// are not, so ending every slot without a failure leaves a clean limiter.
 	endN(l, 10, false)
-	if l.full() {
-		t.Error("full() after 10 begins that all ended without failure, want nothing recorded")
+	if got := failuresIn(l); got != 0 {
+		t.Errorf("%d failures after 10 begins that all ended without failure, want nothing recorded", got)
+	}
+	if got := inflightOf(l); got != 0 {
+		t.Errorf("%d checks in flight after all slots ended, want 0", got)
 	}
 	if got := beginN(l, 10); got != 10 {
 		t.Errorf("%d of 10 begins succeeded after all slots ended, want all 10", got)
@@ -85,7 +89,7 @@ func TestLoginLimiterEndFalseGivesSlotBack(t *testing.T) {
 	t.Run("with max-1 failures one slot cycles", func(t *testing.T) {
 		clock := newFakeClock()
 		l := newLoginLimiter(10, time.Minute, clock.Now)
-		failN(l, 9)
+		failN(t, l, 9)
 		for i := range 5 {
 			if !l.begin() {
 				t.Fatalf("round %d: begin = false, want true (the slot was given back)", i)
@@ -94,8 +98,8 @@ func TestLoginLimiterEndFalseGivesSlotBack(t *testing.T) {
 				t.Fatalf("round %d: second begin = true while the first still runs", i)
 			}
 			l.end(false)
-			if l.full() {
-				t.Fatalf("round %d: full() = true, end(false) must record nothing", i)
+			if isFull(l) {
+				t.Fatalf("round %d: isFull = true, end(false) must record nothing", i)
 			}
 		}
 	})
@@ -124,8 +128,8 @@ func TestLoginLimiterEndFalseGivesSlotBack(t *testing.T) {
 			}
 			l.end(false)
 		}
-		if l.full() {
-			t.Error("full() after 50 successful logins, want false")
+		if isFull(l) {
+			t.Error("isFull after 50 successful logins, want false")
 		}
 	})
 }
@@ -136,16 +140,16 @@ func TestLoginLimiterEndTrueRecordsFailure(t *testing.T) {
 		clock := newFakeClock()
 		l := newLoginLimiter(10, time.Minute, clock.Now)
 		for i := range 10 {
-			if l.full() {
-				t.Fatalf("full() before failure %d, want false", i)
+			if isFull(l) {
+				t.Fatalf("isFull before failure %d, want false", i)
 			}
 			if !l.begin() {
 				t.Fatalf("begin %d = false, want true", i)
 			}
 			l.end(true)
 		}
-		if !l.full() {
-			t.Error("full() = false after 10 end(true), want true")
+		if !isFull(l) {
+			t.Error("isFull = false after 10 end(true), want true")
 		}
 		if l.begin() {
 			t.Error("begin = true on a full limiter")
@@ -161,8 +165,8 @@ func TestLoginLimiterEndTrueRecordsFailure(t *testing.T) {
 			}
 			l.end(true)
 		}
-		if l.full() {
-			t.Error("full() = true after 9 failures")
+		if isFull(l) {
+			t.Error("isFull = true after 9 failures")
 		}
 		if !l.begin() {
 			t.Error("begin = false after 9 failures, want the tenth check to run")
@@ -199,23 +203,23 @@ func TestLoginLimiterEndTrueRecordsFailure(t *testing.T) {
 		}
 		clock.Advance(50 * time.Second)
 		l.end(true)
-		if !l.full() {
-			t.Fatal("full() = false right after the failure")
+		if !isFull(l) {
+			t.Fatal("isFull = false right after the failure")
 		}
 		clock.Advance(50 * time.Second) // t0+100s: 50s after the failure, 100s after begin
-		if !l.full() {
-			t.Error("full() = false 50s after end(true), want the failure counted from the end")
+		if !isFull(l) {
+			t.Error("isFull = false 50s after end(true), want the failure counted from the end")
 		}
 		clock.Advance(11 * time.Second) // 61s after the failure
-		if l.full() {
-			t.Error("full() = true 61s after end(true), want the failure forgotten")
+		if isFull(l) {
+			t.Error("isFull = true 61s after end(true), want the failure forgotten")
 		}
 		if !l.begin() {
 			t.Error("begin = false after the window, want true")
 		}
 	})
 
-	t.Run("a failure is forgotten after the window like fail()", func(t *testing.T) {
+	t.Run("a failure is forgotten after the window like any other failure", func(t *testing.T) {
 		clock := newFakeClock()
 		l := newLoginLimiter(10, time.Minute, clock.Now)
 		for range 10 {
@@ -242,7 +246,7 @@ func TestLoginLimiterFalseBeginReservesNothing(t *testing.T) {
 	t.Run("refused begins on a limiter with slots in flight", func(t *testing.T) {
 		clock := newFakeClock()
 		l := newLoginLimiter(10, time.Minute, clock.Now)
-		failN(l, 9)
+		failN(t, l, 9)
 		if !l.begin() {
 			t.Fatal("first begin = false")
 		}
@@ -261,7 +265,7 @@ func TestLoginLimiterFalseBeginReservesNothing(t *testing.T) {
 	t.Run("refused begins on a full limiter", func(t *testing.T) {
 		clock := newFakeClock()
 		l := newLoginLimiter(10, time.Minute, clock.Now)
-		failN(l, 10)
+		failN(t, l, 10)
 		if got := beginN(l, 30); got != 0 {
 			t.Fatalf("%d begins succeeded on a full limiter, want 0", got)
 		}
@@ -280,8 +284,11 @@ func TestLoginLimiterFalseBeginReservesNothing(t *testing.T) {
 			t.Fatalf("%d begins succeeded, want 2", got)
 		}
 		endN(l, 2, false)
-		if l.full() {
-			t.Error("full() = true: refused begins must not count as failures (a 429 is no failure)")
+		if got := failuresIn(l); got != 0 {
+			t.Errorf("%d failures recorded: refused begins must not count as failures (a 429 is no failure)", got)
+		}
+		if isFull(l) {
+			t.Error("limiter full after both real slots ended without failure")
 		}
 	})
 }
@@ -290,7 +297,7 @@ func TestLoginLimiterFalseBeginReservesNothing(t *testing.T) {
 func TestLoginLimiterFailuresAndSlotsTogether(t *testing.T) {
 	clock := newFakeClock()
 	l := newLoginLimiter(10, time.Minute, clock.Now)
-	failN(l, 4)
+	failN(t, l, 4)
 	if got := beginN(l, 20); got != 6 {
 		t.Fatalf("%d begins succeeded with 4 failures, want 6", got)
 	}
@@ -300,10 +307,17 @@ func TestLoginLimiterFailuresAndSlotsTogether(t *testing.T) {
 	if got := beginN(l, 20); got != 3 {
 		t.Errorf("%d begins succeeded with 7 failures and nothing in flight, want 3", got)
 	}
-	// Old failures leave the window while slots are in flight.
+	// Old failures leave the window while slots are in flight: the 3 slots
+	// from the last beginN are still held, but the 7 failures are gone.
 	clock.Advance(61 * time.Second)
-	if l.full() {
-		t.Error("full() = true although every failure left the window")
+	if got := failuresIn(l); got != 0 {
+		t.Errorf("%d failures in the window, want 0 once every failure is a window old", got)
+	}
+	if got := inflightOf(l); got != 3 {
+		t.Errorf("%d checks in flight, want the 3 that never ended", got)
+	}
+	if got := beginN(l, 20); got != 7 {
+		t.Errorf("%d begins succeeded with 3 in flight and no failure in the window, want 7", got)
 	}
 }
 
@@ -330,8 +344,11 @@ func TestLoginLimiterBeginConcurrent(t *testing.T) {
 	if got := granted.Load(); got != loginMaxFailures {
 		t.Errorf("%d of %d concurrent begins succeeded, want exactly %d", got, callers, loginMaxFailures)
 	}
-	if l.full() {
-		t.Error("full() = true: slots in flight record no failure")
+	if got := failuresIn(l); got != 0 {
+		t.Errorf("%d failures recorded: slots in flight record no failure", got)
+	}
+	if got := inflightOf(l); got != loginMaxFailures {
+		t.Errorf("%d checks in flight, want %d", got, loginMaxFailures)
 	}
 }
 
@@ -361,8 +378,14 @@ func TestLoginLimiterBeginEndFailConcurrent(t *testing.T) {
 	if got := granted.Load(); got != loginMaxFailures {
 		t.Errorf("%d of %d concurrent logins ran, want exactly %d", got, callers, loginMaxFailures)
 	}
-	if !l.full() {
-		t.Error("full() = false after 10 failed checks")
+	if !isFull(l) {
+		t.Error("limiter not full after 10 failed checks")
+	}
+	if got := failuresIn(l); got != loginMaxFailures {
+		t.Errorf("%d failures recorded, want %d", got, loginMaxFailures)
+	}
+	if got := inflightOf(l); got != 0 {
+		t.Errorf("%d checks still in flight, want 0", got)
 	}
 }
 
@@ -385,8 +408,11 @@ func TestLoginLimiterBeginEndSuccessConcurrent(t *testing.T) {
 	wg.Wait()
 	// Up to 10 checks run at once; more concurrent callers may be refused,
 	// but nothing is recorded and the limiter is free afterwards.
-	if l.full() {
-		t.Error("full() = true after only successful checks")
+	if got := failuresIn(l); got != 0 {
+		t.Errorf("%d failures recorded after only successful checks, want 0", got)
+	}
+	if got := inflightOf(l); got != 0 {
+		t.Errorf("%d checks still in flight, want 0", got)
 	}
 	if got := beginN(l, 20); got != loginMaxFailures {
 		t.Errorf("%d begins succeeded afterwards, want %d (no slot leaked)", got, loginMaxFailures)

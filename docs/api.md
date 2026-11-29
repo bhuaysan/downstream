@@ -21,10 +21,10 @@ Status: **M5 contract**, built; the login (M8) is added. The daemon and the web 
 |---|---|---|---|
 | GET | `/api/health` | | `{"status":"ok"}` (no auth) |
 | GET | `/api/auth` | | `AuthInfo` (no auth) |
-| POST | `/api/session` | `{"username", "password"}` or `{"apiKey"}` | 204 + session cookie; 401 wrong credentials; 429 too many failed logins; 400 bad JSON (no auth) |
+| POST | `/api/session` | `{"username", "password"}` or `{"apiKey"}` | 204 + session cookie; 401 wrong credentials; 429 too many failed logins; 400 bad JSON; 408 body too slow (no auth) |
 | GET | `/api/session` | | 204 when authenticated, else 401 |
 | DELETE | `/api/session` | | 204, clears the cookie (no auth) |
-| POST | `/api/setup/login` | `LoginInput` | 204 + session cookie; 409 when setup is over; 400 invalid input (no auth) |
+| POST | `/api/setup/login` | `LoginInput` | 204 + session cookie; 409 when setup is over; 400 invalid input; 408 body too slow (no auth) |
 | GET | `/api/status` | | `Status` |
 | GET | `/api/tools` | | `ToolStatus[]` (par2, unrar, 7z) |
 
@@ -36,7 +36,8 @@ The web UI cannot send `X-Api-Key` on the event stream, so it logs in once and g
 - User name and password work only in login mode `password`. The user name is compared exactly (after trimming), the password against the stored hash. A wrong pair, or a pair in another mode, is 401 "That user name or password is not right."
 - The API key works in every mode, as the way back in after a forgotten password. A wrong key is 401 "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml."
 - A body with neither, or with both, is 400 "Send a user name and password, or the API key."
-- After 10 failed logins within one minute (counted for the whole daemon, not per address), further `POST /api/session` requests are 429. Logins still being checked count against the 10, so parallel requests cannot get more than 10 guesses into a minute. The answer is "Too many failed logins. Wait a minute and try again." until the oldest failure is a minute old. A 429 does not count as a failure.
+- After 10 failed logins within one minute (counted for the whole daemon, not per address), further `POST /api/session` requests are 429. Logins still being checked count against the 10, so parallel requests cannot get more than 10 guesses into a minute. The answer is "Too many failed logins. Wait a minute and try again." until the oldest failure is a minute old. A 429 does not count as a failure. The body is read and checked first, so a malformed body is 400 (or 413) even then, and only a well-formed login is 429.
+- `POST /api/session` and `POST /api/setup/login` wait at most 5 seconds for the whole request body. A body that is not in by then is 408 "The request body did not arrive in time. Try again." It holds no slot of the failed-login limit and counts as no failure, so slow or stalled clients cannot lock others out.
 
 A successful login answers 204 and sets `downstream_session` (`Path=/api`, `HttpOnly`, `SameSite=Strict`, 30 days, `Secure` as below). `GET /api/session` answers 204 or 401 (always 204 in mode `off`); the UI calls it when the event stream closes, to tell "logged out" from "daemon down". `DELETE /api/session` clears the cookie. Changing the API key or the login settings ends every session; `PUT /api/settings/login` and `POST /api/setup/login` give the browser that sent them a fresh cookie. The web UI shows its own short texts under the login fields ("That user name or password doesn't match.", "That API key doesn't match.").
 
@@ -260,6 +261,7 @@ The web UI shows these strings as they are, so they are copied from the daemon. 
 | 404 | Any other missing id | This no longer exists. Reload and try again. |
 | 404 | Unknown route, with a valid key | There is no such API route. |
 | 405 | Wrong method on a route | method not allowed (still the bare text, not yet a plain sentence) |
+| 408 | `POST /api/session` or `POST /api/setup/login` body not in within 5 s | The request body did not arrive in time. Try again. |
 | 409 | `PATCH /api/queue/{id}` with `paused: true` on a job that is cleaning or finishing | The job is no longer in the queue. |
 | 409 | `DELETE /api/history/{id}` for a job still in the queue | The job is still in the queue. Remove it from the queue instead. |
 | 409 | Retry from a stage the daemon does not offer | This job cannot be retried from that step. Only failed jobs can be retried, and not from a later step than the one that failed. |

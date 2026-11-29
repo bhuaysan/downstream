@@ -239,8 +239,12 @@ func TestSessionLoginLimitSequence(t *testing.T) {
 	}
 	wantJSONError(t, postSession(rig, credsBody(loginUser, loginPass)), http.StatusTooManyRequests, msgLoginTooMany)
 	wantJSONError(t, postSession(rig, loginBody(testKey)), http.StatusTooManyRequests, msgLoginTooMany)
-	// 429 comes before the body is looked at: even bad JSON is 429.
-	wantJSONError(t, postSession(rig, `not json`), http.StatusTooManyRequests, msgLoginTooMany)
+	// M10 decision (ROADMAP, 2026-11-29): the body is read and its shape is
+	// checked BEFORE the limiter is asked, so a slow client cannot hold a
+	// limiter slot while it stalls. A malformed body is therefore 400 even
+	// while the limiter is full; only a well-formed login gets 429 (the cases
+	// above). See login_body_deadline_test.go.
+	wantJSONError(t, postSession(rig, `not json`), http.StatusBadRequest, "")
 }
 
 // Only failed logins count: successes, bad bodies and other requests do not

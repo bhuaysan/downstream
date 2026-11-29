@@ -102,22 +102,18 @@ func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 // mode, the pair only in mode password. Success is 204 and a fresh session
 // cookie. A wrong key is 401 loginRejectedMessage, a wrong pair (or a pair
 // in another mode) 401 msgLoginWrongPassword; both count as a failure in
-// the limiter, and while it is full every attempt is 429 without checking
-// anything. Neither or both kinds is 400, bad JSON too. Nothing of the
-// body is logged.
+// the limiter, and while it is full every well-formed attempt is 429 without
+// checking anything. The body is read and checked first: neither or both
+// kinds is 400, bad JSON too (413 when too large), and a body not in within
+// loginBodyTimeout is 408; none of these touch the limiter or hold a slot.
+// Nothing of the body is logged.
 func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
-	if !h.limiter.begin() {
-		writeError(w, http.StatusTooManyRequests, msgLoginTooMany)
-		return
-	}
-	failed := false
-	defer func() { h.limiter.end(failed) }()
 	var body struct {
 		Username *string `json:"username"`
 		Password *string `json:"password"`
 		APIKey   *string `json:"apiKey"`
 	}
-	if !decodeJSON(w, r, &body) {
+	if !h.decodeLoginBody(w, r, &body) {
 		return
 	}
 	hasKey := body.APIKey != nil && *body.APIKey != ""
@@ -126,6 +122,12 @@ func (h *handlers) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, msgLoginBadBody)
 		return
 	}
+	if !h.limiter.begin() {
+		writeError(w, http.StatusTooManyRequests, msgLoginTooMany)
+		return
+	}
+	failed := false
+	defer func() { h.limiter.end(failed) }()
 	var ok bool
 	msg := loginRejectedMessage
 	if hasKey {
