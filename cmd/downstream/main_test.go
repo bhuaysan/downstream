@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -154,7 +155,9 @@ func TestRunServesAndShutsDown(t *testing.T) {
 	defer cancel()
 	var logs syncBuffer
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs, requestGrace) }()
+	go func() {
+		done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs, requestGrace, shutdownTimeout)
+	}()
 
 	waitHealthy(ctx, t, addr, &logs)
 
@@ -226,7 +229,9 @@ func TestRunShutdownCancelsHangingRequest(t *testing.T) {
 	defer cancel()
 	var logs syncBuffer
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs, grace) }()
+	go func() {
+		done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs, grace, shutdownTimeout)
+	}()
 	waitHealthy(ctx, t, addr, &logs)
 
 	key, err := os.ReadFile(filepath.Join(dataDir, config.APIKeyFile))
@@ -299,7 +304,7 @@ func TestRunShutdownCancelsHangingRequest(t *testing.T) {
 func TestRunVersion(t *testing.T) {
 	dataDir := filepath.Join(t.TempDir(), "data")
 	var out, logs bytes.Buffer
-	if err := run(t.Context(), []string{"--version", "--data-dir", dataDir}, noEnv, &out, &logs, requestGrace); err != nil {
+	if err := run(t.Context(), []string{"--version", "--data-dir", dataDir}, noEnv, &out, &logs, requestGrace, shutdownTimeout); err != nil {
 		t.Fatalf("run(--version) = %v", err)
 	}
 	if want := "downstream " + version + "\n"; out.String() != want {
@@ -310,5 +315,102 @@ func TestRunVersion(t *testing.T) {
 	}
 	if _, err := os.Stat(dataDir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("--version touched the data dir: stat err = %v", err)
+	}
+}
+
+// ROADMAP M10 review: cancelling request contexts does not unblock a
+// handler that is stuck reading a request body, so a client that stalls in
+// the middle of an upload keeps srv.Shutdown waiting. Once the shutdown
+// timeout has passed, run closes the remaining connections, logs a warning
+// and still returns nil.
+func TestRunShutdownClosesStalledUpload(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a real listener")
+	}
+	const grace = 100 * time.Millisecond
+	const timeout = 300 * time.Millisecond
+	const margin = 3 * time.Second
+
+	dataDir := filepath.Join(t.TempDir(), "data")
+	addr := freeAddr(t)
+	env := func(k string) (string, bool) {
+		if k == "DOWNSTREAM_LISTEN" {
+			return addr, true
+		}
+		return "", false
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var logs syncBuffer
+	done := make(chan error, 1)
+	go func() { done <- run(ctx, []string{"--data-dir", dataDir}, env, io.Discard, &logs, grace, timeout) }()
+	waitHealthy(ctx, t, addr, &logs)
+
+	key, err := os.ReadFile(filepath.Join(dataDir, config.APIKeyFile))
+	if err != nil {
+		t.Fatalf("api key file: %v", err)
+	}
+
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	// Expect: 100-continue makes the server answer "100 Continue" when the
+	// handler first reads the body, so the test knows the upload handler is
+	// blocked in its body read before it sends the signal.
+	head := "POST /api/nzb HTTP/1.1\r\n" +
+		"Host: " + addr + "\r\n" +
+		"X-Api-Key: " + strings.TrimSpace(string(key)) + "\r\n" +
+		"Content-Type: multipart/form-data; boundary=xyz\r\n" +
+		"Content-Length: 1048576\r\n" +
+		"Expect: 100-continue\r\n\r\n"
+	if _, err := io.WriteString(conn, head); err != nil {
+		t.Fatal(err)
+	}
+	br := bufio.NewReader(conn)
+	status, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read interim response: %v\nlogs:\n%s", err, logs.String())
+	}
+	if !strings.HasPrefix(status, "HTTP/1.1 100") {
+		t.Fatalf("interim response = %q, want 100 Continue\nlogs:\n%s", status, logs.String())
+	}
+	// Start the body and stall: the handler now waits for the rest.
+	if _, err := io.WriteString(conn, "--xyz\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.nzb\"\r\n\r\n<?xml"); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run() = %v after %v\nlogs:\n%s", err, time.Since(start), logs.String())
+		}
+	case <-time.After(grace + timeout + margin):
+		t.Fatalf("run did not return within %v of the signal\nlogs:\n%s", grace+timeout+margin, logs.String())
+	}
+	if elapsed := time.Since(start); elapsed < timeout/2 {
+		t.Errorf("run returned after %v, before the shutdown timeout of %v could have run out", elapsed, timeout)
+	}
+
+	// The stalled connection was closed by the server.
+	if _, err := io.ReadAll(br); err != nil && !errors.Is(err, net.ErrClosed) {
+		var ne net.Error
+		if errors.As(err, &ne) && ne.Timeout() {
+			t.Errorf("the stalled connection is still open after run returned: %v", err)
+		}
+	}
+	out := logs.String()
+	for _, want := range []string{"level=WARN", "shutdown timeout", "stopped"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("logs missing %q:\n%s", want, out)
+		}
 	}
 }

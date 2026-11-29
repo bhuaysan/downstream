@@ -29,7 +29,8 @@ import (
 	"downstream/web"
 )
 
-// shutdownTimeout bounds how long open requests may take after SIGINT/SIGTERM.
+// shutdownTimeout bounds how long open requests may take after SIGINT/SIGTERM;
+// connections still open then are closed.
 const shutdownTimeout = 10 * time.Second
 
 // requestGrace is how long requests may keep running after SIGINT/SIGTERM.
@@ -51,7 +52,7 @@ var errVersion = errors.New("version requested")
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr, requestGrace)
+	err := run(ctx, os.Args[1:], os.LookupEnv, os.Stdout, os.Stderr, requestGrace, shutdownTimeout)
 	stop()
 	if errors.Is(err, flag.ErrHelp) {
 		return
@@ -65,8 +66,9 @@ func main() {
 // run starts the daemon and blocks until ctx is cancelled and the server has
 // shut down, or until startup fails. With --version it prints the version to
 // out and returns nil. After ctx is cancelled, open requests may run for grace
-// before their contexts are cancelled.
-func run(ctx context.Context, args []string, lookupEnv func(string) (string, bool), out, logOut io.Writer, grace time.Duration) error {
+// before their contexts are cancelled; connections still open after timeout
+// are closed (main passes requestGrace and shutdownTimeout).
+func run(ctx context.Context, args []string, lookupEnv func(string) (string, bool), out, logOut io.Writer, grace, timeout time.Duration) error {
 	cfg, err := loadConfig(args, lookupEnv, logOut)
 	if errors.Is(err, errVersion) {
 		if _, err := fmt.Fprintf(out, "downstream %s\n", version); err != nil {
@@ -197,10 +199,23 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 		logger.InfoContext(ctx, "shutting down")
 		timer := time.AfterFunc(grace, cancelRequests)
 		defer timer.Stop()
-		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		defer cancel()
-		if err := srv.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shut down http server: %w", err)
+		err := srv.Shutdown(shutdownCtx)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			if err != nil {
+				return fmt.Errorf("shut down http server: %w", err)
+			}
+			return nil
+		}
+		// Cancelled request contexts do not unblock a handler that waits for
+		// a stalled request body (a slow upload), so Shutdown would wait for it
+		// until ReadTimeout. Cut those connections: the client gets no answer,
+		// but the daemon exits cleanly, and the engine's final checkpoint runs
+		// in its own goroutine regardless.
+		logger.WarnContext(ctx, "closed connections still open after the shutdown timeout; their requests were cut", "timeout", timeout)
+		if err := srv.Close(); err != nil {
+			return fmt.Errorf("close http server: %w", err)
 		}
 		return nil
 	})
