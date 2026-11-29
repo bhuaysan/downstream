@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -289,6 +290,15 @@ func (e *Engine) loadJob(ctx context.Context, rec store.Job, incomplete string) 
 	j, sj, err := buildJob(ctx, rec, doc, files)
 	if err != nil {
 		return loadedJob{}, fmt.Errorf("%w: %w", ErrJobDamaged, err)
+	}
+	if rec.State == store.StatePaused && rec.PauseReason != "" {
+		// The engine paused this job before the restart. Files missing on
+		// disk were reset above, so the job needs no untrusted mark.
+		j.pausedReason = rec.PauseReason
+		if dir, err := jobPath(incomplete, rec.Dir); err == nil {
+			_, err := os.Stat(dir)
+			j.folderGone = errors.Is(err, fs.ErrNotExist)
+		}
 	}
 	if post != "" && !j.downloaded() {
 		// Its bitmaps say the download is not finished: download first.
