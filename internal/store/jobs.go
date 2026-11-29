@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -290,15 +289,18 @@ func (s *Store) JobNZB(ctx context.Context, jobID string) ([]byte, error) {
 // when it is not empty. The first change to an active state (downloading,
 // verifying, repairing, extracting, cleaning) sets StartedAt: a retried
 // job may start its run in a post-processing state.
+// Any state other than paused also clears PauseReason in the same
+// statement; paused leaves it unchanged.
 // The store does not check transitions; the engine does.
 func (s *Store) SetJobState(ctx context.Context, id string, state JobState, reason string) error {
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE jobs SET state = ?,
 		 failure_reason = CASE WHEN ? = '' THEN failure_reason ELSE ? END,
+		 pause_reason = CASE WHEN ? = 'paused' THEN pause_reason ELSE '' END,
 		 started_at = CASE WHEN ? IN ('downloading', 'verifying', 'repairing', 'extracting', 'cleaning')
 		   AND started_at IS NULL THEN ? ELSE started_at END
 		 WHERE id = ?`,
-		state, reason, reason, state, formatTime(time.Now()), id)
+		state, reason, reason, state, state, formatTime(time.Now()), id)
 	if err != nil {
 		return fmt.Errorf("set state of job %s: %w", id, err)
 	}
@@ -318,11 +320,16 @@ func (s *Store) SetJobState(ctx context.Context, id string, state JobState, reas
 // PauseReason to "" in the same statement. SetJobState(paused) for a user's
 // pause leaves PauseReason unchanged. Queue and Job return PauseReason, so
 // after a restart the engine reads it back from the job row.
-//
-// Contract stub for M10 (docs/m10-contracts.md); the engine and store task
-// implements it.
 func (s *Store) PauseJobWithReason(ctx context.Context, id, reason string) error {
-	return fmt.Errorf("pause job %s: %w", id, errors.ErrUnsupported)
+	if reason == "" {
+		return fmt.Errorf("pause job %s: empty pause reason", id)
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE jobs SET state = 'paused', pause_reason = ? WHERE id = ?`, reason, id)
+	if err != nil {
+		return fmt.Errorf("pause job %s: %w", id, err)
+	}
+	return affected(res, "pause job "+id)
 }
 
 // MoveJob moves a queued job to position pos (clamped to the queue) and

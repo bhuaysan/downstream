@@ -86,7 +86,7 @@ func (s *Store) FinishJobWithDamage(ctx context.Context, h HistoryEntry, files [
 			return ErrConflict
 		}
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE jobs SET state = ?, finished_at = ?, failure_reason = ?, failure_output = ?, output_path = ?,
+			`UPDATE jobs SET pause_reason = '', state = ?, finished_at = ?, failure_reason = ?, failure_output = ?, output_path = ?,
 			 position = NULL, nzb = CASE WHEN ? = 'failed' THEN nzb ELSE NULL END WHERE id = ?`,
 			h.Status, formatTime(h.FinishedAt), h.FailureReason, h.FailureOutput, h.OutputPath,
 			h.Status, h.JobID); err != nil {
