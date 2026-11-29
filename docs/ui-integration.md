@@ -58,7 +58,7 @@ v1.<issued unix seconds>.<base64url(HMAC-SHA256(key = API key, msg = "downstream
 
 **Vite dev proxy.** The browser talks to `http://localhost:5173`; the cookie is host-only for that origin with `Path=/api`, and the proxy forwards it. The proxy must keep the original `Host` (Vite's default, `changeOrigin: false`), so the origin check sees `Origin: http://localhost:5173` and `Host: localhost:5173`. `Sec-Fetch-Site` is `same-origin` anyway. Nothing to change in `vite.config.ts`.
 
-**Behind a reverse proxy with TLS.** The daemon sees plain HTTP, so the cookie lacks `Secure`. It still works; it is only sent over the proxy's HTTPS because the browser only talks HTTPS to it. Trusting `X-Forwarded-Proto` is left out (YAGNI; see open points). `http.CrossOriginProtection` compares `Origin` with `Host`, so the proxy must pass the original `Host` (the nginx/Caddy default for `proxy_pass` with `$host` / Caddy's `reverse_proxy`). M6 documents this.
+**Behind a reverse proxy with TLS.** The daemon sees plain HTTP. Without more setup the cookie lacks `Secure`; it still works, because the browser only talks HTTPS to the proxy. Since M10 the startup setting `trusted_proxies` lists the proxies' addresses: for a request whose TCP peer is in that list, `X-Forwarded-Proto: https` makes the cookie `Secure`. No other forwarded header is read, and from any other peer the header is ignored (rule in [api.md](api.md), "Session"). `http.CrossOriginProtection` compares `Origin` with `Host`, so the proxy must pass the original `Host` (the nginx/Caddy default for `proxy_pass` with `$host` / Caddy's `reverse_proxy`). M6 documents this.
 
 **Brute force.** The generated key has 256 bits; guessing is not practical. A user-chosen key has at least 16 characters. Failed logins are 401 and logged at WARN like every 401, which makes guessing visible. No rate limit in M5 (M8 adds one, below).
 
@@ -163,7 +163,7 @@ Go tasks follow the test-first flow (`test-writer`, then `go-implementer`); new 
 ## Open points for the orchestrator
 
 1. **Session lifetime:** 30 days, fixed. Alternatives: sliding renewal, or "until the browser closes" (no `Max-Age`).
-2. **`Secure` behind a TLS proxy:** the daemon sets `Secure` only for its own TLS. Trusting `X-Forwarded-Proto` would need a trusted-proxy setting; left out.
+2. **`Secure` behind a TLS proxy:** resolved in M10 with the `trusted_proxies` setting (see "Behind a reverse proxy with TLS").
 3. **Changing `incomplete` with jobs in the queue:** proposed 409. Moving the job folders is possible but is engine work with crash cases.
 4. **Large queues:** a virtualised list for 500+ jobs (D1 deferred) without a new dependency means a hand-written windowing component. Decide in T5 whether the plain list is fast enough first.
 5. **D1 deferred items** (drag to reorder, bulk category change, tablet rail): build in M5 or move to "Later"?
