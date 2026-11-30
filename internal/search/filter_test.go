@@ -820,3 +820,46 @@ func TestMatchCombined(t *testing.T) {
 		},
 	})
 }
+
+// docs/search-syntax.md rule 6: an apostrophe inside a word is removed on
+// the query side and on the title side, so grey's finds Greys.
+func TestMatchApostropheInWord(t *testing.T) {
+	runFilterCases(t, []filterCase{
+		{
+			name: "query grey's finds Greys in the title",
+			q:    Parse("grey's", Env{}),
+			r:    filterResult(filterTitle("Greys.Anatomy.S01E05.720p.HDTV-GRP")),
+			want: true,
+		},
+		{
+			name: "query greys finds Grey's in the title",
+			q:    Parse("greys", Env{}),
+			r:    filterResult(filterTitle("Grey's.Anatomy.S01E05.720p.HDTV-GRP")),
+			want: true,
+		},
+		{
+			name: "query grey's finds a curly-apostrophe title",
+			q:    Parse("grey's", Env{}),
+			r:    filterResult(filterTitle("Grey’s.Anatomy.S01E05.720p.HDTV-GRP")),
+			want: true,
+		},
+		{
+			name: "query with a curly apostrophe finds a straight one",
+			q:    Parse("grey’s", Env{}),
+			r:    filterResult(filterTitle("Grey's.Anatomy.S01E05.720p.HDTV-GRP")),
+			want: true,
+		},
+		{
+			name: "a different word does not match",
+			q:    Parse("grey's", Env{}),
+			r:    filterResult(filterTitle("Grey.Matter.S01E05.720p.HDTV-GRP")),
+			want: false,
+		},
+		{
+			name: "excluded grey's drops Greys from the title",
+			q:    Parse("expanse -grey's", Env{}),
+			r:    filterResult(filterTitle("Greys.Anatomy.The.Expanse.S01E05.720p.HDTV-GRP")),
+			want: false,
+		},
+	})
+}
