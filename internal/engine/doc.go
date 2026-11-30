@@ -94,9 +94,11 @@
 // path never reads the store for it. When a booking brings the used amount
 // to the block size, the worker reports the server failed with
 // errQuotaUsedUp: the runner stops its workers and serverDown saves status
-// "quota-used-up" with the used-up warning. The articles in flight at that
-// moment are still delivered, booked and counted, so the used amount
-// overshoots the block by at most what the connections had in flight. Less
+// "quota-used-up" with the used-up warning. Fetches in flight are cancelled
+// by that report and their segments requeued; only deliveries that
+// completed concurrently with the limit booking are still booked and
+// counted, so the used amount overshoots the block by at most what the
+// connections had in flight. Less
 // than 10 % left shows a low warning (at most one warning per server; a
 // login or reachability warning is never replaced). A server whose used
 // amount is at its block size is not started, at Run or in ReloadServers: it
@@ -105,8 +107,14 @@
 // when ReloadServers finds something left (a larger block or a lower used
 // amount, never a passed connection test alone); a changed block size of a
 // running server that has room only updates its numbers and its warning.
-// The first delivered segment of a runner started from status
-// "quota-used-up" saves status "ok".
+// ReloadServers also restarts a runner whose in-memory block was used up
+// before the reload and has room after it, even when the runner has not
+// reported the limit yet (r.quotaUsedUp): the reload then wins the race
+// without breaking the rule below. It saves status "ok" for every
+// used-up server it starts again, after it stopped the old runner, so a
+// late quota-used-up save cannot land after it. The first delivered
+// segment of a runner started from status "quota-used-up" (Run) saves
+// status "ok" too.
 //
 // A segment starts in the best tier that has a usable server. On 430 (or a
 // body that is not usable yEnc) the server is added to the segment's tried
@@ -259,7 +267,10 @@
 // The same SaveProgress call adds the delivered bytes to the server_usage
 // rows (booked at the day of the checkpoint, Progress.At) and to the
 // used amount of each server with a block; a crash loses at most the last
-// interval of it, and the in-memory amount of a block can run ahead of the
+// interval of it. The unsaved usage of a job that leaves the queue first
+// (deleted, failed, finished) moves to the engine's pending usage (unlink),
+// which the next checkpoint saves; a failed checkpoint puts it back there
+// (restoreUsage). The in-memory amount of a block can run ahead of the
 // stored one by the articles in flight when a block is used up.
 // One exception: a job that is held (DeleteJob, ResumeJob) when the engine
 // stops is left out of the final checkpoint, so its bits since the last

@@ -191,6 +191,7 @@ func (e *Engine) serverDown(ctx context.Context, srv store.Server, state serverS
 	// job, and its end must not be visible before the reason.
 	// The block size may have changed since the runner started.
 	e.mu.Lock()
+	srv.QuotaBytes = 0 // a removed block gives no login hint
 	if b, ok := e.blocks[srv.ID]; ok {
 		srv.QuotaBytes = b.srv.QuotaBytes
 	}

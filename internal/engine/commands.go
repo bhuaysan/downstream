@@ -497,7 +497,8 @@ func (e *Engine) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error 
 // "ok" (a passed connection test) is reset the same way, except one whose
 // block is used up: that one restarts only when the block has room again.
 // A server whose block is used up is not started (docs/block-accounts.md
-// "Back in use"). Call it after every server change.
+// "Back in use"); one that is started again with room is saved as "ok" at
+// once. Call it after every server change.
 func (e *Engine) ReloadServers(ctx context.Context) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
@@ -522,6 +523,12 @@ func (e *Engine) ReloadServers(ctx context.Context) error {
 		return fmt.Errorf("reload servers: %w", err)
 	}
 	unsaved := e.unsavedUsageLocked()
+	// A block that was used up in memory before this reload: its runner
+	// may not have reported it yet (r.quotaUsedUp), so it is read here.
+	wasUsedUp := map[string]bool{}
+	for id, b := range e.blocks {
+		wasUsedUp[id] = quotaUsedUp(b.srv.QuotaBytes, b.used)
+	}
 	e.setBlocksLocked(servers, unsaved)
 	active, left := splitUsedUp(servers, unsaved)
 	want := make(map[string]store.Server, len(active))
@@ -529,16 +536,24 @@ func (e *Engine) ReloadServers(ctx context.Context) error {
 		want[s.ID] = s
 	}
 	var stale []*runner
-	var changed []string
+	var changed, toppedUp []string
 	for id, r := range e.runners {
 		s, ok := want[id]
 		switch {
 		case !ok: // removed, disabled or used up
 			stale = append(stale, r)
 		case keyOf(s) != keyOf(r.srv),
-			r.quotaUsedUp,                          // the block has room again
+			r.quotaUsedUp || wasUsedUp[id],         // the block has room again
 			r.failed && s.Status == store.ServerOK: // a connection test passed since
 			stale, changed = append(stale, r), append(changed, id)
+			if r.quotaUsedUp || wasUsedUp[id] {
+				toppedUp = append(toppedUp, id)
+			}
+		}
+	}
+	for _, s := range active { // not started at the limit, or stopped by it
+		if s.Status == store.ServerQuotaUsedUp && !slices.Contains(toppedUp, s.ID) {
+			toppedUp = append(toppedUp, s.ID)
 		}
 	}
 	e.mu.Unlock()
@@ -556,6 +571,9 @@ func (e *Engine) ReloadServers(ctx context.Context) error {
 		return m
 	})
 	e.markUsedUp(ctx, left)
+	// The old runners are stopped, so no quota-used-up save can land after
+	// this one.
+	e.markOK(ctx, active, toppedUp)
 
 	e.mu.Lock()
 	for _, r := range stale {

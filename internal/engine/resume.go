@@ -157,6 +157,8 @@ func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job)
 		changed[j] = true
 	}
 	e.sched.markDirty(later)
+	p.Servers = append(p.Servers, e.pendingUsage...)
+	e.pendingUsage = nil
 	for _, j := range e.queue {
 		if out(j) {
 			continue
@@ -178,7 +180,7 @@ func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job)
 }
 
 // restoreUsage adds usage deltas that could not be saved back to their
-// jobs.
+// jobs; those of jobs that left the queue go back to the pending usage.
 func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -187,6 +189,8 @@ func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 			d := j.usageOf(u.ServerID)
 			d.Articles += u.Articles
 			d.Bytes += u.Bytes
+		} else {
+			e.pendingUsage = append(e.pendingUsage, u)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,6 +96,9 @@ func (e *Engine) unsavedUsageLocked() map[string]int64 {
 			out[id] += u.Bytes
 		}
 	}
+	for _, u := range e.pendingUsage {
+		out[u.ServerID] += u.Bytes
+	}
 	return out
 }
 
@@ -131,6 +135,19 @@ func (e *Engine) markUsedUp(ctx context.Context, left []store.Server) {
 			continue
 		}
 		if err := e.deps.Store.SetServerStatus(ctx, s.ID, store.ServerQuotaUsedUp, time.Now()); err != nil && ctx.Err() == nil {
+			e.log.ErrorContext(ctx, "save server status", "server", s.Name, "err", err)
+		}
+	}
+}
+
+// markOK saves status ok for the servers of ids, which are started with
+// room in their block again.
+func (e *Engine) markOK(ctx context.Context, servers []store.Server, ids []string) {
+	for _, s := range servers {
+		if !slices.Contains(ids, s.ID) {
+			continue
+		}
+		if err := e.deps.Store.SetServerStatus(ctx, s.ID, store.ServerOK, time.Now()); err != nil && ctx.Err() == nil {
 			e.log.ErrorContext(ctx, "save server status", "server", s.Name, "err", err)
 		}
 	}

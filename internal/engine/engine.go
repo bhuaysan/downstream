@@ -125,8 +125,12 @@ type Engine struct {
 	freeBytes      int64
 	serverWarnings map[string]Warning
 	// blocks holds the block of every enabled server that has one.
-	blocks      map[string]*block
-	diskWarning *Warning
+	blocks map[string]*block
+	// pendingUsage holds the unsaved usage of jobs that left the queue
+	// (unlink) until the next checkpoint saves it; its entries keep their
+	// JobID.
+	pendingUsage []store.ServerUsage
+	diskWarning  *Warning
 	// rollbacks holds the ids of jobs AddNZB stored but could not queue
 	// and could not delete; the flusher retries deleting them.
 	rollbacks []string

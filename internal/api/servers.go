@@ -280,9 +280,10 @@ func (h *handlers) testConnection(r *http.Request, srv store.Server) serverTestR
 }
 
 // quotaUsedUp reports whether srv has a block that is used up, by its
-// stored status or its stored used amount.
+// stored used amount alone: a stale stored status must not keep a topped-up
+// server at quota-used-up.
 func quotaUsedUp(srv store.Server) bool {
-	return srv.QuotaBytes > 0 && (srv.Status == store.ServerQuotaUsedUp || srv.QuotaUsedBytes >= srv.QuotaBytes)
+	return srv.QuotaBytes > 0 && srv.QuotaUsedBytes >= srv.QuotaBytes
 }
 
 // describeConnectionError maps a TestConnections error to the error code of
