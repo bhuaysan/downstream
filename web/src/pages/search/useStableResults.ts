@@ -13,6 +13,13 @@ export function useStableResults(snapshot: SearchSnapshot | undefined) {
   const results = snapshot?.results ?? []
   const running = snapshot?.running ?? false
 
+  // A finished search drops its pin, so a retry that runs the search again
+  // pins what is shown then. Otherwise the old pin hides every result that
+  // arrived after it.
+  if (pinned !== null && !running) {
+    setPinned(null)
+  }
+
   // Adjusting state while rendering (not in an effect) avoids a frame with
   // the unpinned order.
   if (snapshot && running && results.length > 0 && pinned?.searchId !== snapshot.id) {
