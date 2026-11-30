@@ -29,6 +29,8 @@ type jobDTO struct {
 type queueSnapshotDTO struct {
 	Jobs   []jobDTO `json:"jobs"`
 	Paused bool     `json:"paused"`
+	// Seq is the number of the last event the snapshot reflects.
+	Seq uint64 `json:"seq"`
 }
 
 // jobFileDTO is JobFile. Kind is "data", "par2" (par2 index) or

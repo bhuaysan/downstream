@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { freshQueue } from './cache'
 import { queryKeys } from './queryKeys'
 import type { HistoryQuery, SearchSnapshot } from './types'
 import { useApi } from './useApi'
@@ -16,11 +17,28 @@ export function useStatus() {
   })
 }
 
+/** Fetches of a stale queue before useQueue gives up and keeps the last one. */
+const queueTries = 3
+
 export function useQueue() {
   const api = useApi()
+  const qc = useQueryClient()
   return useQuery({
     queryKey: queryKeys.queue,
-    queryFn: ({ signal }) => api.queue(signal),
+    queryFn: async ({ signal }) => {
+      // Events may have moved past the snapshot while the GET was in flight
+      // (see freshQueue). With no queue cached yet those events had nothing
+      // to apply to, so fetch again; the next answer is newer than them.
+      let fetched = await api.queue(signal)
+      for (let i = 1; i < queueTries; i++) {
+        const fresh = freshQueue(qc, fetched)
+        if (fresh) {
+          return fresh
+        }
+        fetched = await api.queue(signal)
+      }
+      return freshQueue(qc, fetched) ?? fetched
+    },
     staleTime: Infinity,
   })
 }

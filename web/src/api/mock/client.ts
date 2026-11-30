@@ -14,6 +14,14 @@ import { createSimulation } from './simulation'
 import type { MockContext } from './state'
 import { buildStatus, emitStatus } from './status'
 
+// The events that carry `seq` (docs/api.md, Events).
+const numberedEvents = new Set<ServerEvent['type']>([
+  'job.updated',
+  'job.removed',
+  'queue.paused',
+  'queue.changed',
+])
+
 // The middleware's 401 text (internal/api/api.go).
 const msgUnauthorized = 'missing or invalid API key'
 
@@ -44,11 +52,18 @@ export function createMockClient(): ApiClient {
   const ctx: MockContext = {
     state,
     emit: (event) => {
+      // The daemon numbers every event, also those no stream receives.
+      state.seq += 1
       if (!state.loggedIn) {
         return
       }
+      const sent = (
+        numberedEvents.has(event.type)
+          ? { ...event, data: { ...event.data, seq: state.seq } }
+          : event
+      ) as ServerEvent // UnnumberedEvent plus seq is the ServerEvent of the same type.
       for (const listener of listeners) {
-        listener(structuredClone(event))
+        listener(structuredClone(sent))
       }
     },
   }
@@ -96,14 +111,16 @@ export function createMockClient(): ApiClient {
 
     status: (signal) => authed(() => buildStatus(state), signal),
 
-    queue: (signal) =>
-      authed(
-        () => ({
-          jobs: [...state.jobs].sort((a, b) => a.position - b.position),
-          paused: state.paused,
-        }),
-        signal,
-      ),
+    queue: (signal) => {
+      // Like the daemon, read the queue when the request arrives and answer
+      // after the delay: events sent meanwhile are newer than the answer.
+      const snapshot = structuredClone({
+        jobs: [...state.jobs].sort((a, b) => a.position - b.position),
+        paused: state.paused,
+        seq: state.seq,
+      })
+      return authed(() => snapshot, signal)
+    },
     setQueuePaused: (paused) =>
       authed(() => {
         queue.setQueuePaused(ctx, paused)

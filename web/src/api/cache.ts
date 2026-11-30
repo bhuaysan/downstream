@@ -5,6 +5,7 @@ import type {
   HistoryPage,
   Job,
   JobDetail,
+  Numbered,
   QueueSnapshot,
   SearchSnapshot,
   ServerEvent,
@@ -44,6 +45,47 @@ export function upsertJob(qc: QueryClient, job: Job): void {
       void qc.invalidateQueries({ queryKey: key })
     }
   }
+}
+
+/**
+ * The highest `seq` of a queue event applied to this cache (docs/api.md,
+ * Events). It is kept outside the query cache: it must outlive the queue
+ * query's garbage collection, and events count even while no queue is cached.
+ */
+const queueSeqs = new WeakMap<QueryClient, number>()
+
+/** The highest queue event `seq` seen; 0 before the first one. */
+export function queueSeq(qc: QueryClient): number {
+  return queueSeqs.get(qc) ?? 0
+}
+
+function noteQueueSeq(qc: QueryClient, seq: number): void {
+  if (seq > queueSeq(qc)) {
+    queueSeqs.set(qc, seq)
+  }
+}
+
+/**
+ * Forgets the numbers seen. Called when the event stream (re)opens: a
+ * restarted daemon numbers from 1 again, and the refetch that follows the
+ * reconnect brings the queue up to date anyway.
+ */
+export function resetQueueSeq(qc: QueryClient): void {
+  queueSeqs.delete(qc)
+}
+
+/**
+ * Keeps a fetched queue unless it is older than an event already applied:
+ * a GET that answers late would bring back a finished job or drop a new one.
+ * The cached queue then already holds every event, so it stays. Returns
+ * null when the fetched queue is stale and nothing is cached, so the caller
+ * fetches again.
+ */
+export function freshQueue(qc: QueryClient, fetched: QueueSnapshot): QueueSnapshot | null {
+  if (fetched.seq >= queueSeq(qc)) {
+    return fetched
+  }
+  return qc.getQueryData<QueueSnapshot>(queryKeys.queue) ?? null
 }
 
 /** Stores a search snapshot unless the cache already holds a newer one. */
@@ -93,14 +135,28 @@ export function applyEvent(qc: QueryClient, event: ServerEvent): void {
     case 'status':
       qc.setQueryData(queryKeys.status, event.data)
       break
-    case 'job.updated':
-      upsertJob(qc, event.data)
+    case 'job.updated': {
+      noteQueueSeq(qc, event.data.seq)
+      // The number belongs to the event, not to the cached job.
+      const job: Job & Partial<Numbered> = { ...event.data }
+      delete job.seq
+      upsertJob(qc, job)
       break
+    }
     case 'job.removed':
+      noteQueueSeq(qc, event.data.seq)
       removeJob(qc, event.data.id)
       break
     case 'queue.paused':
+      noteQueueSeq(qc, event.data.seq)
       setPaused(qc, event.data.paused)
+      break
+    case 'queue.changed':
+      // Many jobs changed at once (a reorder, a category rename); the daemon
+      // sends this instead of one job.updated each.
+      noteQueueSeq(qc, event.data.seq)
+      void qc.invalidateQueries({ queryKey: queryKeys.queue })
+      void qc.invalidateQueries({ queryKey: queryKeys.jobAll })
       break
     case 'history.added':
       refreshHistory(qc)

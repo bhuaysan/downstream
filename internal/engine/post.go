@@ -704,7 +704,8 @@ func (e *Engine) loadRetried(ctx context.Context, rec store.Job) (*job, schedJob
 
 // CategoriesChanged reloads the category names of the jobs in the queue
 // after a category was renamed or deleted, and publishes job.updated for
-// every job whose category changed. Without a running engine it does
+// every job whose category changed, or one queue.changed when more than
+// bulkJobEvents did. Without a running engine it does
 // nothing and returns nil: Run loads the names from the store.
 func (e *Engine) CategoriesChanged(ctx context.Context) error {
 	e.cmdMu.Lock()
@@ -718,11 +719,13 @@ func (e *Engine) CategoriesChanged(ctx context.Context) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	var changed []*job
 	for _, rec := range recs {
 		if j, ok := e.jobs[rec.ID]; ok && j.rec.Category != rec.Category {
 			j.rec.Category = rec.Category
-			e.publishJob(j)
+			changed = append(changed, j)
 		}
 	}
+	e.publishChanged(changed)
 	return nil
 }

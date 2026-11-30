@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
-import { applyEvent } from './cache'
+import { applyEvent, resetQueueSeq } from './cache'
 import { queryKeys } from './queryKeys'
 import { useApi } from './useApi'
 
@@ -24,8 +24,10 @@ export function useServerEvents(): void {
         qc.setQueryData(queryKeys.connection, state)
         // Events sent before this connection opened are lost: on the first
         // connect those since the first fetch, on a reconnect those during
-        // the gap. Refetch whatever is on screen either way.
+        // the gap. Refetch whatever is on screen either way. The queue event
+        // numbers start afresh: the daemon may have restarted.
         if (state === 'connected') {
+          resetQueueSeq(qc)
           void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'connection' })
         }
       },

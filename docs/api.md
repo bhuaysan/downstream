@@ -75,7 +75,7 @@ A request with neither header (curl, Sonarr, Go clients) passes, and so do `GET`
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/queue` | | `QueueSnapshot` (`jobs` sorted by `position`, `paused`) |
+| GET | `/api/queue` | | `QueueSnapshot` (`jobs` sorted by `position`, `paused`, `seq`) |
 | PATCH | `/api/queue` | `{"paused": bool}` | 204 |
 | PATCH | `/api/queue/{id}` | `{"paused"?, "position"?, "category"?}` | `Job` |
 | DELETE | `/api/queue/{id}?deleteFiles=true\|false` | | 204 |
@@ -83,6 +83,7 @@ A request with neither header (curl, Sonarr, Go clients) passes, and so do `GET`
 | POST | `/api/nzb` | multipart: `files` (repeated), `category`, `paused`; or JSON `{"url", "category"?, "paused"?}` | `AddNzbResult` |
 
 - `Job.state` is one of `queued`, `downloading`, `verifying`, `repairing`, `extracting`, `cleaning`, `completed`, `failed`, `paused`.
+- `QueueSnapshot.seq` is the `seq` of the last event (see Events) the snapshot already reflects; 0 before the daemon sent any. The daemon reads it together with the jobs, so no event falls between the two. A `GET` that answers late can be older than events the UI has already applied; the UI keeps the highest `seq` it has seen from queue events and drops a fetched snapshot with a lower `seq`, keeping its cache, which already holds those events.
 - `position` 0 is next. Setting `position` moves the job and renumbers the others. When a job leaves the queue, the others close the gap (0..n-1); the UI renumbers its cache on `job.removed`, so the daemon must number the same way.
 - `etaSeconds` is set only for the downloading job; the ETA for the whole queue is `Status.etaSeconds`.
 - `stageProgress` (0 to 1) is set during post-processing; `doneBytes`/`sizeBytes` cover the download.
@@ -202,9 +203,10 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 | Event | Data | When |
 |---|---|---|
 | `status` | `Status` | Once a second while anything is active, and on every change otherwise |
-| `job.updated` | `Job` | Progress (at most once a second per job), state changes, reorder, category change, new job |
-| `job.removed` | `{"id"}` | Job left the queue (finished, failed or deleted) |
-| `queue.paused` | `{"paused"}` | Global pause or resume |
+| `job.updated` | `Job` plus `seq` | Progress (at most once a second per job), state changes, reorder, category change, new job |
+| `job.removed` | `{"id", "seq"}` | Job left the queue (finished, failed or deleted) |
+| `queue.paused` | `{"paused", "seq"}` | Global pause or resume |
+| `queue.changed` | `{"seq"}` | More than 32 jobs changed at once (a reorder, a category renamed or deleted); stands in for their `job.updated` events. The UI fetches the queue again |
 | `history.added` | `HistoryItem` | A job finished or failed |
 | `search.snapshot` | `SearchSnapshot` | An indexer of a running search answered, failed or timed out |
 
@@ -213,7 +215,8 @@ One long-lived stream per browser tab. The SSE event name is the `type`, `data` 
 - The stream sends no initial dump; see the refetch rule below.
 - `job.updated` carries the `Job` only. Files, stages and the log come from `GET /api/jobs/{id}`; when a `job.updated` changes a job's `state`, an open detail view fetches it again.
 - `search.snapshot` goes to every open stream, not only to the tab that started the search; the UI ignores ids it does not show.
-- A stream that falls 256 events behind is closed by the daemon; the browser reconnects and refetches as below.
+- A stream that falls 256 events behind is closed by the daemon; the browser reconnects and refetches as below. A single command sends at most 32 `job.updated` events, then one `queue.changed` instead, so a reorder of a large queue does not drop the streams.
+- `seq` numbers the daemon's events: it starts at 1 when the daemon starts and grows by one with every event of any type, so a stream can see gaps (events of types without `seq`). Only the queue events (`job.updated`, `job.removed`, `queue.paused`, `queue.changed`) carry it. It starts again at 1 after a restart; a restart always ends the stream, and the UI forgets the highest `seq` it has seen whenever the stream (re)opens, before it refetches.
 - A stream opened without `X-Api-Key` (session cookie, or login mode `off`) checks its auth again with every `: ping` (every 15 s) and ends when it no longer passes: the cookie expired, the login settings or the API key changed (which end every session), or the login was turned on. `DELETE /api/session` ends the streams opened with that cookie at once. The UI then calls `GET /api/session` and sees the 401. A stream opened with `X-Api-Key` is not checked again.
 - The UI never polls. It tracks `connecting` until the stream first opens, `reconnecting` while the browser retries after a drop, and `offline` after about 10 seconds without a connection; the top bar shows each of the three as a state and nothing while connected, and `offline` also brings the offline banner and the run bar's last-seen state. Every time the stream (re)opens, the UI refetches what is on screen, because events sent before that are lost.
 

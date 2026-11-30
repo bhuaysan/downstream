@@ -142,6 +142,7 @@ export function createState(scenario: Scenario): MockState {
     grabbed: new Set(),
     speedHistory: [],
     nextId: 1000,
+    seq: 0,
   }
   if (scenario === 'first-run' || scenario === 'login-setup') {
     state.servers = []

@@ -29,8 +29,9 @@ export function useUpdateJob() {
       return api.updateJob(id, patch)
     },
     onSuccess: (job) => {
+      // A reorder changes other jobs too; their job.updated events (or one
+      // queue.changed) follow on the stream.
       upsertJob(qc, job)
-      void qc.invalidateQueries({ queryKey: queryKeys.queue })
     },
   })
 }

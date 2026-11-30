@@ -254,7 +254,7 @@ func TestEventsJobUpdatedForNewJob(t *testing.T) {
 
 	frame := c.next(t, "job.updated for the new job", 10*time.Second, event("job.updated", id))
 	job := frame.object(t)
-	checkJobShape(t, "job.updated data", job)
+	checkEventJobShape(t, "job.updated data", job)
 	if got := job["name"]; got != "Streamed.Release" {
 		t.Errorf("name = %v, want Streamed.Release", got)
 	}
@@ -280,7 +280,7 @@ func TestEventsJobUpdatedForPause(t *testing.T) {
 		}
 		return f.object(t)["state"] == "paused"
 	})
-	checkJobShape(t, "job.updated data", frame.object(t))
+	checkEventJobShape(t, "job.updated data", frame.object(t))
 }
 
 // docs/api.md "Events": queue.paused {"paused"} on global pause or resume.
@@ -292,7 +292,7 @@ func TestEventsQueuePaused(t *testing.T) {
 		env.send(t, http.MethodPatch, "/api/queue", map[string]any{"paused": paused}).wantNoContent(t)
 		frame := c.next(t, "queue.paused", 10*time.Second, event("queue.paused", ""))
 		data := frame.object(t)
-		assertKeys(t, "queue.paused data", data, "paused")
+		assertKeys(t, "queue.paused data", data, "paused", "seq")
 		if got := boolean(t, "queue.paused data", data, "paused"); got != paused {
 			t.Errorf("paused = %v, want %v", got, paused)
 		}
@@ -346,7 +346,7 @@ func TestEventsJobFinished(t *testing.T) {
 			c.next(t, "job.updated for the new job", 10*time.Second, event("job.updated", id))
 
 			removed := c.next(t, "job.removed", waitTimeout, event("job.removed", id)).object(t)
-			assertKeys(t, "job.removed data", removed, "id")
+			assertKeys(t, "job.removed data", removed, "id", "seq")
 
 			frame := c.next(t, "history.added", 10*time.Second, event("history.added", id))
 			h := frame.object(t)
