@@ -399,16 +399,18 @@ func (s *Service) resolveLocked(r *run, t target, st *ixState, now time.Time) bo
 			return false
 		}
 	}
-	if end, ok := s.backoff[t.ix.ID]; ok && now.Before(end) {
-		st.state, st.errMsg = IndexerFailed, Message(t.ix.Name, indexer.ErrRateLimited, 0, end)
-		return false
-	}
+	// The cache comes before the backoff: an answer already held needs no
+	// request, so the limit does not hide it.
 	if fresh {
 		if e, ok := s.cache[newCacheKey(t, req)]; ok && now.Sub(e.at) <= RunLifetime {
 			st.state = IndexerDone
 			r.hits = append(r.hits, makeHits(t, caps, hasCaps, e.items)...)
 			return false
 		}
+	}
+	if end, ok := s.backoff[t.ix.ID]; ok && now.Before(end) {
+		st.state, st.errMsg = IndexerFailed, Message(t.ix.Name, indexer.ErrRateLimited, 0, end)
+		return false
 	}
 	return true
 }
