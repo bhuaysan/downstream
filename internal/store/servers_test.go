@@ -364,3 +364,209 @@ func TestSetServerStatusZeroTimeOnNeverTestedServer(t *testing.T) {
 		t.Errorf("LastTestedAt = %v, want the zero time", got.LastTestedAt)
 	}
 }
+
+// servers.go: "QuotaBytes and QuotaUsedBytes nil ... mean 0 on create."
+func TestCreateServerQuota(t *testing.T) {
+	tests := []struct {
+		name     string
+		quota    *int64
+		used     *int64
+		wantQuot int64
+		wantUsed int64
+	}{
+		{"both nil mean zero", nil, nil, 0, 0},
+		{"quota only", ptr(int64(500e9)), nil, 500e9, 0},
+		{"used only", nil, ptr(int64(7)), 0, 7},
+		{"both set", ptr(int64(500e9)), ptr(int64(38e9)), 500e9, 38e9},
+		{"explicit zeros", ptr(int64(0)), ptr(int64(0)), 0, 0},
+		// docs/api.md: quotaUsedBytes above quotaBytes is allowed.
+		{"used above quota is stored as is", ptr(int64(100)), ptr(int64(150)), 100, 150},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := openTestStore(t)
+			in := baseServerInput()
+			in.QuotaBytes, in.QuotaUsedBytes = tt.quota, tt.used
+
+			got, err := st.CreateServer(t.Context(), in)
+			if err != nil {
+				t.Fatalf("CreateServer: %v", err)
+			}
+			if got.QuotaBytes != tt.wantQuot || got.QuotaUsedBytes != tt.wantUsed {
+				t.Errorf("created QuotaBytes, QuotaUsedBytes = %d, %d; want %d, %d",
+					got.QuotaBytes, got.QuotaUsedBytes, tt.wantQuot, tt.wantUsed)
+			}
+			stored, err := st.Server(t.Context(), got.ID)
+			if err != nil {
+				t.Fatalf("Server: %v", err)
+			}
+			if stored.QuotaBytes != tt.wantQuot || stored.QuotaUsedBytes != tt.wantUsed {
+				t.Errorf("Server() QuotaBytes, QuotaUsedBytes = %d, %d; want %d, %d",
+					stored.QuotaBytes, stored.QuotaUsedBytes, tt.wantQuot, tt.wantUsed)
+			}
+			list, err := st.ListServers(t.Context())
+			if err != nil {
+				t.Fatalf("ListServers: %v", err)
+			}
+			if len(list) != 1 || list[0].QuotaBytes != tt.wantQuot || list[0].QuotaUsedBytes != tt.wantUsed {
+				t.Errorf("ListServers = %+v, want one server with quota %d and used %d", list, tt.wantQuot, tt.wantUsed)
+			}
+		})
+	}
+}
+
+// servers.go: "QuotaBytes and QuotaUsedBytes nil keep the stored values on
+// update ... A value set on update replaces the stored one."
+func TestUpdateServerQuota(t *testing.T) {
+	tests := []struct {
+		name     string
+		quota    *int64
+		used     *int64
+		wantQuot int64
+		wantUsed int64
+	}{
+		{"both nil keep both", nil, nil, 1000, 250},
+		{"quota set keeps used", ptr(int64(2000)), nil, 2000, 250},
+		{"used set keeps quota", nil, ptr(int64(10)), 1000, 10},
+		{"both set replace both", ptr(int64(5000)), ptr(int64(0)), 5000, 0},
+		// An explicit 0 is a value, not "keep": it removes the block but
+		// does not touch the used amount.
+		{"explicit zero quota removes the block", ptr(int64(0)), nil, 0, 250},
+		{"explicit zero used resets the counter", nil, ptr(int64(0)), 1000, 0},
+		{"used above quota is allowed", nil, ptr(int64(1500)), 1000, 1500},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := openTestStore(t)
+			in := baseServerInput()
+			in.QuotaBytes, in.QuotaUsedBytes = ptr(int64(1000)), ptr(int64(250))
+			created, err := st.CreateServer(t.Context(), in)
+			if err != nil {
+				t.Fatalf("CreateServer: %v", err)
+			}
+
+			up := baseServerInput()
+			up.QuotaBytes, up.QuotaUsedBytes = tt.quota, tt.used
+			updated, err := st.UpdateServer(t.Context(), created.ID, up)
+			if err != nil {
+				t.Fatalf("UpdateServer: %v", err)
+			}
+			if updated.QuotaBytes != tt.wantQuot || updated.QuotaUsedBytes != tt.wantUsed {
+				t.Errorf("updated QuotaBytes, QuotaUsedBytes = %d, %d; want %d, %d",
+					updated.QuotaBytes, updated.QuotaUsedBytes, tt.wantQuot, tt.wantUsed)
+			}
+			stored, err := st.Server(t.Context(), created.ID)
+			if err != nil {
+				t.Fatalf("Server: %v", err)
+			}
+			if !sameServer(stored, updated) {
+				t.Errorf("Server() = %+v, want what UpdateServer returned: %+v", stored, updated)
+			}
+		})
+	}
+}
+
+// servers.go: nil keeps the stored value, including the bytes that
+// SaveProgress added since the caller last read the server (docs/api.md: the
+// UI sends a PUT without quotaUsedBytes while a download runs).
+func TestUpdateServerNilQuotaKeepsBytesAddedByCheckpoints(t *testing.T) {
+	st := openTestStore(t)
+	in := baseServerInput()
+	in.QuotaBytes, in.QuotaUsedBytes = ptr(int64(1000)), ptr(int64(100))
+	srv, err := st.CreateServer(t.Context(), in)
+	if err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+	job := createJob(t, st, "keep.added")
+	if err := st.SaveProgress(t.Context(), store.Progress{
+		At:      time.Date(2025, 3, 1, 12, 0, 0, 0, time.Local),
+		Servers: []store.ServerUsage{{JobID: job.ID, ServerID: srv.ID, Articles: 3, Bytes: 50}},
+	}); err != nil {
+		t.Fatalf("SaveProgress: %v", err)
+	}
+
+	// srv is stale now (used 100, stored 150). A PUT with nil fields and a
+	// changed name must not write the stale 100 back.
+	up := baseServerInput()
+	up.Name = "Renamed"
+	updated, err := st.UpdateServer(t.Context(), srv.ID, up)
+	if err != nil {
+		t.Fatalf("UpdateServer: %v", err)
+	}
+	if updated.QuotaBytes != 1000 || updated.QuotaUsedBytes != 150 {
+		t.Errorf("after UpdateServer QuotaBytes, QuotaUsedBytes = %d, %d; want 1000, 150",
+			updated.QuotaBytes, updated.QuotaUsedBytes)
+	}
+}
+
+// servers.go: only a change to host, port, TLS, username or password resets
+// the status; the quota fields are not part of that list. Status
+// "quota-used-up" is saved by the engine and must survive an edit of the
+// quota (docs/block-accounts.md "Back in use": the engine, not the store,
+// moves the status on).
+func TestUpdateServerQuotaChangeKeepsStatus(t *testing.T) {
+	tests := []struct {
+		name   string
+		status store.ServerStatus
+	}{
+		{"ok", store.ServerOK},
+		{"quota used up", store.ServerQuotaUsedUp},
+		{"login failed", store.ServerLoginFailed},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			st := openTestStore(t)
+			in := baseServerInput()
+			in.QuotaBytes, in.QuotaUsedBytes = ptr(int64(1000)), ptr(int64(1000))
+			srv, err := st.CreateServer(t.Context(), in)
+			if err != nil {
+				t.Fatalf("CreateServer: %v", err)
+			}
+			if err := st.SetServerStatus(t.Context(), srv.ID, tt.status, baseTime); err != nil {
+				t.Fatalf("SetServerStatus(%q): %v", tt.status, err)
+			}
+
+			up := baseServerInput()
+			up.QuotaBytes, up.QuotaUsedBytes = ptr(int64(2000)), ptr(int64(10))
+			updated, err := st.UpdateServer(t.Context(), srv.ID, up)
+			if err != nil {
+				t.Fatalf("UpdateServer: %v", err)
+			}
+			if updated.Status != tt.status {
+				t.Errorf("Status after a quota-only change = %q, want %q", updated.Status, tt.status)
+			}
+			if !updated.LastTestedAt.Equal(baseTime) {
+				t.Errorf("LastTestedAt = %v, want %v (kept)", updated.LastTestedAt, baseTime)
+			}
+			if updated.QuotaBytes != 2000 || updated.QuotaUsedBytes != 10 {
+				t.Errorf("QuotaBytes, QuotaUsedBytes = %d, %d; want 2000, 10", updated.QuotaBytes, updated.QuotaUsedBytes)
+			}
+		})
+	}
+}
+
+// servers.go: ServerQuotaUsedUp is the status string "quota-used-up" and
+// SetServerStatus stores it like any other status.
+func TestSetServerStatusQuotaUsedUp(t *testing.T) {
+	if store.ServerQuotaUsedUp != "quota-used-up" {
+		t.Errorf("ServerQuotaUsedUp = %q, want %q (docs/api.md)", store.ServerQuotaUsedUp, "quota-used-up")
+	}
+	st := openTestStore(t)
+	srv, err := st.CreateServer(t.Context(), baseServerInput())
+	if err != nil {
+		t.Fatalf("CreateServer: %v", err)
+	}
+	if err := st.SetServerStatus(t.Context(), srv.ID, store.ServerQuotaUsedUp, baseTime); err != nil {
+		t.Fatalf("SetServerStatus: %v", err)
+	}
+	got, err := st.Server(t.Context(), srv.ID)
+	if err != nil {
+		t.Fatalf("Server: %v", err)
+	}
+	if got.Status != store.ServerQuotaUsedUp {
+		t.Errorf("Status = %q, want %q", got.Status, store.ServerQuotaUsedUp)
+	}
+	if !got.LastTestedAt.Equal(baseTime) {
+		t.Errorf("LastTestedAt = %v, want %v", got.LastTestedAt, baseTime)
+	}
+}
