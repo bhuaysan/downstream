@@ -78,7 +78,7 @@ type Deps struct {
 // NewRouter returns the daemon's root HTTP handler.
 func NewRouter(d Deps) http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, logRequests(d.Logger), recoverPanics(d.Logger))
+	r.Use(securityHeaders, middleware.RequestID, logRequests(d.Logger), recoverPanics(d.Logger))
 
 	cop := http.NewCrossOriginProtection()
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -234,6 +234,28 @@ func sessionAllowed(r *http.Request, st *store.Store, key string) (bool, error) 
 		return false, fmt.Errorf("read session secret: %w", err)
 	}
 	return validSession(sessionKey(secret, key), c.Value, time.Now()), nil
+}
+
+// contentSecurityPolicy allows what the built UI (web/dist) loads: its own
+// module script, stylesheet, font and favicon, and fetch and EventSource to
+// the same origin. It has no inline scripts or styles, no data: URLs and
+// no eval; React sets style attributes through the DOM, which style-src
+// does not cover. No plugins, no <base>, forms post only to the daemon,
+// and no other site may frame it.
+const contentSecurityPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// securityHeaders sets the security headers on every response, the web
+// UI's and the API's. Referrer-Policy is same-origin, not no-referrer:
+// under no-referrer a browser sends "Origin: null" on its own POSTs, which
+// the cross-origin check refuses when Sec-Fetch-Site is missing.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // logRequests logs one line per request. It logs only the path, never the
