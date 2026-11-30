@@ -23,10 +23,11 @@ type delivery struct {
 // and does what it finished: the file (fileDone) and the job
 // (finishDownload). d is set for a delivered segment. A worker calls it
 // while it holds its lease, so a held job has no result that is not
-// booked.
-func (e *Engine) settle(ctx context.Context, t task, report func() result, d *delivery) {
+// booked. It reports whether the delivery used up its server's block.
+func (e *Engine) settle(ctx context.Context, t task, report func() result, d *delivery) bool {
 	b := e.account(t, report, d)
 	e.followUp(ctx, b)
+	return b.usedUp
 }
 
 // booking is a booked result with what it finished.
@@ -39,6 +40,8 @@ type booking struct {
 	// finish: the result carried JobDone, or recorded the last complete
 	// file after an earlier JobDone.
 	finish bool
+	// usedUp: the delivery used up its server's block.
+	usedUp bool
 }
 
 // account reports a task to the scheduler with report and books the
@@ -61,6 +64,7 @@ func (e *Engine) accountLocked(t task, r result, d *delivery) booking {
 		return booking{}
 	}
 	f := j.files[t.File]
+	usedUp := false
 	if d != nil {
 		f.doneBytes += f.segments[t.Seg].Bytes
 		f.doneSegs++
@@ -73,6 +77,7 @@ func (e *Engine) accountLocked(t task, r result, d *delivery) booking {
 		u.Bytes += int64(d.bytes)
 		j.received += int64(d.bytes)
 		e.received += int64(d.bytes)
+		usedUp = e.bookBlockLocked(d.server, int64(d.bytes))
 	}
 	if r.Missing {
 		j.rec.MissingArticles++
@@ -84,7 +89,7 @@ func (e *Engine) accountLocked(t task, r result, d *delivery) booking {
 		// that carried the last bit was taken before it was set.
 		e.sched.markDirty([]fileProgress{{Job: t.Job, File: t.File}})
 	}
-	b := booking{job: j, file: f, writer: f.writer, fileDone: r.FileDone, finish: r.JobDone}
+	b := booking{job: j, file: f, writer: f.writer, fileDone: r.FileDone, finish: r.JobDone, usedUp: usedUp}
 	if j.doneReported && j.downloaded() {
 		j.doneReported, b.finish = false, true
 	}

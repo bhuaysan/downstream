@@ -127,7 +127,8 @@ func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job)
 			e.distrust(ctx, j, f, "A file of this job was removed or replaced on disk while it was downloading.")
 		}
 	}
-	var p store.Progress
+	// At is the time of the snapshot: the store books the usage at its day.
+	p := store.Progress{At: time.Now()}
 	var syncs []fileSync
 	var later []fileProgress
 	changed := map[*job]bool{}
