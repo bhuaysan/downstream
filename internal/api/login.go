@@ -56,7 +56,7 @@ const (
 	msgLoginBadBody         = "Send a user name and password, or the API key."
 	msgLoginTooMany         = "Too many failed logins. Wait a minute and try again."
 	msgSetupDone            = "Setup is already done. Log in instead."
-	msgSetupModeOff         = "Choose a user name and password. You can turn the login off later in Settings."
+	msgSetupModeOff         = "The first-run setup needs a user name and password. You can switch the login off later in Settings."
 	msgLoginMode            = `mode must be "password" or "off".`
 	msgLoginUsername        = "The user name must be 1 to 64 characters."
 	msgLoginPasswordMissing = "Choose a password."

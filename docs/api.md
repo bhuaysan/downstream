@@ -54,7 +54,7 @@ A successful login answers 204 and sets `downstream_session` (`Path=/api`, `Http
 
 `LoginInput` is `{"mode": "password" | "off", "username"?: string, "password"?: string}`. `LoginSettings` is `{"mode": "password" | "off" | "apikey", "username": string}` (`username` is "" unless the mode is `password`); the password and its hash are never returned.
 
-- `POST /api/setup/login` works only while `AuthInfo.mode` is `setup`, otherwise 409 "Setup is already done. Log in instead." The 409 is checked before the body is validated or a password hashed, so a closed setup costs no hashing. Mode `off` is 400 "Choose a user name and password. You can turn the login off later in Settings.": the first-run setup always sets a password (M11), and only `PUT /api/settings/login` can turn the login off. It saves `LoginInput` and answers 204 with a session cookie, so the next setup steps run logged in.
+- `POST /api/setup/login` works only while `AuthInfo.mode` is `setup`, otherwise 409 "Setup is already done. Log in instead." The 409 is checked before the body is validated or a password hashed, so a closed setup costs no hashing. Mode `off` is 400 "The first-run setup needs a user name and password. You can switch the login off later in Settings.": the first-run setup always sets a password (M11), and only `PUT /api/settings/login` can turn the login off. It saves `LoginInput` and answers 204 with a session cookie, so the next setup steps run logged in.
 - `GET /api/settings/login` returns `LoginSettings`. `PUT /api/settings/login` takes `LoginInput` and answers with the new `LoginSettings` plus a fresh cookie for this browser; every other session ends. A logged-in browser may change it without the current password, because the API key login has to be able to set a new one.
 - Rules for `LoginInput`, each a 400 ([Error texts](#error-texts)): `mode` must be `password` or `off`. In mode `password` the user name is trimmed and must be 1 to 64 characters without control characters. The password must be 8 to 256 bytes; it is required unless a password is already stored (`PUT` only), and an omitted or empty password keeps the stored one. In mode `off` (`PUT` only; setup refuses it, see above), `username` and `password` are ignored and the stored user and password are dropped.
 - Passwords are stored as PBKDF2-SHA256 hashes (600 000 iterations, 16-byte random salt). Neither the password nor the hash is ever logged.
@@ -274,7 +274,7 @@ The web UI shows these strings as they are, so they are copied from the daemon. 
 | 409 | Delete the Default category | The Default category cannot be deleted. |
 | 409 | Move the incomplete folder while jobs are queued | Finish or remove the jobs in the queue before you move the incomplete folder. |
 | 409 | Search with no enabled indexer | Add an indexer in Settings to search. |
-| 400 | `POST /api/setup/login` with mode `off` | Choose a user name and password. You can turn the login off later in Settings. |
+| 400 | `POST /api/setup/login` with mode `off` | The first-run setup needs a user name and password. You can switch the login off later in Settings. |
 | 409 | `POST /api/setup/login` after setup | Setup is already done. Log in instead. |
 | 409 | Other conflicts | This changed in the meantime. Reload and try again. |
 | 413 | JSON body over 1 MiB | The request body is too large. |
