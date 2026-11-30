@@ -30,9 +30,14 @@ func (e *Engine) checkpoint(ctx context.Context) error {
 	return e.checkpointLocked(ctx, nil)
 }
 
+// maxCheckpointFailures is the number of failed checkpoints in a row after
+// which the queue pauses with a disk warning.
+const maxCheckpointFailures = 3
+
 // checkpointLocked is checkpoint for a caller that holds e.ckMu. Held and
 // untrusted jobs stay out of it, except include: the job ResumeJob saves
-// after its reset.
+// after its reset. A failure that is not caused by ctx counts toward
+// maxCheckpointFailures.
 func (e *Engine) checkpointLocked(ctx context.Context, include *job) error {
 	e.mu.Lock()
 	snap := e.sched.snapshot()
@@ -45,9 +50,36 @@ func (e *Engine) checkpointLocked(ctx context.Context, include *job) error {
 	if err := e.save(ctx, p, syncs); err != nil {
 		e.sched.markDirty(snap)
 		e.restoreUsage(p.Servers)
+		if ctx.Err() == nil {
+			e.checkpointFailed(ctx, err)
+		}
 		return err
 	}
+	e.ckFailures = 0
 	return nil
+}
+
+// checkpointFailed counts a failed checkpoint and, at maxCheckpointFailures
+// in a row, pauses the queue: progress that cannot be saved is progress
+// that a crash loses. An existing disk warning is kept. The caller holds
+// e.ckMu.
+func (e *Engine) checkpointFailed(ctx context.Context, err error) {
+	e.ckFailures++
+	if e.ckFailures < maxCheckpointFailures {
+		return
+	}
+	e.ckFailures = 0
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.diskWarning == nil {
+		e.log.ErrorContext(ctx, "saving the resume state keeps failing, downloads paused", "err", err)
+		e.diskWarning = &Warning{
+			Kind: WarnDiskFull,
+			Message: "Downloads are paused because saving the resume state failed: " + err.Error() +
+				". Check that the data folder is writable and has free space, then resume.",
+		}
+	}
+	e.setPausedLocked(true)
 }
 
 // fileSync is an open file whose new bits a checkpoint saves.
