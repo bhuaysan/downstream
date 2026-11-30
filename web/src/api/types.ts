@@ -278,8 +278,22 @@ export interface Server {
   connections: number
   priority: number
   enabled: boolean
-  status: 'ok' | 'login-failed' | 'unreachable' | 'untested' | 'disabled'
+  status: 'ok' | 'login-failed' | 'unreachable' | 'untested' | 'quota-used-up' | 'disabled'
   lastTestedAt: string | null
+  /** Size of the prepaid block in bytes; 0 means no block. */
+  quotaBytes: number
+  /** Bytes used of the block: counted by Downstream, corrected by the owner. */
+  quotaUsedBytes: number
+  usage: ServerUsageTotals
+}
+
+/** Article bytes received from one server (docs/api.md, Settings). */
+export interface ServerUsageTotals {
+  /** Today in the daemon's local time zone. */
+  todayBytes: number
+  /** This calendar month in the daemon's local time zone. */
+  monthBytes: number
+  totalBytes: number
 }
 
 export interface ServerInput {
@@ -293,6 +307,10 @@ export interface ServerInput {
   connections: number
   priority: number
   enabled: boolean
+  /** Omit to keep the stored block size (0 on create). */
+  quotaBytes?: number
+  /** Omit to keep the stored used amount (0 on create). */
+  quotaUsedBytes?: number
 }
 
 export interface ServerTestResult {
@@ -419,6 +437,8 @@ export type WarningKind =
   | 'no-server'
   | 'server-login-failed'
   | 'server-unreachable'
+  | 'server-quota-low'
+  | 'server-quota-used-up'
   | 'disk-low'
   | 'disk-full'
   | 'job-paused'

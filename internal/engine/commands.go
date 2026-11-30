@@ -494,67 +494,112 @@ func (e *Engine) SetSpeedLimit(ctx context.Context, bytesPerSecond int64) error 
 // (their fetches in flight are cancelled and the segments requeued without
 // a tried mark), new and changed ones are started, and the down state of
 // a changed server is cleared. A failed server whose stored status is
-// "ok" (a passed connection test) is reset the same
-// way. Call it after every server change.
+// "ok" (a passed connection test) is reset the same way, except one whose
+// block is used up: that one restarts only when the block has room again.
+// A server whose block is used up is not started (docs/block-accounts.md
+// "Back in use"); one that is started again with room is saved as "ok" at
+// once. Call it after every server change.
 func (e *Engine) ReloadServers(ctx context.Context) error {
 	e.cmdMu.Lock()
 	defer e.cmdMu.Unlock()
+	// The checkpoint mutex is held with e.mu while the used amounts are
+	// computed (stored amount plus unsaved usage), so no checkpoint is
+	// between collecting the usage and saving it. It is released before the
+	// runners are stopped: their workers take it to save a finished file.
 	// The servers are read with e.mu held: a runner saves its failure
 	// (serverDown) before it marks itself failed under e.mu, so a failed
 	// runner is never compared with a status read before its failure.
+	e.ckMu.Lock()
 	e.mu.Lock()
 	if _, err := e.running(); err != nil {
 		e.mu.Unlock()
+		e.ckMu.Unlock()
 		return err
 	}
 	servers, err := e.enabledServers(ctx)
 	if err != nil {
 		e.mu.Unlock()
+		e.ckMu.Unlock()
 		return fmt.Errorf("reload servers: %w", err)
 	}
-	want := make(map[string]store.Server, len(servers))
-	for _, s := range servers {
+	unsaved := e.unsavedUsageLocked()
+	// A block that was used up in memory before this reload: its runner
+	// may not have reported it yet (r.quotaUsedUp), so it is read here.
+	wasUsedUp := map[string]bool{}
+	for id, b := range e.blocks {
+		wasUsedUp[id] = quotaUsedUp(b.srv.QuotaBytes, b.used)
+	}
+	e.setBlocksLocked(servers, unsaved)
+	active, left := splitUsedUp(servers, unsaved)
+	want := make(map[string]store.Server, len(active))
+	for _, s := range active {
 		want[s.ID] = s
 	}
 	var stale []*runner
-	var changed []string
+	var changed, toppedUp []string
 	for id, r := range e.runners {
 		s, ok := want[id]
 		switch {
-		case !ok: // removed or disabled
+		case !ok: // removed, disabled or used up
 			stale = append(stale, r)
 		case keyOf(s) != keyOf(r.srv),
+			r.quotaUsedUp || wasUsedUp[id],         // the block has room again
 			r.failed && s.Status == store.ServerOK: // a connection test passed since
 			stale, changed = append(stale, r), append(changed, id)
+			if r.quotaUsedUp || wasUsedUp[id] {
+				toppedUp = append(toppedUp, id)
+			}
+		}
+	}
+	for _, s := range active { // not started at the limit, or stopped by it
+		if s.Status == store.ServerQuotaUsedUp && !slices.Contains(toppedUp, s.ID) {
+			toppedUp = append(toppedUp, s.ID)
 		}
 	}
 	e.mu.Unlock()
+	e.ckMu.Unlock()
 	// Runners change the scheduler state of their own server; stop them
 	// before the scheduler learns about the new list.
 	for _, r := range stale {
 		r.stop()
 	}
 	e.changeServers(ctx, func() []missed {
-		m := e.sched.setServers(schedServers(servers))
+		m := e.sched.setServers(schedServers(active))
 		for _, id := range changed {
 			m = append(m, e.sched.setServerState(id, serverUsable)...)
 		}
 		return m
 	})
+	e.markUsedUp(ctx, left)
+	// The old runners are stopped, so no quota-used-up save can land after
+	// this one.
+	e.markOK(ctx, active, toppedUp)
 
 	e.mu.Lock()
 	for _, r := range stale {
 		delete(e.runners, r.srv.ID)
 		delete(e.serverWarnings, r.srv.ID)
 	}
+	enabled := make(map[string]bool, len(servers))
+	for _, s := range servers {
+		enabled[s.ID] = true
+	}
+	for id := range e.serverWarnings { // a removed or disabled server has no warnings
+		if !enabled[id] {
+			delete(e.serverWarnings, id)
+		}
+	}
 	e.servers = len(servers)
 	rs, err := e.running()
 	if err == nil {
-		for _, s := range servers {
+		for _, s := range active {
 			if _, ok := e.runners[s.ID]; !ok {
 				e.startRunner(rs.ctx, rs, s) //nolint:contextcheck // a runner lives as long as Run, not as this call
 			}
 		}
+	}
+	for _, s := range servers {
+		e.syncQuotaWarningLocked(s.ID)
 	}
 	e.publishStatus()
 	e.mu.Unlock()

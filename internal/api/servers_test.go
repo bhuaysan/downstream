@@ -19,7 +19,7 @@ const (
 
 var serverKeys = []string{
 	"id", "name", "host", "port", "tls", "username", "hasPassword", "connections", "priority",
-	"enabled", "status", "lastTestedAt",
+	"enabled", "status", "lastTestedAt", "quotaBytes", "quotaUsedBytes", "usage",
 }
 
 // validServer is a valid ServerInput body.
@@ -47,8 +47,17 @@ func checkServerShape(t *testing.T, what string, s map[string]any) {
 	for _, k := range []string{"id", "name", "host", "username", "status"} {
 		str(t, what, s, k)
 	}
-	for _, k := range []string{"port", "connections", "priority"} {
+	for _, k := range []string{"port", "connections", "priority", "quotaBytes", "quotaUsedBytes"} {
 		num(t, what, s, k)
+	}
+	// docs/api.md "Settings": usage is never null.
+	u, ok := s["usage"].(map[string]any)
+	if !ok {
+		t.Fatalf("%s.usage = %#v, want an object", what, s["usage"])
+	}
+	assertKeys(t, what+".usage", u, "todayBytes", "monthBytes", "totalBytes")
+	for _, k := range []string{"todayBytes", "monthBytes", "totalBytes"} {
+		num(t, what+".usage", u, k)
 	}
 	for _, k := range []string{"tls", "hasPassword", "enabled"} {
 		boolean(t, what, s, k)
@@ -339,6 +348,8 @@ var serverValidationCases = []struct {
 	{"connections 101", func(m map[string]any) { m["connections"] = 101 }, "connections"},
 	{"connections negative", func(m map[string]any) { m["connections"] = -3 }, "connections"},
 	{"priority negative", func(m map[string]any) { m["priority"] = -1 }, "priority"},
+	{"quotaBytes negative", func(m map[string]any) { m["quotaBytes"] = -1 }, "quotabytes"},
+	{"quotaUsedBytes negative", func(m map[string]any) { m["quotaUsedBytes"] = -1 }, "quotausedbytes"},
 }
 
 // serverBoundaryCases are valid inputs on the edge of the ranges.
@@ -353,6 +364,10 @@ var serverBoundaryCases = []struct {
 	{"priority 0", func(m map[string]any) { m["priority"] = 0 }},
 	{"priority 99", func(m map[string]any) { m["priority"] = 99 }},
 	{"no login", func(m map[string]any) { m["username"] = ""; delete(m, "password") }},
+	{"quota 0", func(m map[string]any) { m["quotaBytes"] = 0; m["quotaUsedBytes"] = 0 }},
+	{"quota null", func(m map[string]any) { m["quotaBytes"] = nil; m["quotaUsedBytes"] = nil }},
+	{"quota 2 TB", func(m map[string]any) { m["quotaBytes"] = int64(2_000_000_000_000) }},
+	{"used above quota", func(m map[string]any) { m["quotaBytes"] = 1000; m["quotaUsedBytes"] = 1500 }},
 }
 
 // serverMalformedBodies are bodies that are not valid ServerInput JSON.
@@ -366,6 +381,8 @@ var serverMalformedBodies = []struct {
 	{"port is a string", `{"name":"x","host":"h","port":"563","connections":1}`},
 	{"connections is a float", `{"name":"x","host":"h","port":563,"connections":1.5}`},
 	{"tls is a string", `{"name":"x","host":"h","port":563,"connections":1,"tls":"yes"}`},
+	{"quotaBytes is a fraction", `{"name":"x","host":"h","port":563,"connections":1,"quotaBytes":1.5}`},
+	{"quotaUsedBytes is a string", `{"name":"x","host":"h","port":563,"connections":1,"quotaUsedBytes":"5"}`},
 }
 
 func TestCreateServerValidation(t *testing.T) {

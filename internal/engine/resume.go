@@ -127,7 +127,8 @@ func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job)
 			e.distrust(ctx, j, f, "A file of this job was removed or replaced on disk while it was downloading.")
 		}
 	}
-	var p store.Progress
+	// At is the time of the snapshot: the store books the usage at its day.
+	p := store.Progress{At: time.Now()}
 	var syncs []fileSync
 	var later []fileProgress
 	changed := map[*job]bool{}
@@ -156,6 +157,8 @@ func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job)
 		changed[j] = true
 	}
 	e.sched.markDirty(later)
+	p.Servers = append(p.Servers, e.pendingUsage...)
+	e.pendingUsage = nil
 	for _, j := range e.queue {
 		if out(j) {
 			continue
@@ -177,7 +180,7 @@ func (e *Engine) collect(ctx context.Context, snap []fileProgress, include *job)
 }
 
 // restoreUsage adds usage deltas that could not be saved back to their
-// jobs.
+// jobs; those of jobs that left the queue go back to the pending usage.
 func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -186,6 +189,8 @@ func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 			d := j.usageOf(u.ServerID)
 			d.Articles += u.Articles
 			d.Bytes += u.Bytes
+		} else {
+			e.pendingUsage = append(e.pendingUsage, u)
 		}
 	}
 }

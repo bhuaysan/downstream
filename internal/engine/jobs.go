@@ -395,8 +395,14 @@ func (e *Engine) enqueue(j *job, sj schedJob) {
 }
 
 // unlink removes a job from the queue and the scheduler and cancels its
-// fetches. Its files stay open; see closeFiles. The caller holds e.mu.
+// fetches. Its files stay open; see closeFiles. Its unsaved usage moves to
+// e.pendingUsage. The caller holds e.mu.
 func (e *Engine) unlink(j *job) {
+	// The job's unsaved usage was downloaded: the next checkpoint books it.
+	for _, u := range j.usage {
+		e.pendingUsage = append(e.pendingUsage, *u)
+	}
+	clear(j.usage)
 	delete(e.jobs, j.rec.ID)
 	e.queue = slices.DeleteFunc(e.queue, func(x *job) bool { return x == j })
 	e.renumber()

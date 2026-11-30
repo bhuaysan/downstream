@@ -28,6 +28,14 @@ type runner struct {
 	refused refusals
 	// failed is set while the server is failed; guarded by Engine.mu.
 	failed bool
+	// quotaUsedUp is set while the server is failed because its block is
+	// used up; guarded by Engine.mu. ReloadServers restarts such a runner
+	// only when the block has room again, never because of a passed
+	// connection test.
+	quotaUsedUp bool
+	// clearUsedUp is set when the runner starts from stored status
+	// quota-used-up: its first delivered segment saves status ok.
+	clearUsedUp atomic.Bool
 }
 
 // startRunner starts the runner of a server under the run's errgroup; ctx
@@ -35,6 +43,7 @@ type runner struct {
 func (e *Engine) startRunner(ctx context.Context, rs *runState, srv store.Server) {
 	ctx, cancel := context.WithCancel(ctx)
 	r := &runner{e: e, srv: srv, cancel: cancel, done: make(chan struct{})}
+	r.clearUsedUp.Store(srv.Status == store.ServerQuotaUsedUp)
 	e.runners[srv.ID] = r
 	rs.group.Go(func() error {
 		defer close(r.done)
@@ -89,6 +98,9 @@ func (r *runner) run(ctx context.Context) {
 		}
 		if rep.state == serverUnreachable && r.refused.note(rep.cause) {
 			rep.state = serverFailed
+		}
+		if errors.Is(rep.cause, errQuotaUsedUp) && !r.e.blockUsedUp(r.srv.ID) {
+			continue // ReloadServers gave the block room before this report came in
 		}
 		r.e.serverDown(ctx, r.srv, rep.state, rep.cause)
 		if rep.state == serverUnreachable && r.recover(ctx) {
@@ -177,6 +189,13 @@ func (e *Engine) poolConfig(srv store.Server) nntp.Config {
 func (e *Engine) serverDown(ctx context.Context, srv store.Server, state serverState, cause error) {
 	// The warning comes first: booking the missed segments can finish a
 	// job, and its end must not be visible before the reason.
+	// The block size may have changed since the runner started.
+	e.mu.Lock()
+	srv.QuotaBytes = 0 // a removed block gives no login hint
+	if b, ok := e.blocks[srv.ID]; ok {
+		srv.QuotaBytes = b.srv.QuotaBytes
+	}
+	e.mu.Unlock()
 	status, w := downWarning(srv, state, cause)
 	if err := e.deps.Store.SetServerStatus(ctx, srv.ID, status, time.Now()); err != nil && ctx.Err() == nil {
 		e.log.ErrorContext(ctx, "save server status", "server", srv.Name, "err", err)
@@ -184,6 +203,7 @@ func (e *Engine) serverDown(ctx context.Context, srv store.Server, state serverS
 	e.mu.Lock()
 	if r, ok := e.runners[srv.ID]; ok {
 		r.failed = state == serverFailed
+		r.quotaUsedUp = errors.Is(cause, errQuotaUsedUp)
 	}
 	e.serverWarnings[srv.ID] = w
 	e.publishStatus()
@@ -201,6 +221,7 @@ func (e *Engine) serverUp(ctx context.Context, srv store.Server) {
 	}
 	e.mu.Lock()
 	delete(e.serverWarnings, srv.ID)
+	e.syncQuotaWarningLocked(srv.ID) // the low warning stays while the block is low
 	e.publishStatus()
 	e.mu.Unlock()
 	e.log.InfoContext(ctx, "server reachable again", "server", srv.Name)
@@ -209,6 +230,9 @@ func (e *Engine) serverUp(ctx context.Context, srv store.Server) {
 // downWarning returns the stored status and the status bar warning of a
 // server that went down.
 func downWarning(srv store.Server, state serverState, cause error) (store.ServerStatus, Warning) {
+	if errors.Is(cause, errQuotaUsedUp) {
+		return store.ServerQuotaUsedUp, usedUpWarning(srv)
+	}
 	if state == serverUnreachable {
 		return store.ServerUnreachable, Warning{
 			Kind:     WarnServerUnreachable,
@@ -228,6 +252,10 @@ func downWarning(srv store.Server, state serverState, cause error) (store.Server
 	msg := fmt.Sprintf("%s rejected the login. Check the username and password.", srv.Name)
 	if errors.Is(cause, nntp.ErrInsecureAuth) {
 		msg = fmt.Sprintf("%s would get the password without encryption. Turn on TLS for this server.", srv.Name)
+	} else if srv.QuotaBytes > 0 {
+		// Some providers answer a used-up block with a failed login
+		// (docs/block-accounts.md "Login hint"); there is no way to tell.
+		msg += " If the block is used up, top it up and update the amount in Settings."
 	}
 	return store.ServerLoginFailed, Warning{Kind: WarnServerLoginFailed, Message: msg, ServerID: srv.ID}
 }

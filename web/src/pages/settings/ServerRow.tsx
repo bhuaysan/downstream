@@ -2,7 +2,7 @@ import type { Server } from '../../api/types'
 import { Icon } from '../../components/ui/Icon'
 import { State } from '../../components/ui/State'
 import { cn } from '../../lib/cn'
-import { formatAge } from '../../lib/format'
+import { formatAge, formatBlockSize } from '../../lib/format'
 import { EditToggle } from './EditorRow'
 import { serverStates } from './states'
 import type { InlineEditor } from './useInlineEditor'
@@ -23,10 +23,25 @@ interface Props {
   handlers: ServerRowHandlers
 }
 
-// Priority, name with host, state, connections and the row's actions. The
-// columns fold away as the window narrows; the state moves under the name.
+// Priority, name with host, state, usage, connections and the row's actions.
+// The columns fold away as the window narrows; the state and the usage move
+// under the name.
 export const serverRowGrid =
-  'grid items-center gap-x-4 grid-cols-[40px_minmax(0,1fr)_180px_150px_auto] max-[1099px]:grid-cols-[40px_minmax(0,1fr)_160px_auto] max-[759px]:grid-cols-[28px_minmax(0,1fr)_auto]'
+  'grid items-center gap-x-4 grid-cols-[40px_minmax(0,1fr)_160px_150px_150px_auto] max-[1099px]:grid-cols-[40px_minmax(0,1fr)_160px_auto] max-[759px]:grid-cols-[28px_minmax(0,1fr)_auto]'
+
+/** What is left of the block (if any) and this month's usage. */
+function usageLines(server: Server): string[] {
+  const month = `${formatBlockSize(server.usage.monthBytes)} this month`
+  if (server.quotaBytes <= 0) {
+    return [month]
+  }
+  const left = server.quotaBytes - server.quotaUsedBytes
+  const block =
+    left > 0
+      ? `${formatBlockSize(left)} left of ${formatBlockSize(server.quotaBytes)}`
+      : `${formatBlockSize(server.quotaBytes)} block used up`
+  return [block, month]
+}
 
 export function ServerRow({ server, first, last, current, disabled, editor, handlers }: Props) {
   const [word, state] = serverStates[server.status]
@@ -35,6 +50,7 @@ export function ServerRow({ server, first, last, current, disabled, editor, hand
     `port ${String(server.port)}`,
     ...(server.tls ? ['TLS'] : []),
   ].join(' · ')
+  const usage = usageLines(server)
   const tested = server.lastTestedAt
     ? `tested ${formatAge(server.lastTestedAt)} ago`
     : 'never tested'
@@ -60,6 +76,9 @@ export function ServerRow({ server, first, last, current, disabled, editor, hand
           {server.name}
         </span>
         <span className="block truncate text-small text-mute">{details}</span>
+        <span className="block truncate text-small text-mute min-[1100px]:hidden">
+          {usage.join(' · ')}
+        </span>
         <State state={state} className="mt-1 min-[760px]:hidden">
           {word}
         </State>
@@ -67,6 +86,13 @@ export function ServerRow({ server, first, last, current, disabled, editor, hand
       <State state={state} className="max-[759px]:hidden">
         {word}
       </State>
+      <span className="text-small text-mute max-[1099px]:hidden">
+        {usage.map((line) => (
+          <span key={line} className="block">
+            {line}
+          </span>
+        ))}
+      </span>
       <span className="text-small text-mute max-[1099px]:hidden">
         {server.enabled ? `${String(server.connections)} connections` : 'Not used'}
         <span className="block">{tested}</span>

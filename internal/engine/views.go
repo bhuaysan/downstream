@@ -97,6 +97,11 @@ const (
 	WarnNoServer          WarningKind = "no-server"
 	WarnServerLoginFailed WarningKind = "server-login-failed"
 	WarnServerUnreachable WarningKind = "server-unreachable"
+	// WarnServerQuotaLow: less than 10 % of a server's block is left
+	// (docs/block-accounts.md). WarnServerQuotaUsedUp: the block is used
+	// up and the server's runner stopped. Both carry ServerID.
+	WarnServerQuotaLow    WarningKind = "server-quota-low"
+	WarnServerQuotaUsedUp WarningKind = "server-quota-used-up"
 	WarnDiskLow           WarningKind = "disk-low"
 	WarnDiskFull          WarningKind = "disk-full"
 	// WarnJobPaused: the engine paused a job on its own because its files

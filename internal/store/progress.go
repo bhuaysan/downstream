@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 )
 
 // Progress is one resume checkpoint, written by SaveProgress in a single
@@ -13,6 +14,9 @@ type Progress struct {
 	Files   []FileProgress
 	Jobs    []JobProgress
 	Servers []ServerUsage
+	// At is the time of the checkpoint. The usage in Servers is booked on
+	// its local day (docs/block-accounts.md); the zero time means now.
+	At time.Time
 }
 
 // FileProgress replaces the stored state of one file.
@@ -36,7 +40,10 @@ type JobProgress struct {
 
 // ServerUsage counts the articles and bytes one server delivered for one
 // job. In Progress the values are deltas that SaveProgress adds to the
-// stored totals; JobServers returns the totals.
+// stored totals: to job_servers while the job exists, and to the
+// server's server_usage row of the day and its quota_used_bytes (while it
+// has a block) while the server exists, even when the job was deleted in
+// the meantime. JobServers returns the per-job totals.
 type ServerUsage struct {
 	JobID    string
 	ServerID string
@@ -47,6 +54,11 @@ type ServerUsage struct {
 // SaveProgress writes a checkpoint in one transaction. Rows of jobs or
 // files that were deleted in the meantime are skipped without error.
 func (s *Store) SaveProgress(ctx context.Context, p Progress) error {
+	at := p.At
+	if at.IsZero() {
+		at = time.Now()
+	}
+	day := at.In(time.Local).Format("2006-01-02")
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		for _, f := range p.Files {
 			// A deleted file matches no row; both updates then do nothing.
@@ -74,6 +86,19 @@ func (s *Store) SaveProgress(ctx context.Context, p Progress) error {
 				   articles = articles + excluded.articles, bytes = bytes + excluded.bytes`,
 				u.JobID, u.ServerID, u.Articles, u.Bytes, u.JobID); err != nil {
 				return fmt.Errorf("save usage of job %s: %w", u.JobID, err)
+			}
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO server_usage (server_id, day, articles, bytes)
+				 SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM servers WHERE id = ?)
+				 ON CONFLICT (server_id, day) DO UPDATE SET
+				   articles = articles + excluded.articles, bytes = bytes + excluded.bytes`,
+				u.ServerID, day, u.Articles, u.Bytes, u.ServerID); err != nil {
+				return fmt.Errorf("save daily usage of server %s: %w", u.ServerID, err)
+			}
+			if _, err := tx.ExecContext(ctx,
+				"UPDATE servers SET quota_used_bytes = quota_used_bytes + ? WHERE id = ? AND quota_bytes > 0",
+				u.Bytes, u.ServerID); err != nil {
+				return fmt.Errorf("save quota of server %s: %w", u.ServerID, err)
 			}
 		}
 		return nil

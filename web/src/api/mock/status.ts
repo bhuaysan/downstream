@@ -14,6 +14,40 @@ function gb(bytes: number): string {
   return `${(bytes / GB).toFixed(1)} GB`
 }
 
+const DGB = 1_000_000_000
+
+/**
+ * docs/block-accounts.md "Sizes in messages": decimal GB below 1 TB, else
+ * TB; one decimal below 10 of the unit, whole numbers above; no ".0".
+ */
+export function blockSize(bytes: number): string {
+  const [value, unit] = bytes >= 1000 * DGB ? [bytes / (1000 * DGB), 'TB'] : [bytes / DGB, 'GB']
+  const shown = value < 10 ? Math.round(value * 10) / 10 : Math.round(value)
+  return `${String(shown)} ${unit}`
+}
+
+function quotaWarning(server: MockState['servers'][number]): StatusWarning | null {
+  if (server.quotaBytes <= 0) {
+    return null
+  }
+  const left = server.quotaBytes - server.quotaUsedBytes
+  if (server.status === 'quota-used-up') {
+    return {
+      kind: 'server-quota-used-up',
+      message: `${server.name} has used up its ${blockSize(server.quotaBytes)} block. Downloads go on with your other servers. Top up the block and update the amount in Settings.`,
+      subjectId: server.id,
+    }
+  }
+  if (left > 0 && left * 10 < server.quotaBytes) {
+    return {
+      kind: 'server-quota-low',
+      message: `${server.name} has ${blockSize(left)} left of its ${blockSize(server.quotaBytes)} block.`,
+      subjectId: server.id,
+    }
+  }
+  return null
+}
+
 function warningsFor(state: MockState): StatusWarning[] {
   const warnings: StatusWarning[] = []
   const enabled = state.servers.filter((s) => s.enabled)
@@ -29,9 +63,13 @@ function warningsFor(state: MockState): StatusWarning[] {
     const fallback =
       healthy.length > 0 ? 'Downloads use your other servers.' : 'Downloads are paused.'
     if (server.status === 'login-failed') {
+      const hint =
+        server.quotaBytes > 0
+          ? ' If the block is used up, top it up and update the amount in Settings.'
+          : ''
       warnings.push({
         kind: 'server-login-failed',
-        message: `Login to ${server.name} failed. ${fallback}`,
+        message: `Login to ${server.name} failed. ${fallback}${hint}`,
         subjectId: server.id,
       })
     } else if (server.status === 'unreachable') {
@@ -40,6 +78,11 @@ function warningsFor(state: MockState): StatusWarning[] {
         message: `${server.name} is unreachable. Trying again in 30 s. ${fallback}`,
         subjectId: server.id,
       })
+    } else {
+      const quota = quotaWarning(server)
+      if (quota !== null) {
+        warnings.push(quota)
+      }
     }
   }
   for (const job of state.jobs) {

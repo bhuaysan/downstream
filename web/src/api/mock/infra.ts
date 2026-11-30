@@ -5,6 +5,14 @@ import { GB } from './rng'
 
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString()
 const MIN = 60_000
+// Blocks are sold in decimal units (docs/api.md, Settings: block accounts).
+const DGB = 1_000_000_000
+
+const usage = (todayGB: number, monthGB: number, totalGB: number) => ({
+  todayBytes: Math.round(todayGB * DGB),
+  monthBytes: Math.round(monthGB * DGB),
+  totalBytes: Math.round(totalGB * DGB),
+})
 
 export function createServers(): Server[] {
   return [
@@ -21,6 +29,9 @@ export function createServers(): Server[] {
       enabled: true,
       status: 'ok',
       lastTestedAt: iso(26 * MIN),
+      quotaBytes: 0,
+      quotaUsedBytes: 0,
+      usage: usage(48.2, 611.7, 4_318.4),
     },
     {
       id: 'srv-blocknews',
@@ -35,6 +46,28 @@ export function createServers(): Server[] {
       enabled: true,
       status: 'ok',
       lastTestedAt: iso(26 * MIN),
+      // Less than 10 % left: server-quota-low.
+      quotaBytes: 500 * DGB,
+      quotaUsedBytes: 462 * DGB,
+      usage: usage(1.9, 37.4, 288.1),
+    },
+    {
+      id: 'srv-tweak',
+      name: 'Tweaknews Block',
+      host: 'news.tweaknews.eu',
+      port: 563,
+      tls: true,
+      username: 'tw_ben',
+      hasPassword: true,
+      connections: 10,
+      priority: 2,
+      enabled: true,
+      // The block is used up: the engine stopped the server.
+      status: 'quota-used-up',
+      lastTestedAt: iso(3 * 24 * 60 * MIN),
+      quotaBytes: 250 * DGB,
+      quotaUsedBytes: 250_400_000_000,
+      usage: usage(0, 12.6, 250.4),
     },
     {
       id: 'srv-farm',
@@ -45,10 +78,14 @@ export function createServers(): Server[] {
       username: 'farm_ben',
       hasPassword: true,
       connections: 10,
-      priority: 2,
+      priority: 3,
       enabled: false,
       status: 'disabled',
       lastTestedAt: iso(9 * 24 * 60 * MIN),
+      // A block that still has plenty left, on a disabled server.
+      quotaBytes: 1_000 * DGB,
+      quotaUsedBytes: 120 * DGB,
+      usage: usage(0, 0, 0),
     },
   ]
 }

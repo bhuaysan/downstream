@@ -24,7 +24,12 @@ export function checkServer(input: ServerInput): ServerTestResult {
   })
   const text = `${input.name} ${input.host}`
   if (/bad/i.test(text)) {
-    return fail('login-rejected', 'The server rejected the username or password.')
+    // docs/api.md, Settings: a server with a block gets the top-up hint.
+    const hint =
+      (input.quotaBytes ?? 0) > 0
+        ? ' If the block is used up, top it up and update the amount in Settings.'
+        : ''
+    return fail('login-rejected', `The server rejected the username or password.${hint}`)
   }
   if (/busy/i.test(text)) {
     return fail(

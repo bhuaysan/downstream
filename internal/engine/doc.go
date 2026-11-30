@@ -35,7 +35,10 @@
 //   - the checkpoint mutex serialises checkpoints, from the snapshot to
 //     the end of store.SaveProgress, so an older snapshot is never saved
 //     over a newer one. A reset of a job's files holds it until the reset
-//     is saved.
+//     is saved. ReloadServers takes it together with the engine mutex while
+//     it adds the unsaved usage to the stored used amounts of the blocks,
+//     so no checkpoint is between collecting the usage and saving it; it
+//     lets go before it stops runners, whose workers take it.
 //   - the engine mutex guards the in-memory queue, the counters and the
 //     warnings. Events are published while it is held, so they come out
 //     in the order of the changes, each one after it was saved. AddNZB
@@ -64,7 +67,7 @@
 //
 // Servers are grouped into tiers by priority (lowest number first);
 // servers with the same number share a tier and its load. A server is in
-// one of three states:
+// one of three states (a fourth, a used-up block, is a variant of failed):
 //
 //   - usable: it gets segments;
 //   - unreachable: it failed transiently maxTransient times in a row and is
@@ -84,6 +87,34 @@
 //     does not cycle between unreachable and usable for ever.
 //     ReloadServers resets a failed server only when its definition
 //     changed or its stored status is "ok" (a passed connection test).
+//
+// A server with a block (Server.QuotaBytes > 0) has a used amount in
+// memory under the engine mutex: the stored QuotaUsedBytes read by Run and
+// ReloadServers plus the body bytes booked since, saved or not; the download
+// path never reads the store for it. When a booking brings the used amount
+// to the block size, the worker reports the server failed with
+// errQuotaUsedUp: the runner stops its workers and serverDown saves status
+// "quota-used-up" with the used-up warning. Fetches in flight are cancelled
+// by that report and their segments requeued; only deliveries that
+// completed concurrently with the limit booking are still booked and
+// counted, so the used amount overshoots the block by at most what the
+// connections had in flight. Less
+// than 10 % left shows a low warning (at most one warning per server; a
+// login or reachability warning is never replaced). A server whose used
+// amount is at its block size is not started, at Run or in ReloadServers: it
+// gets no runner and is left out of the scheduler's server list like a
+// disabled one, but still counts as a configured server. It is back in use
+// when ReloadServers finds something left (a larger block or a lower used
+// amount, never a passed connection test alone); a changed block size of a
+// running server that has room only updates its numbers and its warning.
+// ReloadServers also restarts a runner whose in-memory block was used up
+// before the reload and has room after it, even when the runner has not
+// reported the limit yet (r.quotaUsedUp): the reload then wins the race
+// without breaking the rule below. It saves status "ok" for every
+// used-up server it starts again, after it stopped the old runner, so a
+// late quota-used-up save cannot land after it. The first delivered
+// segment of a runner started from status "quota-used-up" (Run) saves
+// status "ok" too.
 //
 // A segment starts in the best tier that has a usable server. On 430 (or a
 // body that is not usable yEnc) the server is added to the segment's tried
@@ -233,6 +264,14 @@
 // data that is not on disk. Checkpoints run every FlushInterval, when a
 // file completes, when a job is paused and on shutdown: a graceful stop
 // downloads nothing twice; a hard crash repeats at most the last interval.
+// The same SaveProgress call adds the delivered bytes to the server_usage
+// rows (booked at the day of the checkpoint, Progress.At) and to the
+// used amount of each server with a block; a crash loses at most the last
+// interval of it. The unsaved usage of a job that leaves the queue first
+// (deleted, failed, finished) moves to the engine's pending usage (unlink),
+// which the next checkpoint saves; a failed checkpoint puts it back there
+// (restoreUsage). The in-memory amount of a block can run ahead of the
+// stored one by the articles in flight when a block is used up.
 // One exception: a job that is held (DeleteJob, ResumeJob) when the engine
 // stops is left out of the final checkpoint, so its bits since the last
 // checkpoint (and its per-server usage) are not saved; the restart's

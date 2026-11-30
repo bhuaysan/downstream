@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"downstream/internal/nntp"
+	"downstream/internal/store"
 	"downstream/internal/yenc"
 )
 
@@ -285,7 +286,19 @@ func (r *runner) report(ctx context.Context, t task, l *lease, res fetchResult, 
 	case outcomeDone:
 		r.transient.Store(0)
 		r.refused.reset()
-		e.settle(ctx, t, func() result { return e.sched.complete(t) }, &delivery{server: r.srv.ID, bytes: res.bytes, damaged: res.damaged})
+		usedUp := e.settle(ctx, t, func() result { return e.sched.complete(t) }, &delivery{server: r.srv.ID, bytes: res.bytes, damaged: res.damaged})
+		switch {
+		case usedUp:
+			// The block is used up: the runner stops its workers and reports
+			// the server failed (docs/block-accounts.md).
+			down.down(serverFailed, errQuotaUsedUp)
+		case r.clearUsedUp.CompareAndSwap(true, false):
+			// Started from status quota-used-up and delivering: the block
+			// has room, so the stored status goes back to ok.
+			if err := e.deps.Store.SetServerStatus(ctx, r.srv.ID, store.ServerOK, time.Now()); err != nil && ctx.Err() == nil {
+				e.log.ErrorContext(ctx, "save server status", "server", r.srv.Name, "err", err)
+			}
+		}
 	case outcomeMiss:
 		r.transient.Store(0)
 		r.refused.reset()

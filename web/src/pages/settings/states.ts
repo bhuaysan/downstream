@@ -7,6 +7,7 @@ export const serverStates: Record<Server['status'], [string, StateKind]> = {
   'login-failed': ['Login failed', 'failed'],
   unreachable: ["Can't be reached", 'failed'],
   untested: ['Not tested', 'idle'],
+  'quota-used-up': ['Block used up', 'failed'],
   disabled: ['Turned off', 'idle'],
 }
 
@@ -15,6 +16,8 @@ export const serverProblems: Partial<Record<Server['status'], string>> = {
   'login-failed':
     'Downloads use your other servers. Check the username and password, then test again.',
   unreachable: 'Downstream keeps retrying. Check the host, the port and TLS, then test again.',
+  'quota-used-up':
+    'Downloads use your other servers. Top up the block, then update the amount used below.',
 }
 
 export const indexerStates: Record<Indexer['status'], [string, StateKind]> = {
