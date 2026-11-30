@@ -63,8 +63,10 @@ func (c *countReader) Read(p []byte) (int, error) {
 
 // Parse reads an NZB document from r. Gzip-compressed input is detected by
 // its magic bytes and decompressed transparently. Documents with and without
-// the newzbin namespace are accepted. The DTD and external entities are never
-// resolved.
+// the newzbin namespace are accepted. Besides UTF-8, a document may declare
+// us-ascii, iso-8859-1 or windows-1252 (and their common aliases); any other
+// declared charset is rejected with ErrInvalid. The DTD and external entities
+// are never resolved.
 func Parse(r io.Reader) (*NZB, error) {
 	raw := &trackReader{r: r}
 	br := bufio.NewReader(raw)
@@ -113,6 +115,7 @@ func classify(raw *trackReader, err error) error {
 // external entities; an undefined entity such as &xxe; is a syntax error.
 func decode(r io.Reader) (*NZB, error) {
 	dec := xml.NewDecoder(r)
+	dec.CharsetReader = charsetReader
 	n := &NZB{Meta: map[string][]string{}}
 
 	for {

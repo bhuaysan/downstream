@@ -1,21 +1,31 @@
 package nzb
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
 
+// trailingCounter matches a segment counter at the end of a subject: an
+// optional "yEnc" (any case), "(n/m)", an optional size with an optional
+// "bytes", and trailing whitespace.
+var trailingCounter = regexp.MustCompile(`(?i)\s*(?:\byenc\s*)?\(\d+/\d+\)(?:\s+\d+(?:\s*bytes)?)?\s*$`)
+
 // NameFromSubject derives a file name from an article subject: the text in
-// the first pair of double quotes, or the whole subject when there is none.
-// The result is passed through SanitizeFileName.
+// the first pair of double quotes, or else the whole subject without a
+// trailing segment counter such as `yEnc (1/52) 15728640 bytes`. The
+// result is passed through SanitizeFileName.
 func NameFromSubject(subject string) string {
 	if start := strings.IndexByte(subject, '"'); start >= 0 {
 		if end := strings.IndexByte(subject[start+1:], '"'); end >= 0 {
 			return SanitizeFileName(subject[start+1 : start+1+end])
 		}
 	}
-	return SanitizeFileName(subject)
+	// docs/specs/nzb.md "Deriving the file name", step 3: fall back to the
+	// subject. Dropping the counter keeps the extension last, so Classify
+	// still recognises archive and par2 names.
+	return SanitizeFileName(trailingCounter.ReplaceAllString(subject, ""))
 }
 
 // SanitizeFileName makes an untrusted name safe to use as a single path
