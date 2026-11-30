@@ -46,9 +46,14 @@ func latin1Reader(r io.Reader) (io.Reader, error) {
 }
 
 // openRoot returns a decoder positioned after the root start element.
+// The decoder is lenient the way a browser is: an HTML entity such as
+// &eacute; or &nbsp; is decoded and a bare & is kept as text, since
+// indexers print both. Only the NZB itself is parsed strictly (nzb package).
 func openRoot(body []byte, charset charsetFunc) (*xml.Decoder, xml.StartElement, error) {
 	d := xml.NewDecoder(bytes.NewReader(body))
 	d.CharsetReader = charset
+	d.Strict = false
+	d.Entity = xml.HTMLEntity
 	for {
 		tok, err := d.Token()
 		if err != nil {
