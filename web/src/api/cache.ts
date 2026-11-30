@@ -66,24 +66,36 @@ function noteQueueSeq(qc: QueryClient, seq: number): void {
 }
 
 /**
- * Forgets the numbers seen. Called when the event stream (re)opens: a
- * restarted daemon numbers from 1 again, and the refetch that follows the
- * reconnect brings the queue up to date anyway.
+ * Queue caches that may lack events: the stream was down, or a
+ * queue.changed stood in for the job events. Until a fetched snapshot is
+ * accepted, such a cache must not win over a fetched one.
+ */
+const staleQueues = new WeakSet<QueryClient>()
+
+/**
+ * Forgets the numbers seen and marks the cached queue as incomplete. Called
+ * when the event stream (re)opens: a restarted daemon numbers from 1 again,
+ * and events sent while the stream was down are lost.
  */
 export function resetQueueSeq(qc: QueryClient): void {
   queueSeqs.delete(qc)
+  staleQueues.add(qc)
 }
 
 /**
  * Keeps a fetched queue unless it is older than an event already applied:
  * a GET that answers late would bring back a finished job or drop a new one.
- * The cached queue then already holds every event, so it stays. Returns
- * null when the fetched queue is stale and nothing is cached, so the caller
- * fetches again.
+ * The cached queue then holds every event since, so it stays. Returns null
+ * when the fetched queue is older and the cache cannot stand in for it
+ * (nothing cached, or the cache is incomplete), so the caller fetches again.
  */
 export function freshQueue(qc: QueryClient, fetched: QueueSnapshot): QueueSnapshot | null {
   if (fetched.seq >= queueSeq(qc)) {
+    staleQueues.delete(qc)
     return fetched
+  }
+  if (staleQueues.has(qc)) {
+    return null
   }
   return qc.getQueryData<QueueSnapshot>(queryKeys.queue) ?? null
 }
@@ -155,6 +167,7 @@ export function applyEvent(qc: QueryClient, event: ServerEvent): void {
       // Many jobs changed at once (a reorder, a category rename); the daemon
       // sends this instead of one job.updated each.
       noteQueueSeq(qc, event.data.seq)
+      staleQueues.add(qc)
       void qc.invalidateQueries({ queryKey: queryKeys.queue })
       void qc.invalidateQueries({ queryKey: queryKeys.jobAll })
       break

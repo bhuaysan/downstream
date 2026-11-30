@@ -219,8 +219,22 @@ export function createMockClient(): ApiClient {
         onConnection('connecting')
         waiting.add(onConnection)
       }
+      // Like sse.ts, a hidden tab holds no stream: events sent meanwhile are
+      // lost, and showing the tab again reports a new connection.
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          listeners.delete(onEvent)
+        } else if (!listeners.has(onEvent)) {
+          listeners.add(onEvent)
+          if (state.loggedIn) {
+            onConnection('connected')
+          }
+        }
+      }
+      document.addEventListener('visibilitychange', onVisibilityChange)
       const release = simulation.acquire()
       return () => {
+        document.removeEventListener('visibilitychange', onVisibilityChange)
         listeners.delete(onEvent)
         waiting.delete(onConnection)
         release()
