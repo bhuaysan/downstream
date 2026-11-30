@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { ApiError } from '../../api/client'
 import { useServers } from '../../api/queries'
@@ -30,6 +30,9 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
   )
   const [asking, setAsking] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
+  // isPending reaches the button a tick after mutate, so two clicks in the
+  // same tick would both create; this flag closes that gap.
+  const saving = useRef(false)
   const create = useCreateServer()
   const test = useTestServer()
   const errors = validateServer(draft)
@@ -57,7 +60,9 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
   }
 
   const runTest = () => {
+    // The API refuses a test without a name, so check it here first.
     if (
+      errors.name !== undefined ||
       errors.host !== undefined ||
       errors.port !== undefined ||
       errors.connections !== undefined
@@ -78,10 +83,15 @@ export function ServerStep({ offline, onBack, onNext }: Props) {
 
   const save = () => {
     setAsking(false)
+    if (saving.current) {
+      return
+    }
+    saving.current = true
     setFailure(null)
     create.mutate(serverInput(draft), {
       onSuccess: onNext,
       onError: (e) => {
+        saving.current = false
         setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
       },
     })
