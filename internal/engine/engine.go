@@ -102,6 +102,8 @@ type Engine struct {
 	// ckMu serialises checkpoints, so an older snapshot is never saved
 	// over a newer one.
 	ckMu sync.Mutex
+	// ckFailures counts failed checkpoints in a row; guarded by ckMu.
+	ckFailures int
 
 	// mu guards the fields below.
 	mu sync.Mutex

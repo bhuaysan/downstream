@@ -7,6 +7,8 @@ export const queryKeys = {
   connection: ['connection'] as const,
   status: ['status'] as const,
   queue: ['queue'] as const,
+  /** Prefix for every job detail query. */
+  jobAll: ['job'] as const,
   job: (id: string) => ['job', id] as const,
   /** Prefix for every history query, whatever its filters. */
   historyAll: ['history'] as const,

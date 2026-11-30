@@ -67,7 +67,7 @@ func queueToDTO(q engine.QueueView) queueSnapshotDTO {
 	for i, j := range q.Jobs {
 		jobs[i] = jobToDTO(j)
 	}
-	return queueSnapshotDTO{Jobs: jobs, Paused: q.Paused}
+	return queueSnapshotDTO{Jobs: jobs, Paused: q.Paused, Seq: q.Seq}
 }
 
 func jobDetailToDTO(d engine.JobDetailView) jobDetailDTO {

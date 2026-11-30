@@ -1005,3 +1005,19 @@ func TestSuggestCategory(t *testing.T) {
 		})
 	}
 }
+
+// docs/search-syntax.md rule 6: the q parameter carries the normalized
+// word, so an indexer is asked for greys, not for grey s.
+func TestPlanApostropheInQ(t *testing.T) {
+	for _, raw := range []string{"grey's", "grey’s"} {
+		t.Run(raw, func(t *testing.T) {
+			got, err := Plan(Parse(raw, Env{}), planCapsPlain())
+			if err != nil {
+				t.Fatalf("Plan(%q) error = %v", raw, err)
+			}
+			if want := "greys"; got.Query != want {
+				t.Errorf("Plan(%q).Query = %q, want %q", raw, got.Query, want)
+			}
+		})
+	}
+}

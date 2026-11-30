@@ -695,14 +695,25 @@ var releaseCases = []releaseCase{
 		},
 	},
 	{
-		// rule 8: Charlotte's -> charlotte, s.
-		name: "apostrophe split in title words",
+		// rule 8: an apostrophe inside a word is removed: Charlotte's -> charlottes.
+		name: "apostrophe inside title word",
 		in:   "Charlotte's.Web.2006.720p.DVDRip.XviD-GRP",
 		want: ReleaseInfo{
 			Resolution: "720p", Source: "DVDRip", Codec: "XviD",
 			HDR: nil, Audio: nil, Group: "GRP",
 			Season: -1, Episode: -1, Year: 2006,
-			TitleWords: []string{"charlotte", "s", "web"},
+			TitleWords: []string{"charlottes", "web"},
+		},
+	},
+	{
+		// rule 8, curly apostrophe: Grey’s -> greys.
+		name: "curly apostrophe inside title word",
+		in:   "Grey’s.Anatomy.2005.720p.DVDRip.XviD-GRP",
+		want: ReleaseInfo{
+			Resolution: "720p", Source: "DVDRip", Codec: "XviD",
+			HDR: nil, Audio: nil, Group: "GRP",
+			Season: -1, Episode: -1, Year: 2005,
+			TitleWords: []string{"greys", "anatomy"},
 		},
 	},
 	{

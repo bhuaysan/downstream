@@ -16,7 +16,7 @@ import type {
   ToolStatus,
 } from '../types'
 import { checkIndexer, checkServer } from './checks'
-import { newId, type MockContext } from './state'
+import { emitJobs, newId, type MockContext } from './state'
 import { emitStatus } from './status'
 
 // 404 texts follow docs/api.md Conventions ("This server no longer
@@ -304,10 +304,11 @@ function moveJobs(ctx: MockContext, from: string, to: string): void {
   if (from === to) {
     return
   }
-  for (const job of ctx.state.jobs.filter((j) => j.category === from)) {
+  const moved = ctx.state.jobs.filter((j) => j.category === from)
+  for (const job of moved) {
     job.category = to
-    ctx.emit({ type: 'job.updated', data: { ...job } })
   }
+  emitJobs(ctx, moved)
   for (const item of ctx.state.history.filter((h) => h.category === from)) {
     item.category = to
   }

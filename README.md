@@ -55,7 +55,7 @@ Then open <http://localhost:8080>. Downstream creates `./data` in the working di
 
 ## First run
 
-1. **Choose a login.** On a fresh install the browser opens the setup without a login. Its first step asks for a user name and password (at least 8 characters), or "No login". With no login, anyone who can reach the port can use Downstream, so choose it only on a trusted network. You can change this later under **Settings → Login**.
+1. **Choose a login.** On a fresh install the browser opens the setup. Its first step asks for a user name and a password (at least 8 characters). The first-run setup always sets a password login. You can switch the login off later under **Settings → Login**, for example on a trusted network. With the login off, anyone who can reach the port can use Downstream, and the UI shows a banner under the top bar until you turn it back on.
 
    The browser keeps a session cookie for 30 days. Changing the login or the API key logs out every other browser.
 
@@ -173,6 +173,12 @@ Downstream marks the session cookie `Secure` only when it knows the browser used
    ```
 
 Downstream reads no other forwarded header. `X-Forwarded-For`, `Forwarded` and `X-Real-IP` are ignored, so the client address, the check against writes from other websites and the limit on login attempts all use the address of the TCP connection, which behind a proxy is the proxy itself. A request from an address outside `trusted_proxies` never gets a `Secure` cookie from the header, whatever it sends. The exact rule is in [docs/api.md](docs/api.md), "Session".
+
+### Open tabs and the event stream
+
+Each open Downstream tab holds one connection for live updates (`/api/events`). Browsers allow six connections to one host over plain HTTP/1.1. With six or more visible tabs or windows, requests wait until a connection closes. A hidden tab closes its connection and opens it again when you show the tab.
+
+Over HTTPS, a reverse proxy can serve the browser over HTTP/2, which does not have that limit. Downstream does not terminate TLS, so the proxy has to provide HTTP/2. See the notes above.
 
 ## Time zone
 

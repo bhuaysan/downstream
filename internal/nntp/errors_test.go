@@ -37,11 +37,13 @@ func TestResponseError_Is(t *testing.T) {
 		{code: 400, want: nntp.ErrTooManyConnections},
 		{code: 502, want: nntp.ErrServiceUnavailable},
 		// nntp.md: 500/501 are bugs on our side, not conditions the caller
-		// handles; 423 and 411 are not used for message-id lookups.
+		// handles. 411, 423 and 451 are per-article "not here" replies
+		// some servers send for a BODY by message-id (errors_m11_test.go).
+		{code: 411, want: nntp.ErrNoSuchArticle},
+		{code: 423, want: nntp.ErrNoSuchArticle},
+		{code: 451, want: nntp.ErrNoSuchArticle},
 		{code: 500},
 		{code: 501},
-		{code: 411},
-		{code: 423},
 		{code: 205},
 		{code: 0},
 	}

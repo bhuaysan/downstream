@@ -15,6 +15,7 @@ import type {
   SearchResult,
   SearchSort,
   Server,
+  Numbered,
   ServerEvent,
   QueryProblem,
 } from '../types'
@@ -100,14 +101,43 @@ export interface MockState {
   grabbed: Set<string>
   speedHistory: number[]
   nextId: number
+  /** The number of the last event sent, as the daemon's Event.Seq. */
+  seq: number
 }
+
+/** A server event before emit numbers it: the same, without `seq`. */
+export type UnnumberedEvent = Unnumbered<ServerEvent>
+
+type Unnumbered<E> = E extends { type: infer T; data: infer D }
+  ? D extends Numbered
+    ? { type: T; data: Omit<D, 'seq'> }
+    : E
+  : never
 
 export interface MockContext {
   state: MockState
-  emit(event: ServerEvent): void
+  /** Numbers the event (every type counts, as in the daemon) and sends it. */
+  emit(event: UnnumberedEvent): void
 }
 
 export function newId(state: MockState, prefix: string): string {
   state.nextId += 1
   return `${prefix}-${String(state.nextId)}`
+}
+
+/** The daemon's bulkJobEvents (internal/engine/events.go). */
+const bulkJobEvents = 32
+
+/**
+ * Sends job.updated for each changed job, or one queue.changed when more
+ * than bulkJobEvents changed at once, as the daemon does.
+ */
+export function emitJobs(ctx: MockContext, changed: Job[]): void {
+  if (changed.length > bulkJobEvents) {
+    ctx.emit({ type: 'queue.changed', data: {} })
+    return
+  }
+  for (const j of changed) {
+    ctx.emit({ type: 'job.updated', data: { ...j } })
+  }
 }

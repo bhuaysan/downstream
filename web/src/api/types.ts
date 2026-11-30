@@ -46,6 +46,11 @@ export interface Job {
 export interface QueueSnapshot {
   jobs: Job[]
   paused: boolean
+  /**
+   * The `seq` of the last queue event this snapshot already reflects. A
+   * snapshot older than an event the UI has applied is dropped.
+   */
+  seq: number
 }
 
 export interface JobFile {
@@ -442,12 +447,21 @@ export interface Status {
   speedHistory: number[]
 }
 
+/**
+ * Queue events carry the daemon's event number, which grows with every event
+ * of one daemon run (docs/api.md, Events).
+ */
+export interface Numbered {
+  seq: number
+}
+
 /** Events on GET /api/events (SSE). The `type` is the SSE event name. */
 export type ServerEvent =
   | { type: 'status'; data: Status }
-  | { type: 'job.updated'; data: Job }
-  | { type: 'job.removed'; data: { id: string } }
-  | { type: 'queue.paused'; data: { paused: boolean } }
+  | { type: 'job.updated'; data: Job & Numbered }
+  | { type: 'job.removed'; data: { id: string } & Numbered }
+  | { type: 'queue.paused'; data: { paused: boolean } & Numbered }
+  | { type: 'queue.changed'; data: Numbered }
   | { type: 'history.added'; data: HistoryItem }
   | { type: 'search.snapshot'; data: SearchSnapshot }
 

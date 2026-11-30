@@ -39,7 +39,10 @@ const (
 	msgNoUpload = "No NZB file in the upload."
 	msgBadForm  = "The upload is not a valid multipart form."
 	msgTooLarge = "The upload is too large."
-	msgBadURL   = "name must be an http or https link."
+	// maxPreKeyFieldBytes caps the multipart text fields kept before the
+	// key is checked, in all (see sabReadForm).
+	maxPreKeyFieldBytes = 64 << 10
+	msgBadURL           = "name must be an http or https link."
 
 	// sabPausedPriority is SABnzbd's "Paused" priority.
 	sabPausedPriority = -2
@@ -235,8 +238,12 @@ func (h *handlers) sabCheckKey(ctx context.Context, key string) string {
 
 // sabReadForm merges the form of a POST into req. In a multipart body it
 // reads the file of addfile ("name" or "nzbfile") and the text fields, and
-// checks an apikey field as soon as it is read, so that nobody without the
-// key makes Downstream buffer a file. It returns the error text, or "".
+// checks an apikey field as soon as it is read. Until the key is checked
+// (in the query or that field), a file part answers msgSabKeyRequired, and
+// text fields are kept up to maxPreKeyFieldBytes in all (more answers
+// msgSabKeyRequired), so that nobody without the key makes Downstream
+// buffer more than that. A urlencoded body is read whole, up to maxJSONBytes
+// (1 MiB), before its apikey is checked. It returns the error text, or "".
 func (h *handlers) sabReadForm(w http.ResponseWriter, r *http.Request, req *sabRequest) string {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {
@@ -280,6 +287,7 @@ func (h *handlers) sabReadMultipart(w http.ResponseWriter, r *http.Request, req 
 		}
 		return msgBadForm
 	}
+	preKey := 0 // bytes of text fields kept before the key was checked
 	for {
 		part, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -308,6 +316,14 @@ func (h *handlers) sabReadMultipart(w http.ResponseWriter, r *http.Request, req 
 		val, err := io.ReadAll(io.LimitReader(part, maxFieldBytes))
 		if err != nil {
 			return bad(err)
+		}
+		if !req.authed && name != "apikey" {
+			// Fields before the key are kept up to maxPreKeyFieldBytes in
+			// all, so a request without the key buffers little.
+			preKey += len(val)
+			if preKey > maxPreKeyFieldBytes {
+				return msgSabKeyRequired
+			}
 		}
 		if name == "apikey" && !req.authed {
 			if msg := h.sabCheckKey(r.Context(), strings.TrimSpace(string(val))); msg != "" {
@@ -417,9 +433,7 @@ func (h *handlers) sabAddURL(w http.ResponseWriter, r *http.Request, req *sabReq
 		return
 	}
 	fallback := urlName(u)
-	// Scheme, host and path only: the query often carries the indexer key.
-	safeURL := u.Scheme + "://" + u.Host + u.Path
-	data, header, failure := h.fetch(ctx, u, safeURL)
+	data, header, failure := h.fetch(ctx, u)
 	if failure != "" {
 		sabFailed(w, failure)
 		return

@@ -2,6 +2,7 @@ package postproc
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -53,11 +54,15 @@ var (
 var (
 	rePartRar = regexp.MustCompile(`(?i)^(.+)\.part([0-9]+)\.rar$`)
 	reRar     = regexp.MustCompile(`(?i)^(.+)\.rar$`)
-	reOldRar  = regexp.MustCompile(`(?i)^(.+)\.r[0-9]{2,}$`)
-	re7z      = regexp.MustCompile(`(?i)^(.+)\.7z$`)
-	re7zVol   = regexp.MustCompile(`(?i)^(.+)\.7z\.([0-9]{3,})$`)
-	reZip     = regexp.MustCompile(`(?i)^(.+)\.zip$`)
-	reZipVol  = regexp.MustCompile(`(?i)^(.+)\.zip\.([0-9]{3,})$`)
+	// Old-style volumes run .r00 … .r99, then .s00 … .s99, .t00, … (the
+	// WinRAR old naming scheme, docs/postproc.md "Finding archive sets").
+	// The range stops at .y99: .z01, .z02, … are the parts of a split
+	// zip (with its .zip), and an old-style rar set never gets that far.
+	reOldRar = regexp.MustCompile(`(?i)^(.+)\.(r[0-9]{2,}|[s-y][0-9]{2})$`)
+	re7z     = regexp.MustCompile(`(?i)^(.+)\.7z$`)
+	re7zVol  = regexp.MustCompile(`(?i)^(.+)\.7z\.([0-9]{3,})$`)
+	reZip    = regexp.MustCompile(`(?i)^(.+)\.zip$`)
+	reZipVol = regexp.MustCompile(`(?i)^(.+)\.zip\.([0-9]{3,})$`)
 )
 
 // volume is one file that belongs to an archive set.
@@ -69,51 +74,73 @@ type volume struct {
 	magic      []byte
 	// first marks the volume that is passed to the tool.
 	first bool
+	// order sorts the volumes of a set: letter (old style), then
+	// number.
+	order [2]int
 }
 
 // classify says whether the file name base is an archive volume.
 func classify(base string) (volume, bool) {
-	numbered := func(m []string) bool {
-		n, err := strconv.Atoi(m[2])
-		return err == nil && n == 1
+	// num is a volume number; a number too large for an int sorts last.
+	num := func(digits string) int {
+		n, err := strconv.Atoi(digits)
+		if err != nil {
+			return math.MaxInt
+		}
+		return n
+	}
+	numbered := func(m []string) volume {
+		n := num(m[2])
+		return volume{stem: m[1], first: n == 1, order: [2]int{0, n}}
+	}
+	with := func(v volume, kind string, format ArchiveFormat, magic []byte) volume {
+		v.kind, v.format, v.magic = kind, format, magic
+		return v
 	}
 	if m := rePartRar.FindStringSubmatch(base); m != nil {
-		return volume{m[1], "part", FormatRar, rarMagicPrefix, numbered(m)}, true
+		return with(numbered(m), "part", FormatRar, rarMagicPrefix), true
 	}
 	if m := reRar.FindStringSubmatch(base); m != nil {
-		return volume{m[1], "rar", FormatRar, rarMagicPrefix, true}, true
+		return volume{m[1], "rar", FormatRar, rarMagicPrefix, true, [2]int{-1, 0}}, true
 	}
 	if m := reOldRar.FindStringSubmatch(base); m != nil {
-		return volume{m[1], "rar", FormatRar, rarMagicPrefix, false}, true
+		ext := strings.ToLower(m[2])
+		return volume{m[1], "rar", FormatRar, rarMagicPrefix, false, [2]int{int(ext[0] - 'r'), num(ext[1:])}}, true
 	}
 	if m := re7z.FindStringSubmatch(base); m != nil {
-		return volume{m[1], "7z", Format7z, sevenZMagic, true}, true
+		return volume{m[1], "7z", Format7z, sevenZMagic, true, [2]int{}}, true
 	}
 	if m := re7zVol.FindStringSubmatch(base); m != nil {
-		return volume{m[1], "7z.n", Format7z, sevenZMagic, numbered(m)}, true
+		return with(numbered(m), "7z.n", Format7z, sevenZMagic), true
 	}
 	if m := reZip.FindStringSubmatch(base); m != nil {
-		return volume{m[1], "zip", Format7z, zipMagic, true}, true
+		return volume{m[1], "zip", Format7z, zipMagic, true, [2]int{}}, true
 	}
 	if m := reZipVol.FindStringSubmatch(base); m != nil {
-		return volume{m[1], "zip.n", Format7z, zipMagic, numbered(m)}, true
+		return with(numbered(m), "zip.n", Format7z, zipMagic), true
 	}
 	return volume{}, false
 }
 
-// FindArchives returns the archive sets among names (paths relative to
-// root), detected by name (docs/postproc.md, "Finding archive sets") and
-// confirmed by the magic bytes of the first volume. Files with an archive
-// name but no magic are left out and returned in skipped. Sets are
-// sorted by First.
-func FindArchives(root *os.Root, names []string) (sets []ArchiveSet, skipped []string, err error) {
+// volumeGroup is the volumes of one name, naming scheme and folder.
+type volumeGroup struct {
+	vol volume
+	// first is the volume passed to the tool, "" when none was found.
+	first string
+	// volumes are in volume order: first volume first, then by number.
+	volumes []string
+}
+
+// groupVolumes groups the archive volumes among names. Groups are sorted
+// by their first entry in volumes.
+func groupVolumes(names []string) []*volumeGroup {
 	type groupKey struct{ dir, stem, kind string }
-	type group struct {
-		vol     volume
-		first   string
-		volumes []string
+	type entry struct {
+		name  string
+		order [2]int
 	}
-	groups := map[groupKey]*group{}
+	groups := map[groupKey]*volumeGroup{}
+	entries := map[groupKey][]entry{}
 	for _, name := range slices.Sorted(slices.Values(names)) {
 		v, ok := classify(path.Base(name))
 		if !ok {
@@ -122,18 +149,60 @@ func FindArchives(root *os.Root, names []string) (sets []ArchiveSet, skipped []s
 		k := groupKey{path.Dir(name), v.stem, v.kind}
 		g := groups[k]
 		if g == nil {
-			g = &group{vol: v}
+			g = &volumeGroup{vol: v}
 			groups[k] = g
 		}
-		g.volumes = append(g.volumes, name)
+		entries[k] = append(entries[k], entry{name, v.order})
 		if v.first && g.first == "" {
 			g.first = name
 		}
 	}
+	out := make([]*volumeGroup, 0, len(groups))
+	for k, g := range groups {
+		es := entries[k]
+		slices.SortStableFunc(es, func(a, b entry) int {
+			switch {
+			case a.name == g.first:
+				return -1
+			case b.name == g.first:
+				return 1
+			}
+			if c := cmp.Compare(a.order[0], b.order[0]); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.order[1], b.order[1])
+		})
+		for _, e := range es {
+			g.volumes = append(g.volumes, e.name)
+		}
+		out = append(out, g)
+	}
+	slices.SortFunc(out, func(a, b *volumeGroup) int { return strings.Compare(a.volumes[0], b.volumes[0]) })
+	return out
+}
 
-	for _, g := range groups {
+// orphanVolumes returns the volume groups among names that have no
+// recognised first volume (a.r00 without a.rar), each in volume order.
+// They are no set; the extracting stage warns about them.
+func orphanVolumes(names []string) [][]string {
+	var out [][]string
+	for _, g := range groupVolumes(names) {
+		if g.first == "" {
+			out = append(out, g.volumes)
+		}
+	}
+	return out
+}
+
+// FindArchives returns the archive sets among names (paths relative to
+// root), detected by name (docs/postproc.md, "Finding archive sets") and
+// confirmed by the magic bytes of the first volume. Files with an archive
+// name but no magic are left out and returned in skipped. Sets are
+// sorted by First; Volumes are in volume order (First, then by number).
+func FindArchives(root *os.Root, names []string) (sets []ArchiveSet, skipped []string, err error) {
+	for _, g := range groupVolumes(names) {
 		// Volumes without their first volume (a.r00 without a.rar) are
-		// no set and not worth a warning.
+		// no set; orphanVolumes reports them.
 		if g.first == "" {
 			continue
 		}

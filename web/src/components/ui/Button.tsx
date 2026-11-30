@@ -32,7 +32,7 @@ export function Button({
   return (
     <button
       type={type}
-      disabled={disabled ?? loading}
+      disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={buttonClasses(variant, size, className)}
       {...rest}

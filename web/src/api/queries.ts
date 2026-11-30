@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { freshQueue } from './cache'
 import { queryKeys } from './queryKeys'
 import type { HistoryQuery, SearchSnapshot } from './types'
 import { useApi } from './useApi'
@@ -16,11 +17,29 @@ export function useStatus() {
   })
 }
 
+/** Fetches of a stale queue before useQueue gives up and keeps the last one. */
+const queueTries = 3
+
 export function useQueue() {
   const api = useApi()
+  const qc = useQueryClient()
   return useQuery({
     queryKey: queryKeys.queue,
-    queryFn: ({ signal }) => api.queue(signal),
+    queryFn: async ({ signal }) => {
+      // Events may have moved past the snapshot while the GET was in flight
+      // (see freshQueue). When no complete queue is cached to hold them (none
+      // yet, or one that missed events during a reconnect or a queue.changed),
+      // fetch again: the next answer is newer than those events.
+      let fetched = await api.queue(signal)
+      for (let i = 1; i < queueTries; i++) {
+        const fresh = freshQueue(qc, fetched)
+        if (fresh) {
+          return fresh
+        }
+        fetched = await api.queue(signal)
+      }
+      return freshQueue(qc, fetched) ?? fetched
+    },
     staleTime: Infinity,
   })
 }
@@ -35,6 +54,10 @@ export function useJob(id: string | null) {
   })
 }
 
+/**
+ * History is fed by history.added (see cache.ts), so it is not refetched on
+ * focus or mount. Its pages are kept in step by refreshHistory.
+ */
 export function useHistory(query: Omit<HistoryQuery, 'cursor'> = {}) {
   const api = useApi()
   return useInfiniteQuery({
@@ -42,6 +65,7 @@ export function useHistory(query: Omit<HistoryQuery, 'cursor'> = {}) {
     queryFn: ({ pageParam, signal }) => api.history({ ...query, cursor: pageParam }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
+    staleTime: Infinity,
   })
 }
 

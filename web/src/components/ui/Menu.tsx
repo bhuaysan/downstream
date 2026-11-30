@@ -30,6 +30,13 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
   // Where focus was when the menu opened: the trigger, or a list that opened
   // it from the keyboard (Shift+Enter in search results).
   const returnTo = useRef<HTMLElement | null>(null)
+  // Callers often pass an inline onOpenChange; keeping the latest one in a
+  // ref lets the effect below run only when `open` changes. Otherwise every
+  // re-render (a running search streams results) would refocus the first item.
+  const onOpenChangeRef = useRef(onOpenChange)
+  useEffect(() => {
+    onOpenChangeRef.current = onOpenChange
+  })
 
   useEffect(() => {
     if (!open) {
@@ -39,14 +46,14 @@ export function Menu({ open, onOpenChange, label, items, trigger }: Props) {
     ref.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
     const onPointer = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) {
-        onOpenChange(false)
+        onOpenChangeRef.current(false)
       }
     }
     document.addEventListener('pointerdown', onPointer)
     return () => {
       document.removeEventListener('pointerdown', onPointer)
     }
-  }, [open, onOpenChange])
+  }, [open])
 
   const close = () => {
     onOpenChange(false)

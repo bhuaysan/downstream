@@ -44,6 +44,12 @@ type JobView struct {
 type QueueView struct {
 	Jobs   []JobView
 	Paused bool
+	// Seq is the Event.Seq of the last event published before the
+	// snapshot was taken (0 before the first event): every event up to it
+	// is reflected in the snapshot and, while the engine runs, none after
+	// it is. A client that has already applied an event with a higher Seq
+	// drops the snapshot.
+	Seq uint64
 }
 
 // FileView is one file of a job.

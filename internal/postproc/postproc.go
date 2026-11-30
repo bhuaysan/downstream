@@ -150,10 +150,18 @@ type Processor struct {
 	freeSpace func(dir string) (int64, error)
 }
 
-// New returns a Processor.
+// New returns a Processor. It logs a warning for each extraction tool
+// older than the minimum version for safe link handling (outdatedTool);
+// such a tool is still used.
 func New(d Deps) *Processor {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	for _, st := range d.Tools.Status() {
+		if minimum, old := outdatedTool(st); old {
+			d.Logger.Warn("tool version below the minimum for safe link handling; update it",
+				"tool", string(st.Name), "version", st.Version, "minimum", minimum)
+		}
 	}
 	return &Processor{deps: d, freeSpace: freeSpace}
 }
@@ -274,13 +282,16 @@ const (
 //   - extracting: a category with PostProcess off logs an info line and
 //     goes on to cleaning without extracting. Otherwise a leftover
 //     _unpack is removed, FindArchives runs on the top-level files
-//     (skipped names give a warn line), and no set gives the info line
+//     (skipped names and each volume group without its first volume give
+//     a warn line), and no set gives the info line
 //     "Nothing to extract." and goes on. A set whose tool is missing
 //     fails before anything runs (reasonArchiveTool). _unpack is created
 //     with Mkdir, each outer set is extracted into it, then sets found in
 //     _unpack are extracted (nesting level 2, then 3) into a fresh
 //     folder next to them whose contents are moved up next to the
-//     archive; the nested volumes are deleted after success. Sets deeper
+//     archive; the nested volumes are deleted after success. A nested
+//     set that fails is left as a file with a warn line and not tried
+//     again, unless the disk is full (reasonNoSpace). Sets deeper
 //     than MaxNesting stay as files with a warn line. After every Extract
 //     checkTree runs on _unpack: each removed entry is a warn line, its
 //     entries and bytes count for the caps. The limit of each Extract is

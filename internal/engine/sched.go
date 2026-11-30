@@ -108,6 +108,38 @@ type task struct {
 	// tier is the priority of the tier the task was handed out in; requeue
 	// returns the segment there.
 	tier int
+	// articleErrs counts per server the article errors it reported for
+	// this segment (sched.retry). It is shared with the pending entry and
+	// never changed in place.
+	articleErrs []articleErr
+}
+
+// articleErr is the number of article errors one server reported for one
+// segment.
+type articleErr struct {
+	server string
+	n      int
+}
+
+// retriesBy returns the article errors server reported for the segment.
+func (t task) retriesBy(server string) int {
+	for _, a := range t.articleErrs {
+		if a.server == server {
+			return a.n
+		}
+	}
+	return 0
+}
+
+// withRetry returns a copy of errs with server's count set to n.
+func withRetry(errs []articleErr, server string, n int) []articleErr {
+	out := make([]articleErr, 0, len(errs)+1)
+	for _, a := range errs {
+		if a.server != server {
+			out = append(out, a)
+		}
+	}
+	return append(out, articleErr{server: server, n: n})
 }
 
 // result tells the caller what a reported result finished.
@@ -173,6 +205,8 @@ type pending struct {
 	file  int
 	seg   int
 	tried []string
+	// articleErrs: see task.
+	articleErrs []articleErr
 	// dead marks a segment taken from or dropped out of a failover queue.
 	dead bool
 }
@@ -416,7 +450,7 @@ func (s *sched) take(server string) (task, bool) {
 	}
 	if q, ok := s.queues[sv.priority]; ok {
 		if p, ok := q.take(server); ok {
-			return s.handOut(p.job, p.file, p.seg, p.tried, sv.priority), true
+			return s.handOut(p, sv.priority), true
 		}
 	}
 	if best, ok := s.firstUsableTier(nil); !ok || best != sv.priority {
@@ -442,7 +476,7 @@ func (s *sched) takeFresh(tier int) (task, bool) {
 					seg := f.cursor
 					f.busy.Set(seg)
 					f.cursor++
-					return s.handOut(j, fi, seg, nil, tier), true
+					return s.handOut(&pending{job: j, file: fi, seg: seg}, tier), true
 				}
 			}
 			if fi == j.fileCursor {
@@ -455,9 +489,13 @@ func (s *sched) takeFresh(tier int) (task, bool) {
 
 // handOut counts a segment as in flight and returns its task. The caller
 // holds s.mu and has set the segment's busy bit.
-func (s *sched) handOut(j *queuedJob, file, seg int, tried []string, tier int) task {
+func (s *sched) handOut(p *pending, tier int) task {
+	j := p.job
 	j.inflight++
-	t := task{Job: j.id, File: file, Seg: seg, FirstOfJob: j.first, tried: tried, tier: tier}
+	t := task{
+		Job: j.id, File: p.file, Seg: p.seg, FirstOfJob: j.first, tried: p.tried, tier: tier,
+		articleErrs: p.articleErrs,
+	}
 	j.first = false
 	return t
 }
@@ -508,7 +546,7 @@ func (s *sched) miss(t task, server string) result {
 	if !slices.Contains(tried, server) {
 		tried = append(slices.Clip(tried), server)
 	}
-	r, _ := s.place(&pending{job: j, file: t.File, seg: t.Seg, tried: tried})
+	r, _ := s.place(&pending{job: j, file: t.File, seg: t.Seg, tried: tried, articleErrs: t.articleErrs})
 	s.broadcast()
 	return r
 }
@@ -530,7 +568,40 @@ func (s *sched) requeue(t task) {
 		return
 	}
 	j.inflight--
-	p := &pending{job: j, file: t.File, seg: t.Seg, tried: t.tried}
+	s.requeueLocked(j, t, t.articleErrs)
+	s.broadcast()
+}
+
+// retry records that server answered with an article error for the segment
+// (a reply for this one article that is neither 430-like nor a connection
+// failure, for example 503). The count is kept per segment and server and
+// is not reset by other servers' attempts, so servers of one tier that
+// take the segment in turn cannot keep it there. Below maxArticleRetries
+// for that server it is a requeue that remembers the count; the attempt
+// that reaches it is a miss on that server. It returns what the miss
+// finished, or a zero result.
+func (s *sched) retry(t task, server string) result {
+	n := t.retriesBy(server) + 1
+	if n >= maxArticleRetries {
+		return s.miss(t, server)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j, _, ok := s.lookup(t)
+	if !ok {
+		return result{}
+	}
+	j.inflight--
+	s.requeueLocked(j, t, withRetry(t.articleErrs, server, n))
+	s.broadcast()
+	return result{}
+}
+
+// requeueLocked puts a returned segment back, as requeue describes, with
+// the given article-error counts. The caller holds s.mu and has already
+// counted the segment out of j.inflight.
+func (s *sched) requeueLocked(j *queuedJob, t task, articleErrs []articleErr) {
+	p := &pending{job: j, file: t.File, seg: t.Seg, tried: t.tried, articleErrs: articleErrs}
 	switch {
 	case j.paused:
 		s.drop(p)
@@ -543,7 +614,6 @@ func (s *sched) requeue(t task) {
 			s.parked = append(s.parked, p)
 		}
 	}
-	s.broadcast()
 }
 
 // snapshot returns copies of the bitmaps of every file that changed since
@@ -667,7 +737,7 @@ func (s *sched) replan() []missed {
 	var out []missed
 	for _, p := range moved {
 		if r, isMissing := s.place(p); isMissing {
-			t := task{Job: p.job.id, File: p.file, Seg: p.seg, tried: p.tried}
+			t := task{Job: p.job.id, File: p.file, Seg: p.seg, tried: p.tried, articleErrs: p.articleErrs}
 			out = append(out, missed{Task: t, Result: r})
 		}
 	}

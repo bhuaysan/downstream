@@ -29,10 +29,10 @@ func Match(q Query, r Result, now time.Time) bool {
 		filterMatchIMDb(q.IMDbID, r.Sources)
 }
 
-// filterTitleTokens lowercases s and splits it at every rune that is not a
-// letter or a digit.
+// filterTitleTokens removes the inner apostrophes of s, lowercases it and
+// splits it at every rune that is not a letter or a digit.
 func filterTitleTokens(s string) []string {
-	return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+	return strings.FieldsFunc(strings.ToLower(dropInnerApostrophes(s)), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 }

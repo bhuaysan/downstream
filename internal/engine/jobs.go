@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -593,6 +594,10 @@ func fileSizeCap(segs []nzb.Segment) int64 {
 	return n + n/10 + 1<<20
 }
 
+// errJobDir marks an error of creating or opening the job directory itself,
+// as opposed to the incomplete folder around it.
+var errJobDir = errors.New("job directory")
+
 // openJobDir creates the job directory inside the incomplete folder and
 // opens it. The caller holds e.mu.
 func (e *Engine) openJobDir(dir string) (*os.Root, error) {
@@ -608,11 +613,16 @@ func (e *Engine) openJobDir(dir string) (*os.Root, error) {
 	}
 	defer func() { _ = parent.Close() }()
 	if err := parent.Mkdir(dir, dirMode); err != nil && !errors.Is(err, fs.ErrExist) {
-		return nil, fmt.Errorf("create job directory %s: %w", dir, err)
+		return nil, fmt.Errorf("create job directory %s: %w: %w", dir, errJobDir, err)
 	}
 	root, err := parent.OpenRoot(dir)
 	if err != nil {
-		return nil, fmt.Errorf("open job directory %s: %w", dir, err)
+		// OpenRoot on a regular file fails without ENOTDIR; say it, so
+		// nameError sees a job directory that is not one.
+		if fi, serr := parent.Lstat(dir); serr == nil && !fi.IsDir() {
+			err = fmt.Errorf("%w: %w", syscall.ENOTDIR, err)
+		}
+		return nil, fmt.Errorf("open job directory %s: %w: %w", dir, errJobDir, err)
 	}
 	return root, nil
 }

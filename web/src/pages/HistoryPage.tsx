@@ -72,9 +72,18 @@ export function HistoryPage(): JSX.Element {
   if (freshCount !== undefined && freshCount !== failedCount) {
     setFailedCount(freshCount)
   }
-  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = history
+  const { hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
+    history
   // A failed page waits for "Try again"; scrolling alone would retry it in a loop.
   const autoLoad = hasNextPage && !isFetchNextPageError
+  // While the first page refetches, a next-page fetch would cancel that
+  // refetch and leave the newest entry out. Skip it; the observer below
+  // re-arms when the refetch settles (isFetching is a dependency).
+  const loadOlder = () => {
+    if (!isFetching) {
+      void fetchNextPage({ cancelRefetch: false })
+    }
+  }
 
   useEffect(() => {
     const el = sentinelRef.current
@@ -82,15 +91,15 @@ export function HistoryPage(): JSX.Element {
       return
     }
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) {
-        void fetchNextPage()
+      if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage && !isFetching) {
+        void fetchNextPage({ cancelRefetch: false })
       }
     })
     observer.observe(el)
     return () => {
       observer.disconnect()
     }
-  }, [autoLoad, isFetchingNextPage, fetchNextPage, items?.length])
+  }, [autoLoad, isFetching, isFetchingNextPage, fetchNextPage, items?.length])
 
   // A link straight to /history/<id> scrolls its row into view once.
   const firstLoad = useRef(true)
@@ -254,9 +263,7 @@ export function HistoryPage(): JSX.Element {
                         size="sm"
                         variant="ghost"
                         loading={isFetchingNextPage}
-                        onClick={() => {
-                          void fetchNextPage()
-                        }}
+                        onClick={loadOlder}
                       >
                         Show older entries
                       </Button>
@@ -268,9 +275,7 @@ export function HistoryPage(): JSX.Element {
                     <HistoryMoreError
                       message={history.error.message}
                       loading={isFetchingNextPage}
-                      onRetry={() => {
-                        void fetchNextPage()
-                      }}
+                      onRetry={loadOlder}
                     />
                   </div>
                 )}

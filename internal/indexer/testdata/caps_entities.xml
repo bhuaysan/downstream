@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<caps>
+  <searching>
+    <search available="yes" supportedParams="q"/>
+  </searching>
+  <categories>
+    <category id="2000" name="Movies & Film &eacute;dition &copy;">
+      <subcat id="2040" name="Movies HD & UHD &mdash; 1080p"/>
+    </category>
+  </categories>
+</caps>

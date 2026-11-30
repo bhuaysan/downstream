@@ -94,6 +94,14 @@
 // server becoming failed, disabled or removed can leave waiting segments
 // without a candidate; they become missing at that moment.
 //
+// 411, 423 and 451 count like 430: some servers send them for a BODY by
+// message-id (nntp.ErrNoSuchArticle). Any other reply to one article that
+// is not a connection-level error (503, say) is retried; each server gets
+// at most maxArticleRetries such replies per segment, counted across other
+// servers' attempts, and the last one counts as a miss on that server. These replies neither count toward maxTransient nor reset
+// it, so a server that answers every BODY with 503 never becomes
+// unreachable; the cap moves each segment on.
+//
 // A server's state changes only in its runner, after the runner stopped
 // its workers, or in ReloadServers, after it stopped that runner. So the
 // server of a worker that requeues a segment is always usable, and
@@ -114,7 +122,9 @@
 // and the job keeps downloading; the job then ends as "completed" when no
 // segment is missing or the job has a par2 index file (par2 can repair),
 // and as "failed" otherwise, with its files in the job directory. Damaged
-// segments count as done.
+// segments count as done. A whole-file crc32 that does not match (checked
+// when the file completes) counts as damage too, so the job is not taken
+// for clean when no single segment was reported damaged.
 //
 // A job whose stored NZB is missing, empty or cannot be parsed, or whose
 // stored files no longer match it, is saved as "failed" with the reason at
@@ -131,7 +141,9 @@
 // queue pauses with WarnDiskFull, so a broken mount never drains the
 // queue into the history. ENOENT on create means the job directory or the
 // file vanished: the segment is requeued and the job is distrusted
-// (below).
+// (below). The same holds for the job directory itself: a name the file
+// system refuses (same errors) fails its job with a reason that names the
+// folder.
 //
 // Data of a running job can stop matching its done bits. The engine finds
 // it in four places: a write that cannot open its file because the job
@@ -225,4 +237,8 @@
 // stops is left out of the final checkpoint, so its bits since the last
 // checkpoint (and its per-server usage) are not saved; the restart's
 // on-disk check covers its files and those segments are fetched again.
+// When maxCheckpointFailures checkpoints in a row fail to save (a full or
+// read-only data folder, a broken database), the queue pauses with
+// WarnDiskFull until the user resumes, instead of downloading data whose
+// progress cannot be saved.
 package engine

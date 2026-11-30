@@ -114,8 +114,31 @@ func errCases(t *testing.T) []errCase {
 		{
 			name: "error 500 with HTTP 429 and Retry-After", status: 429, ctype: xmlType, body: readFixture(t, "error_500.xml"),
 			headers: map[string]string{"Retry-After": "60"},
-			wantAPI: &indexer.APIError{Code: 500, Description: "Request limit reached", RetryAfter: 60 * time.Second},
+			wantAPI: &indexer.APIError{Code: 500, HTTPStatus: 429, Description: "Request limit reached", RetryAfter: 60 * time.Second},
 			want:    []string{"ErrRateLimited"},
+		},
+		// An HTTP 429 is a rate limit whatever the Newznab code in its body
+		// says: the status is kept on the parsed error (search.md, "Errors").
+		{
+			name: "error 999 with HTTP 429 is rate limited", status: 429, ctype: xmlType, body: errorBody("999", "Too many requests"),
+			headers: map[string]string{"Retry-After": "45"},
+			wantAPI: &indexer.APIError{Code: 999, HTTPStatus: 429, Description: "Too many requests", RetryAfter: 45 * time.Second},
+			want:    []string{"ErrRateLimited"},
+		},
+		{
+			name: "error 999 with HTTP 429 and no Retry-After", status: 429, ctype: xmlType, body: errorBody("999", "Slow down"),
+			wantAPI: &indexer.APIError{Code: 999, HTTPStatus: 429, Description: "Slow down"},
+			want:    []string{"ErrRateLimited"},
+		},
+		{
+			name: "error 999 with HTTP 200 is not rate limited", status: 200, ctype: xmlType, body: errorBody("999", "Something else"),
+			wantAPI: &indexer.APIError{Code: 999, Description: "Something else"},
+			want:    []string{},
+		},
+		{
+			name: "error 999 with HTTP 503 is not rate limited", status: 503, ctype: xmlType, body: errorBody("999", "Busy"),
+			wantAPI: &indexer.APIError{Code: 999, Description: "Busy"},
+			want:    []string{},
 		},
 		{
 			name: "error 300 with HTTP 404", status: 404, ctype: xmlType, body: readFixture(t, "error_300.xml"),
@@ -351,6 +374,7 @@ func TestAPIErrorError(t *testing.T) {
 		{indexer.APIError{HTTPStatus: 401, Description: "Unauthorized"}, "indexer: HTTP 401"},
 		{indexer.APIError{HTTPStatus: 403, Description: "Forbidden"}, "indexer: HTTP 403"},
 		{indexer.APIError{HTTPStatus: 429, Description: "Too Many Requests", RetryAfter: time.Minute}, "indexer: HTTP 429"},
+		{indexer.APIError{Code: 999, HTTPStatus: 429, Description: "Too many requests"}, "indexer: error 999: Too many requests"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {

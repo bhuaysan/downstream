@@ -137,6 +137,20 @@ func (e *Engine) publishJob(j *job) {
 	e.events.publish(EventJobUpdated, j.view())
 }
 
+// publishChanged publishes job.updated for each of the jobs, or, when
+// there are more than bulkJobEvents of them, one queue.changed instead so
+// a large queue cannot overrun a subscriber's buffer. The caller holds
+// e.mu.
+func (e *Engine) publishChanged(jobs []*job) {
+	if len(jobs) > bulkJobEvents {
+		e.events.publish(EventQueueChanged, QueueChanged{})
+		return
+	}
+	for _, j := range jobs {
+		e.publishJob(j)
+	}
+}
+
 // publishStatus publishes the status. The caller holds e.mu.
 func (e *Engine) publishStatus() {
 	e.events.publish(EventStatus, e.statusLocked())

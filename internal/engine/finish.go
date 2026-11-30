@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 
 	"downstream/internal/nzb"
@@ -139,6 +140,14 @@ func (e *Engine) fileDone(ctx context.Context, j *job, f *jobFile, w *fileWriter
 		return // nothing on disk (every segment missing), or closed
 	}
 	if match, checked := w.checkCRC(); checked && !match {
+		// Damage that no segment reported: the history and par2 must know.
+		// Marked dirty so the next checkpoint saves it.
+		if f.damaged == 0 {
+			f.damaged = 1
+			if i := slices.Index(j.files, f); i >= 0 {
+				e.sched.markDirty([]fileProgress{{Job: j.rec.ID, File: i}})
+			}
+		}
 		e.log.WarnContext(ctx, "file crc32 does not match, par2 must repair it", "job", j.rec.ID, "file", f.name)
 	}
 	if err := closeFile(f); err != nil {
@@ -360,6 +369,16 @@ func historyEntry(rec store.Job, incomplete string, now time.Time, failure strin
 		h.FailureReason = failure
 	}
 	return h
+}
+
+// folderFailure is the failure reason of a job whose directory cannot be
+// created.
+func folderFailure(dir string, err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return fmt.Sprintf("The folder %s cannot be created: %v.", dir, err)
 }
 
 // createFailure is the failure reason of a job whose file cannot be
