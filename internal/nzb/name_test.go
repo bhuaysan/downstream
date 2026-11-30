@@ -48,8 +48,6 @@ func TestNameFromSubject_Fallback(t *testing.T) {
 		name    string
 		subject string
 	}{
-		{"no quotes with slash in counter", "Example.Release unquoted name.nfo yEnc (1/1)"},
-		{"unterminated quote", `Example.Release "unterminated.rar yEnc (1/1)`},
 		{"single quote char", `"`},
 		{"quote at end", `Example.Release "`},
 		{"control characters", "bad\x00subject\x07 yEnc"},
@@ -69,9 +67,10 @@ func TestNameFromSubject_Fallback(t *testing.T) {
 			t.Errorf("got %q, want the subject text kept", got)
 		}
 	})
-	// Separators are replaced by "_", so the "1/1" counter becomes "1_1".
-	t.Run("slash in counter is replaced", func(t *testing.T) {
-		got := nzb.NameFromSubject("Example.Release unquoted name.nfo yEnc (1/1)")
+	// Separators are replaced by "_". A trailing segment counter is stripped
+	// (name_counter_test.go), so this uses a counter that is not at the end.
+	t.Run("slash in non-trailing counter is replaced", func(t *testing.T) {
+		got := nzb.NameFromSubject("name (1/1) part.nfo")
 		if !strings.Contains(got, "(1_1)") {
 			t.Errorf("got %q, want the counter slash replaced by an underscore", got)
 		}
