@@ -956,8 +956,12 @@ type unpacker struct {
 	// entries is the number of entries in _unpack after the last
 	// check, for the log.
 	entries int
-	// warnedSkipped holds the names already logged as "not an archive".
+	// warnedSkipped holds the names already logged as "not an archive"
+	// or as volumes without their first volume.
 	warnedSkipped map[string]bool
+	// failedNested holds the first volumes of nested sets that failed
+	// and were left as files; they are not tried again.
+	failedNested map[string]bool
 }
 
 // extract runs the extracting stage.
@@ -978,12 +982,13 @@ func (ru *run) extract(ctx context.Context) error {
 	if err != nil {
 		return fail(nil, reasonExtract, ru.j.Name, err.Error())
 	}
-	u := &unpacker{ratioCap: ratioCap(ru.j.SizeBytes), warnedSkipped: map[string]bool{}}
+	u := &unpacker{ratioCap: ratioCap(ru.j.SizeBytes), warnedSkipped: map[string]bool{}, failedNested: map[string]bool{}}
 	sets, skipped, err := FindArchives(ru.root, files)
 	if err != nil {
 		return fail(nil, reasonExtract, ru.j.Name, err.Error())
 	}
 	ru.warnSkipped(ctx, u, skipped)
+	ru.warnOrphans(ctx, u, files)
 	if len(sets) == 0 {
 		ru.log(ctx, levelInfo, "Nothing to extract.")
 		return nil
@@ -998,7 +1003,7 @@ func (ru *run) extract(ctx context.Context) error {
 		return fail(nil, reasonExtract, UnpackDir, fmt.Sprintf("cannot create the folder: %v", err))
 	}
 	for i, s := range sets {
-		if err := ru.extractInto(ctx, u, s, UnpackDir, false); err != nil {
+		if err := ru.extractInto(ctx, u, s); err != nil {
 			return err
 		}
 		ru.r.Progress(ru.j.ID, float64(i+1)/float64(len(sets)))
@@ -1023,10 +1028,7 @@ func (ru *run) extract(ctx context.Context) error {
 			break
 		}
 		for _, s := range nested {
-			if err := ru.checkArchiveTool(s); err != nil {
-				return err
-			}
-			if err := ru.extractInto(ctx, u, s, path.Dir(s.First), true); err != nil {
+			if err := ru.extractNested(ctx, u, s); err != nil {
 				return err
 			}
 		}
@@ -1054,6 +1056,22 @@ func (ru *run) warnSkipped(ctx context.Context, u *unpacker, skipped []string) {
 		}
 		u.warnedSkipped[s] = true
 		ru.log(ctx, levelWarn, fmt.Sprintf("%s has an archive name but is not an archive; it was left as it is.", strings.TrimPrefix(s, UnpackDir+"/")))
+	}
+}
+
+// warnOrphans logs each group of volumes among names that has no
+// recognised first volume, once per group.
+func (ru *run) warnOrphans(ctx context.Context, u *unpacker, names []string) {
+	for _, vols := range orphanVolumes(names) {
+		if u.warnedSkipped[vols[0]] {
+			continue
+		}
+		u.warnedSkipped[vols[0]] = true
+		if len(vols) == 1 {
+			ru.log(ctx, levelWarn, fmt.Sprintf("%s looks like a volume of an archive whose first volume is missing; it was left as it is.", displayName(vols[0])))
+			continue
+		}
+		ru.log(ctx, levelWarn, fmt.Sprintf("%s and %d more files look like volumes of an archive whose first volume is missing; they were left as they are.", displayName(vols[0]), len(vols)-1))
 	}
 }
 
@@ -1191,22 +1209,68 @@ func (ru *run) nestedSets(ctx context.Context, u *unpacker) ([]ArchiveSet, error
 		return nil, fail(nil, reasonExtract, UnpackDir, err.Error())
 	}
 	ru.warnSkipped(ctx, u, skipped)
-	return sets, nil
+	ru.warnOrphans(ctx, u, names)
+	return slices.DeleteFunc(sets, func(s ArchiveSet) bool { return u.failedNested[s.First] }), nil
 }
 
-// extractInto extracts a set into a fresh folder in parent (inside
-// _unpack) and moves the contents up into parent. Every set gets its own
-// folder because Extract counts everything in its destination against
-// the limit, which is what is left of the cap. A nested set
-// (deleteVolumes) is deleted after it was extracted.
-func (ru *run) extractInto(ctx context.Context, u *unpacker, s ArchiveSet, parent string, deleteVolumes bool) error {
-	tmp, err := ru.mkdirFresh(parent)
+// extractInto extracts an outer set into a fresh folder in _unpack and
+// moves the contents up into _unpack. Every set gets
+// its own folder because Extract counts everything in its destination
+// against the limit, which is what is left of the cap.
+func (ru *run) extractInto(ctx context.Context, u *unpacker, s ArchiveSet) error {
+	tmp, err := ru.mkdirFresh(UnpackDir)
 	if err != nil {
 		return fail(nil, reasonExtract, displayName(s.First), err.Error())
 	}
 	if err := ru.extractSet(ctx, u, s, filepath.Join(ru.j.Dir, filepath.FromSlash(tmp))); err != nil {
 		return err
 	}
+	return ru.moveUp(s, tmp, UnpackDir, false)
+}
+
+// extractNested extracts a nested set next to itself. A set that fails
+// (a broken archive, a wrong password, a missing tool, beyond the ratio
+// cap) is left as a file with a warning, its partial output is removed
+// and the run goes on; only a stop, a full disk and errors of our own
+// file operations end the run.
+func (ru *run) extractNested(ctx context.Context, u *unpacker, s ArchiveSet) error {
+	if err := ru.checkArchiveTool(s); err != nil {
+		return ru.leaveNested(ctx, u, s, err)
+	}
+	parent := path.Dir(s.First)
+	tmp, err := ru.mkdirFresh(parent)
+	if err != nil {
+		return fail(nil, reasonExtract, displayName(s.First), err.Error())
+	}
+	if err := ru.extractSet(ctx, u, s, filepath.Join(ru.j.Dir, filepath.FromSlash(tmp))); err != nil {
+		var f *failureError
+		if !errors.As(err, &f) || f.reason == reasonNoSpace {
+			return err
+		}
+		if rerr := ru.root.RemoveAll(tmp); rerr != nil {
+			return fail(nil, reasonExtract, displayName(s.First), fmt.Sprintf("cannot remove the partial output: %v", rerr))
+		}
+		// The counts may include the removed output: count again.
+		if cerr := ru.checkUnpack(ctx, u); cerr != nil {
+			return cerr
+		}
+		return ru.leaveNested(ctx, u, s, err)
+	}
+	return ru.moveUp(s, tmp, parent, true)
+}
+
+// leaveNested records that the nested set s failed with err and is left
+// as a file, and logs a warning.
+func (ru *run) leaveNested(ctx context.Context, u *unpacker, s ArchiveSet, err error) error {
+	u.failedNested[s.First] = true
+	ru.log(ctx, levelWarn, fmt.Sprintf("The nested archive %s was left as it is: %s",
+		displayName(s.First), strings.TrimSuffix(err.Error(), ".")+"."))
+	return nil
+}
+
+// moveUp moves the entries of tmp, where set s was extracted, up into
+// parent and removes tmp; with deleteVolumes it deletes the set first.
+func (ru *run) moveUp(s ArchiveSet, tmp, parent string, deleteVolumes bool) error {
 	if deleteVolumes {
 		for _, v := range s.Volumes {
 			if err := ru.root.Remove(v); err != nil {

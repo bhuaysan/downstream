@@ -55,9 +55,9 @@ If the released volumes themselves have missing articles, the next verify asks a
 ## Extraction
 
 **Finding archive sets.** After repair, par2 has renamed obfuscated files to their real names, so detection by name is enough:
-- rar: `*.part01.rar` / `*.part1.rar` (first volume of the new style), or `*.rar` with `*.r00`, `*.r01`, … (old style), or a single `*.rar`.
+- rar: `*.part01.rar` / `*.part1.rar` (first volume of the new style), or `*.rar` with `*.r00`, `*.r01`, … `*.r99`, then `*.s00` … `*.s99`, `*.t00`, … (old style, up to `z99`), or a single `*.rar`. A set lists its volumes first volume first, then by number (`.r99` before `.s00`, `part9` before `part10`).
 - 7z: `*.7z`, `*.7z.001`. zip: `*.zip`, `*.zip.001` (7z handles zip).
-- Only the first volume is passed. A set is "all files of the same base name". The file's first bytes must carry the format's magic (`Rar!\x1a\x07`, `7z\xbc\xaf\x27\x1c`, `PK\x03\x04`); a file with an archive name but no magic is logged and left alone.
+- Only the first volume is passed. A set is "all files of the same base name". The file's first bytes must carry the format's magic (`Rar!\x1a\x07`, `7z\xbc\xaf\x27\x1c`, `PK\x03\x04`); a file with an archive name but no magic is logged and left alone. Volumes without a recognised first volume (`a.r00` without `a.rar`, `a.part2.rar` without `a.part1.rar`, `a.7z.002` without `a.7z.001`) are no set: each such group gets one warn line and is left as files.
 
 **Running the tools.** `exec.CommandContext` with an argument list, working directory = job directory, stdin empty, `WaitDelay` set so a killed tool cannot hang `Wait`. Output goes to the job log (see below). Commands:
 - `unrar x -o+ -y -p- <first volume> <dest>/`; with a job password `-p<password>` (one argument).
@@ -75,7 +75,7 @@ If the released volumes themselves have missing articles, the next verify asks a
 - **Size cap:** each `Extract` call gets the limit min(`maxUnpackRatio × job size` − the bytes already in `_unpack`, the free space on the disk). Before a set is extracted, the total unpacked size from the listing (`unrar lt`, `7z l -slt`) must fit the limit. While a tool runs, a watcher sums the set's folder every 2 s and cancels the tool when the limit is passed. `maxUnpackRatio` = 4 (video releases are stored, about 1×); 7z/zip sets of text compress more, but 4× still leaves room. Failure: "The archive unpacks to more than 4 × the download size or to more than 100000 files. It was not extracted.", or "The archive needs more space than is free on the disk. It was not extracted." when the free space was the smaller limit. If the free space cannot be read, only the ratio cap applies.
 - **Passwords on the command line.** unrar and 7z only take a password as an argument (`-p<password>`), so a local user who can read `/proc/<pid>/cmdline` can see it while the tool runs. We mask it in every log line and error, but cannot hide it from the process list. A daemon host is expected to be a single-user machine or a container.
 - **Entry cap:** at most 100 000 entries per job. `Extract` checks it per call; the `_unpack` check after every pass counts all sets and passes together.
-- **Nesting:** after the outer sets, archive sets found in `_unpack` are extracted next to themselves (through their own fresh folder, see above) and the nested archive files are deleted after success. Depth limit 3 (the outer archive is 1). Deeper sets are left as files with a warning. The checks above run after every pass, so a nested pass never writes through a link from an earlier one.
+- **Nesting:** after the outer sets, archive sets found in `_unpack` are extracted next to themselves (through their own fresh folder, see above) and the nested archive files are deleted after success. A nested set that fails (a broken archive, a password failure, a missing tool, beyond the ratio cap) is left as a file with a warn line, its partial output is removed and the stage goes on; it is not tried again on the next level. A full disk, a stop and errors of postproc's own file operations still end the stage; a failing outer set still fails the job. Depth limit 3 (the outer archive is 1). Deeper sets are left as files with a warning. The checks above run after every pass, so a nested pass never writes through a link from an earlier one.
 - **Names from the archive** are kept as given (the tools already sanitized them). The final move checks each name with `filepath.IsLocal` again.
 
 ## Cleanup and move
@@ -94,7 +94,7 @@ A move that fails (disk full, permission) fails the job in `cleaning`. Entries a
 - Each stage starts with `Reporter.Stage`, which the engine saves (`SetJobState` + `StartStage`) and publishes. `StageProgress` (0–1) comes from `Reporter.Progress`: it advances per par2 index, per archive set and per moved entry. Tool percentages are not parsed (the output is read when the tool has finished).
 - postproc writes `job_log` lines through `Store.AppendLog`, with the stage and a level:
   - info: a start and an end line per stage, the command of each tool call (passwords masked), the tail of each call's output (also for successful calls, so the log shows what par2, unrar and 7z did), "Moved to /downloads/complete/TV/Name".
-  - warn: removed links, deeper nesting, unrar/7z warning exits.
+  - warn: removed links, deeper nesting, nested sets left as files, volumes without their first volume, unrar/7z warning exits.
   - error: the failure reason.
 - The tool output is kept in memory, capped to the last 64 KiB per call, made valid UTF-8 and stripped of control characters other than newlines and tabs. Its tail goes into the job log for every call; for a failed stage it also becomes `Outcome.FailureOutput`, saved in `jobs.failure_output` and shown collapsed in the UI. The job password is masked in all of it.
 - The engine writes the history entry with `FinishJob`: `completed` with `OutputPath`, or `failed` with `FailedStage`, the plain `FailureReason` and `FailureOutput`.
@@ -102,7 +102,7 @@ A move that fails (disk full, permission) fails the job in `cleaning`. Entries a
 ## Tools: discovery, paths, status
 
 - **Paths live in `config.yaml`**, section `tools` (`par2`, `unrar`, `sevenzip`), with `DOWNSTREAM_PAR2`, `DOWNSTREAM_UNRAR`, `DOWNSTREAM_7Z`. Empty means look up on `PATH` (`par2`; `unrar`; `7z`, then `7zz`). Why not SQLite: the "Where settings live" rule puts what the user edits in the UI (servers, indexers, categories, download folders) in SQLite and startup settings in `config.yaml`. A tool path belongs to the installation (Docker image or host packages), is read once at startup and changes only with a restart, like the listen address and the data dir. The UI only shows it.
-- **Discovery** (`postproc.Discover`) runs once at startup: `exec.LookPath`, then the version command with a 5 s timeout (`par2 -V`, `unrar`, `7z`; all exit 0) and the first non-empty output line as version. A missing or broken tool is logged at warn and disables only its stage.
+- **Discovery** (`postproc.Discover`) runs once at startup: `exec.LookPath`, then the version command with a 5 s timeout (`par2 -V`, `unrar`, `7z`; all exit 0) and the first non-empty output line as version. A missing or broken tool is logged at warn and disables only its stage. `postproc.New` logs a warn line (`tool`, `version`, `minimum`) for unrar below 6.12 (CVE-2022-30333) and 7-Zip below 25.01 (CVE-2025-55188, every p7zip build), because link safety while the tool runs depends on its build; the tool is still used. A version line it cannot read gives no warning.
 - **Status endpoint:** `GET /api/tools` → `ToolStatus[]` (`name`, `available`, `path`, `version`, `message`). Added to `docs/api.md`, `types.ts` and both clients in M3 planning.
 
 ## Changes outside postproc
