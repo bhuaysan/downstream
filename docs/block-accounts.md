@@ -30,7 +30,7 @@ The day key is `YYYY-MM-DD` of the checkpoint time in the daemon's local time zo
 
 Usage is written in the same transaction as the done bits of the segments it paid for, so a crash never counts a segment twice: after a crash, the segments since the last checkpoint are fetched again, and their first download was never saved. Their bytes are not counted at all; together with 430 replies and unusable bodies (which `accountLocked` never counts) this is why Downstream's number is a little below the provider's. The UI says so.
 
-A failed checkpoint puts the usage deltas back (`restoreUsage`), so the next checkpoint saves them.
+A failed checkpoint puts the usage deltas back (`restoreUsage`), so the next checkpoint saves them. The unsaved usage of a job that leaves the queue first (deleted, failed, finished) moves to an engine-level pending usage (`unlink`) that the next checkpoint saves; `restoreUsage` puts the deltas of such jobs back there.
 
 ## When a block is used up
 
@@ -44,7 +44,7 @@ The engine decides, per server with `QuotaBytes > 0`:
 
 ### Back in use
 
-ReloadServers starts a used-up server again when its `QuotaBytes` or `QuotaUsedBytes` changed so that something is left. A passing connection test alone does not start it: the `r.failed && s.Status == ServerOK` rule in ReloadServers must not apply to a used-up server, and the API's saved-server test keeps `quota-used-up` instead of saving `ok` while the block is used up. When the restarted runner logs in, it saves `ok` as today.
+ReloadServers starts a used-up server again when its `QuotaBytes` or `QuotaUsedBytes` changed so that something is left. A passing connection test alone does not start it: the `r.failed && s.Status == ServerOK` rule in ReloadServers must not apply to a used-up server, and the API's saved-server test keeps `quota-used-up` instead of saving `ok` while the block is used up. ReloadServers saves `ok` when it starts a used-up server with room again (after it stopped the old runner), so the UI shows it as working at once; it also restarts a runner whose in-memory block was used up before the reload but which had not reported it yet. A runner that Run started from stored status `quota-used-up` saves `ok` with its first delivered segment. The API's saved-server test keeps `quota-used-up` only while `QuotaUsedBytes ≥ QuotaBytes`; the stored status alone does not count.
 
 Changing only the quota of a running server (still something left) must not restart its runner: the quota is not part of `serverKey`. ReloadServers updates the runner's quota and its in-memory used amount (new stored value plus deltas not yet saved).
 
