@@ -453,7 +453,7 @@ Tasks, medium priority, web UI:
 
 Tasks, closing:
 - [x] Docs: `CHANGELOG.md` 0.0.3, README (the six-connection limit, login-off banner)
-- [ ] Whole-branch review plus one re-review
+- [x] Whole-branch review plus one re-review (2026-11-30: no blockers; fixed before merge the stale queue cache after a reconnect or `queue.changed`, the retry cap per segment and server, SABnzbd fields before the key (kept up to 64 KiB), a wall-clock test and split-zip parts taken for rar volumes; re-review ready to merge, its non-blockers are under Later)
 
 **Done when:** the tasks are ticked and the branch is merged. `make test`, `make lint`, `make build`, `make docker` and `make e2e` are green, and `go list -deps ./cmd/downstream` shows no new module. Every high-priority fix has a regression test that fails without it; for the pool fix that test uses the new `nntptest` option. `docs/api.md`, `docs/search-syntax.md`, the mock and the real client agree with the changed behaviour. After the owner pushes `v0.0.3`, the release workflow is green and `docker run ghcr.io/bhuaysan/downstream:0.0.3 --version` prints `downstream v0.0.3`.
 
@@ -486,6 +486,7 @@ Tasks:
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
 
 ### Engine and post-processing
+- Post-processing: split-zip `.zNN` parts belong to no archive set, so they probably stay in the job folder after the zip is unpacked (M11 re-review)
 - NNTP pool: while other connections are open, a 481/482 lowers the limit, so a password revoked mid-run never fails the pool and a refused login repeats on each probe (at most every 30 s); after N refused probes with no successful login, fail the pool (M11 review)
 - NZB: the subject counter is stripped only with spaces around it (`yEnc(1/52)` is not) and only once (M11 nntp session)
 - Specs: `docs/specs/nntp.md` "Real-world quirks" should mention refused logins over the connection limit; `docs/specs/nzb.md` the counter stripping and the accepted charsets (M11 nntp session)
@@ -537,6 +538,8 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Indexer client (2026-11-29 review): NZB links and redirects from an indexer may point at loopback or LAN hosts, a blind SSRF limited to GETs without credentials (`client.go` `nzbURL`, `http.go`); a 403 with an HTML body (WAF, geo block) marks the key as rejected (`http.go`)
 
 ### API, auth and daemon
+- SABnzbd: the 64 KiB cap before the key counts field values only, not names or part headers (Go's multipart reader caps headers separately) (M11 re-review)
+- Sessions: the event-stream re-check uses an injected clock, the auth middleware `time.Now`; use one clock for both (M11 re-review)
 - Login (M8 re-review): the mock does not trim the user name and misses C1 control characters; editing the Default category does not close the first-run setup (harmless)
 - Auth (M5 final review): `requireAuth` reads only the first `downstream_session` cookie, so a stale one in front shows the login again; the 403 text is inline in `api.go`
 - Server test (M5 T10): only the 400 greeting keeps a saved server's status; a provider that answers 502 at its connection limit still marks the server `unreachable`. The router's 405 is still a bare "method not allowed"
