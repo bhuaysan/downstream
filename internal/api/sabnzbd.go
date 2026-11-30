@@ -235,8 +235,11 @@ func (h *handlers) sabCheckKey(ctx context.Context, key string) string {
 
 // sabReadForm merges the form of a POST into req. In a multipart body it
 // reads the file of addfile ("name" or "nzbfile") and the text fields, and
-// checks an apikey field as soon as it is read, so that nobody without the
-// key makes Downstream buffer a file. It returns the error text, or "".
+// checks an apikey field as soon as it is read. Until the key is checked
+// (in the query or that field), a file or any other text field answers
+// msgSabKeyRequired, so that nobody without the key makes Downstream
+// buffer a part. A urlencoded body is read whole, up to maxJSONBytes
+// (1 MiB), before its apikey is checked. It returns the error text, or "".
 func (h *handlers) sabReadForm(w http.ResponseWriter, r *http.Request, req *sabRequest) string {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil {
@@ -304,6 +307,11 @@ func (h *handlers) sabReadMultipart(w http.ResponseWriter, r *http.Request, req 
 		}
 		if part.FileName() != "" || name == "" {
 			continue
+		}
+		// Before the key is checked only the apikey field is read, so a
+		// request without the key cannot make Downstream buffer fields.
+		if !req.authed && name != "apikey" {
+			return msgSabKeyRequired
 		}
 		val, err := io.ReadAll(io.LimitReader(part, maxFieldBytes))
 		if err != nil {
