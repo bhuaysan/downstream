@@ -9,7 +9,8 @@ import (
 // values that match these with errors.Is.
 var (
 	// ErrNoSuchArticle is status 430: the server does not have the article.
-	// The caller tries the next server.
+	// Some servers answer a BODY by message-id with 411, 423 or 451
+	// instead; see ResponseError.Is. The caller tries the next server.
 	ErrNoSuchArticle = errors.New("nntp: no such article")
 	// ErrAuthRequired is status 480, or a server that asks for
 	// authentication when no credentials are configured.
@@ -48,12 +49,19 @@ func (e *ResponseError) Error() string {
 	return fmt.Sprintf("nntp: server replied %d %s", e.Code, e.Msg)
 }
 
-// Is maps status codes to the sentinel errors: 430 ErrNoSuchArticle,
-// 480 ErrAuthRequired, 481 and 482 ErrAuthFailed, 400
+// Is maps status codes to the sentinel errors: 430, 411, 423 and 451
+// ErrNoSuchArticle, 480 ErrAuthRequired, 481 and 482 ErrAuthFailed, 400
 // ErrTooManyConnections, 502 ErrServiceUnavailable.
+//
+// 411 (no such newsgroup, RFC 3977 section 6.1.1) and 423 (no article with
+// that number, section 6.2.1) are not meant for a lookup by message-id (see
+// docs/specs/nntp.md "Error codes that matter"), but servers send them
+// anyway; 451 is not defined in RFC 3977, and providers are said to send it
+// for a removed article (not verified). Sent for BODY <message-id>, each
+// means that this server has no usable copy, like 430.
 func (e *ResponseError) Is(target error) bool {
 	switch e.Code {
-	case 430:
+	case 430, 411, 423, 451:
 		return target == ErrNoSuchArticle
 	case 480:
 		return target == ErrAuthRequired
