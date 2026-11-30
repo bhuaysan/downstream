@@ -1,7 +1,15 @@
-import type { QueryClient } from '@tanstack/react-query'
+import type { InfiniteData, QueryClient } from '@tanstack/react-query'
 
 import { queryKeys } from './queryKeys'
-import type { Job, JobDetail, QueueSnapshot, SearchSnapshot, ServerEvent, Status } from './types'
+import type {
+  HistoryPage,
+  Job,
+  JobDetail,
+  QueueSnapshot,
+  SearchSnapshot,
+  ServerEvent,
+  Status,
+} from './types'
 
 function byPosition(a: Job, b: Job): number {
   return a.position - b.position
@@ -45,6 +53,21 @@ export function putSnapshot(qc: QueryClient, snapshot: SearchSnapshot): void {
   )
 }
 
+/**
+ * A finished job changes the first page of every history list. The pages
+ * after it are dropped, not refetched: their cursor is the last entry of the
+ * old first page, so a refetched first page would leave that entry out. The
+ * invalidation then refetches the first page of each list.
+ */
+export function refreshHistory(qc: QueryClient): void {
+  qc.setQueriesData<InfiniteData<HistoryPage>>({ queryKey: queryKeys.historyAll }, (data) =>
+    data && data.pages.length > 1
+      ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) }
+      : data,
+  )
+  void qc.invalidateQueries({ queryKey: queryKeys.historyAll })
+}
+
 /** Positions are renumbered so they stay 0..n-1 after a removal. */
 export function removeJob(qc: QueryClient, id: string): void {
   qc.setQueryData<QueueSnapshot>(queryKeys.queue, (queue) => {
@@ -80,7 +103,7 @@ export function applyEvent(qc: QueryClient, event: ServerEvent): void {
       setPaused(qc, event.data.paused)
       break
     case 'history.added':
-      void qc.invalidateQueries({ queryKey: queryKeys.historyAll })
+      refreshHistory(qc)
       // The daemon never sends a final job.updated; refetch an open detail.
       void qc.invalidateQueries({ queryKey: queryKeys.job(event.data.id) })
       break

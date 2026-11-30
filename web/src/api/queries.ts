@@ -35,6 +35,10 @@ export function useJob(id: string | null) {
   })
 }
 
+/**
+ * History is fed by history.added (see cache.ts), so it is not refetched on
+ * focus or mount. Its pages are kept in step by refreshHistory.
+ */
 export function useHistory(query: Omit<HistoryQuery, 'cursor'> = {}) {
   const api = useApi()
   return useInfiniteQuery({
@@ -42,6 +46,7 @@ export function useHistory(query: Omit<HistoryQuery, 'cursor'> = {}) {
     queryFn: ({ pageParam, signal }) => api.history({ ...query, cursor: pageParam }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
+    staleTime: Infinity,
   })
 }
 
