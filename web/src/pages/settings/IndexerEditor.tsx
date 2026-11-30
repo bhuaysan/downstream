@@ -48,7 +48,8 @@ export function IndexerEditor({ indexer, offline, editor, onDelete }: Props) {
   const problem = indexer ? indexerProblems[indexer.status] : undefined
 
   const runTest = () => {
-    if (errors.url !== undefined || errors.apiKey !== undefined) {
+    // The API refuses a test without a name, so check it here first.
+    if (errors.name !== undefined || errors.url !== undefined || errors.apiKey !== undefined) {
       shown.submit()
       return
     }

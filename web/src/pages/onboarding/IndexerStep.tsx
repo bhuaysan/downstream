@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { ApiError } from '../../api/client'
 import { useIndexers } from '../../api/queries'
@@ -26,6 +26,9 @@ export function IndexerStep({ offline, onBack, onNext }: Props) {
   const [saved] = useState(() => indexers?.[0])
   const [draft, setDraft] = useState(() => draftFromIndexer(null))
   const [failure, setFailure] = useState<string | null>(null)
+  // isPending reaches the button a tick after mutate, so two clicks in the
+  // same tick would both create; this flag closes that gap.
+  const saving = useRef(false)
   const create = useCreateIndexer()
   const test = useTestIndexer()
   const errors = validateIndexer(draft, false)
@@ -53,7 +56,8 @@ export function IndexerStep({ offline, onBack, onNext }: Props) {
   }
 
   const runTest = () => {
-    if (errors.url !== undefined || errors.apiKey !== undefined) {
+    // The API refuses a test without a name, so check it here first.
+    if (errors.name !== undefined || errors.url !== undefined || errors.apiKey !== undefined) {
       shown.submit()
       return
     }
@@ -69,13 +73,15 @@ export function IndexerStep({ offline, onBack, onNext }: Props) {
   }
 
   const submit = () => {
-    if (offline || !shown.submit()) {
+    if (offline || saving.current || !shown.submit()) {
       return
     }
+    saving.current = true
     setFailure(null)
     create.mutate(indexerInput(draft), {
       onSuccess: onNext,
       onError: (e) => {
+        saving.current = false
         setFailure(e instanceof ApiError ? e.message : "Downstream didn't answer. Try again.")
       },
     })

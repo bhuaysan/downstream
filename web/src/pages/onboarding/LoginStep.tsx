@@ -7,13 +7,15 @@ import { queryKeys } from '../../api/queryKeys'
 import type { LoginInput } from '../../api/types'
 import { useApi } from '../../api/useApi'
 import { Button } from '../../components/ui/Button'
-import { LoginFields, LoginModeChoice, NoLoginWarning } from '../settings/LoginFields'
+import { LoginFields } from '../settings/LoginFields'
 import { loginInput, validateLogin, type LoginDraft } from '../settings/loginForm'
 import { FormError } from '../settings/SettingsStates'
 import { useShownErrors } from '../settings/useShownErrors'
 import { OfflineNote } from './parts'
 import { Actions, quietLink, SoloHeading } from './SoloLayout'
 
+// The setup always sets a user and password (the daemon refuses mode "off"
+// here); the login can be switched off later in Settings.
 const empty: LoginDraft = { mode: 'password', username: '', password: '', repeat: '' }
 // Nothing is stored on a fresh install, so a password is always required.
 const nothingStored = { mode: 'apikey', username: '' } as const
@@ -72,7 +74,7 @@ export function LoginStep({ offline, onBack, onNext }: Props) {
         submit()
       }}
     >
-      <SoloHeading title="Choose how to log in">
+      <SoloHeading title="Set up your login">
         Anyone who can reach this address will need these to use Downstream. You can change them
         later in Settings.
       </SoloHeading>
@@ -82,23 +84,13 @@ export function LoginStep({ offline, onBack, onNext }: Props) {
         </div>
       )}
       <div className="flex max-w-[480px] flex-col gap-4">
-        <LoginModeChoice
-          value={draft.mode}
-          onChange={(mode) => {
-            setDraft({ ...draft, mode })
-          }}
+        <LoginFields
+          draft={draft}
+          hasPassword={false}
+          error={shown.error}
+          touch={shown.touch}
+          onChange={setDraft}
         />
-        {draft.mode === 'off' ? (
-          <NoLoginWarning />
-        ) : (
-          <LoginFields
-            draft={draft}
-            hasPassword={false}
-            error={shown.error}
-            touch={shown.touch}
-            onChange={setDraft}
-          />
-        )}
       </div>
       {offline && <OfflineNote />}
       <Actions>

@@ -1,7 +1,7 @@
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
-import { useServers, useStatus } from '../../api/queries'
+import { useAuthInfo, useServers, useStatus } from '../../api/queries'
 import { useConnection } from '../../api/useConnection'
 import { useServerEvents } from '../../api/useServerEvents'
 import { focusQueryInput } from '../../lib/focusQuery'
@@ -10,6 +10,7 @@ import { rememberSetup, setupWasOffered } from '../../pages/onboarding/skip'
 import { ShortcutsDialog } from '../ShortcutsDialog'
 import { useNewFailures } from '../useNewFailures'
 import { useQueuePause } from '../useQueuePause'
+import { LoginOffBanner } from './LoginOffBanner'
 import { OfflineBanner } from './OfflineBanner'
 import { QueueSheet } from './QueueSheet'
 import { RunBar } from './RunBar'
@@ -77,6 +78,7 @@ function ShellLayout() {
   const connection = useConnection()
   const offline = connection === 'offline'
   const lastSeen = useLastSeen()
+  const loginOff = useAuthInfo().data?.mode === 'off'
   const sheet = useSheet()
   const sheetOpen = sheet.state.open
   const [helpOpen, setHelpOpen] = useState(false)
@@ -126,6 +128,7 @@ function ShellLayout() {
       <div ref={top} inert={sheetOpen} className="sticky top-0 z-30">
         <TopBar counts={counts} conn={connection} />
         {offline && <OfflineBanner lastSeen={lastSeen} />}
+        {loginOff && <LoginOffBanner />}
       </div>
       <main
         id="main"

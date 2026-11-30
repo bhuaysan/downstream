@@ -64,7 +64,9 @@ export function ServerEditor({ server, nextPriority, offline, editor, onDelete }
   const needsPassword = server?.hasPassword === true && draft.password === '' && !unchanged
 
   const runTest = () => {
+    // The API refuses a test without a name, so check it here first.
     if (
+      errors.name !== undefined ||
       errors.host !== undefined ||
       errors.port !== undefined ||
       errors.connections !== undefined
