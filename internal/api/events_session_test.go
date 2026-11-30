@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,8 @@ const testPing = 50 * time.Millisecond
 type eventsRig struct {
 	env *testEnv
 	srv *httptest.Server
+	// skew moves the handlers' clock ahead of wall time (a time.Duration).
+	skew *atomic.Int64
 }
 
 func newEventsRig(t *testing.T) *eventsRig {
@@ -37,6 +40,8 @@ func newEventsRig(t *testing.T) *eventsRig {
 		limiter:      newLoginLimiter(loginMaxFailures, loginFailureWindow, nil),
 		pingInterval: testPing,
 	}
+	skew := new(atomic.Int64)
+	h.now = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/events", requireAuth(testKey, env.st, logger)(http.HandlerFunc(h.events)))
 	mux.HandleFunc("DELETE /api/session", h.logout)
@@ -45,7 +50,7 @@ func newEventsRig(t *testing.T) *eventsRig {
 		srv.CloseClientConnections()
 		srv.Close()
 	})
-	return &eventsRig{env: env, srv: srv}
+	return &eventsRig{env: env, srv: srv, skew: skew}
 }
 
 // open starts a stream with the given credentials and returns a channel
@@ -135,11 +140,15 @@ func TestEventsEndWhenLoginChanges(t *testing.T) {
 	wantEnded(t, ended, "after a password change")
 }
 
+// The re-check reads the handlers' clock; moving it past the cookie's
+// lifetime expires the session without depending on wall time.
 func TestEventsEndWhenCookieExpires(t *testing.T) {
 	rig := newEventsRig(t)
 	seedPasswordLogin(t, rig.env.st, loginUser, loginPass)
-	issued := time.Now().Add(-sessionLifetime + 2*time.Second)
-	ended := rig.open(t, "", rig.cookie(t, issued))
+	ended := rig.open(t, "", rig.cookie(t, time.Now()))
+	wantOpen(t, ended, "fresh cookie")
+
+	rig.skew.Store(int64(sessionLifetime + time.Hour))
 	wantEnded(t, ended, "after the cookie expired")
 }
 

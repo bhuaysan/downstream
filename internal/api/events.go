@@ -138,7 +138,11 @@ func (h *handlers) events(w http.ResponseWriter, r *http.Request) {
 // error is logged and ends the stream too; the browser reconnects and the
 // auth middleware decides afresh.
 func (h *handlers) sessionStillValid(r *http.Request) bool {
-	ok, err := sessionAllowed(r, h.deps.Store, h.deps.APIKey)
+	now := time.Now
+	if h.now != nil {
+		now = h.now
+	}
+	ok, err := sessionAllowed(r, h.deps.Store, h.deps.APIKey, now())
 	if err != nil {
 		h.log.ErrorContext(r.Context(), "event stream: check session", "error", err)
 		return false

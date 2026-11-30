@@ -196,7 +196,7 @@ func requireAuth(key string, st *store.Store, log *slog.Logger) func(http.Handle
 				ok = len(want) > 0 && len(hdr) == 1 && subtle.ConstantTimeCompare([]byte(hdr[0]), want) == 1
 			} else {
 				var err error
-				if ok, err = sessionAllowed(r, st, key); err != nil {
+				if ok, err = sessionAllowed(r, st, key, time.Now()); err != nil {
 					log.ErrorContext(r.Context(), "check login mode",
 						"method", r.Method, "path", r.URL.Path, "error", err)
 					writeError(w, http.StatusInternalServerError, msgInternal)
@@ -213,8 +213,8 @@ func requireAuth(key string, st *store.Store, log *slog.Logger) func(http.Handle
 }
 
 // sessionAllowed decides a request without X-Api-Key header: login mode
-// off, or a valid session cookie.
-func sessionAllowed(r *http.Request, st *store.Store, key string) (bool, error) {
+// off, or a session cookie valid at now.
+func sessionAllowed(r *http.Request, st *store.Store, key string, now time.Time) (bool, error) {
 	l, err := st.Login(r.Context())
 	if err != nil {
 		return false, fmt.Errorf("read login: %w", err)
@@ -233,7 +233,7 @@ func sessionAllowed(r *http.Request, st *store.Store, key string) (bool, error) 
 	if err != nil {
 		return false, fmt.Errorf("read session secret: %w", err)
 	}
-	return validSession(sessionKey(secret, key), c.Value, time.Now()), nil
+	return validSession(sessionKey(secret, key), c.Value, now), nil
 }
 
 // contentSecurityPolicy allows what the built UI (web/dist) loads: its own
