@@ -124,7 +124,9 @@ type Engine struct {
 	meter          *meter
 	freeBytes      int64
 	serverWarnings map[string]Warning
-	diskWarning    *Warning
+	// blocks holds the block of every enabled server that has one.
+	blocks      map[string]*block
+	diskWarning *Warning
 	// rollbacks holds the ids of jobs AddNZB stored but could not queue
 	// and could not delete; the flusher retries deleting them.
 	rollbacks []string
@@ -172,6 +174,7 @@ func New(d Deps) *Engine {
 		meter:          newMeter(historyLen),
 		freeBytes:      -1,
 		serverWarnings: map[string]Warning{},
+		blocks:         map[string]*block{},
 		postWake:       make(chan struct{}, 1),
 	}
 }
@@ -228,6 +231,8 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	active, left := splitUsedUp(servers, nil)
+	e.markUsedUp(ctx, left)
 	loaded, err := e.loadQueue(ctx, paths.Incomplete)
 	if err != nil {
 		return nil, nil, err
@@ -243,7 +248,11 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 	defer e.mu.Unlock()
 	e.paths, e.speedLimit, e.servers = paths, limit, len(servers)
 	e.limiter.setRate(limit)
-	e.sched.setServers(schedServers(servers))
+	e.sched.setServers(schedServers(active))
+	e.setBlocksLocked(servers, nil)
+	for _, srv := range servers {
+		e.syncQuotaWarningLocked(srv.ID)
+	}
 	var finished []*job
 	for _, l := range loaded {
 		switch {
@@ -257,7 +266,7 @@ func (e *Engine) start(ctx context.Context) (*runState, []*job, error) {
 
 	rs := &runState{ctx: ctx}
 	e.run = rs
-	for _, srv := range servers {
+	for _, srv := range active {
 		e.startRunner(ctx, rs, srv)
 	}
 	rs.group.Go(func() error { e.flusher(ctx); return nil })
