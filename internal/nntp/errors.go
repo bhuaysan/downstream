@@ -15,8 +15,10 @@ var (
 	// ErrAuthRequired is status 480, or a server that asks for
 	// authentication when no credentials are configured.
 	ErrAuthRequired = errors.New("nntp: authentication required")
-	// ErrAuthFailed is status 481 or 482 in reply to AUTHINFO. Never retry
-	// it in a loop.
+	// ErrAuthFailed is status 481 or 482 in reply to AUTHINFO. With no
+	// other connection of the account open or being dialed it fails the
+	// pool and is never retried; otherwise the pool treats it as the
+	// connection limit and lowers it, like a 400 (see Pool).
 	ErrAuthFailed = errors.New("nntp: authentication failed")
 	// ErrTooManyConnections is status 400, which providers send when the
 	// account has too many open connections.
