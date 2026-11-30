@@ -417,9 +417,7 @@ func (h *handlers) sabAddURL(w http.ResponseWriter, r *http.Request, req *sabReq
 		return
 	}
 	fallback := urlName(u)
-	// Scheme, host and path only: the query often carries the indexer key.
-	safeURL := u.Scheme + "://" + u.Host + u.Path
-	data, header, failure := h.fetch(ctx, u, safeURL)
+	data, header, failure := h.fetch(ctx, u)
 	if failure != "" {
 		sabFailed(w, failure)
 		return
