@@ -17,7 +17,7 @@ export const serverProblems: Partial<Record<Server['status'], string>> = {
     'Downloads use your other servers. Check the username and password, then test again.',
   unreachable: 'Downstream keeps retrying. Check the host, the port and TLS, then test again.',
   'quota-used-up':
-    'Downloads use your other servers. Top up the block, then update the amount used.',
+    'Downloads use your other servers. Top up the block, then update the amount used below.',
 }
 
 export const indexerStates: Record<Indexer['status'], [string, StateKind]> = {
