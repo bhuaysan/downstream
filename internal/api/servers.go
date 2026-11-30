@@ -22,18 +22,41 @@ const (
 	errCodeTooManyConns  = "too-many-connections"
 )
 
-// listServers serves GET /api/servers: []serverDTO by priority.
+// msgLoginRejected is the test message of a rejected login; a server with a
+// block gets msgBlockHint after it (docs/api.md "Settings").
+const (
+	msgLoginRejected = "The server rejected the username or password."
+	msgBlockHint     = " If the block is used up, top it up and update the amount in Settings."
+)
+
+// listServers serves GET /api/servers: []serverDTO by priority, each with
+// its usage from store.ServerUsageTotals.
 func (h *handlers) listServers(w http.ResponseWriter, r *http.Request) {
 	servers, err := h.deps.Store.ListServers(r.Context())
 	if err != nil {
 		h.fail(w, r, fmt.Errorf("list servers: %w", err))
 		return
 	}
+	usage, err := h.deps.Store.ServerUsageTotals(r.Context(), time.Now())
+	if err != nil {
+		h.fail(w, r, fmt.Errorf("list servers: %w", err))
+		return
+	}
 	out := make([]serverDTO, len(servers))
 	for i, s := range servers {
-		out[i] = serverToDTO(s)
+		out[i] = serverToDTO(s, usage[s.ID])
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// writeServer answers with s and its usage.
+func (h *handlers) writeServer(w http.ResponseWriter, r *http.Request, status int, s store.Server) {
+	usage, err := h.deps.Store.ServerUsageTotals(r.Context(), time.Now())
+	if err != nil {
+		h.fail(w, r, fmt.Errorf("usage of server %s: %w", s.ID, err))
+		return
+	}
+	writeJSON(w, status, serverToDTO(s, usage[s.ID]))
 }
 
 // decodeServerInput reads and validates a serverInputDTO. When ok is false
@@ -63,6 +86,10 @@ func validateServerInput(in serverInputDTO) string {
 		return "connections must be between 1 and 100."
 	case in.Priority < 0:
 		return "priority must not be negative."
+	case in.QuotaBytes != nil && *in.QuotaBytes < 0:
+		return "quotaBytes must not be negative."
+	case in.QuotaUsedBytes != nil && *in.QuotaUsedBytes < 0:
+		return "quotaUsedBytes must not be negative."
 	}
 	return ""
 }
@@ -77,8 +104,8 @@ func (h *handlers) reloadServers(r *http.Request) error {
 }
 
 // createServer serves POST /api/servers: validates the input (name and
-// host not empty, port 1–65535, connections 1–100, priority >= 0; 400
-// with a message naming the field), stores it, calls
+// host not empty, port 1–65535, connections 1–100, priority, quotaBytes
+// and quotaUsedBytes >= 0; 400 with a message naming the field), stores it, calls
 // Engine.ReloadServers (ErrNotRunning is ignored) and returns 201 with
 // the serverDTO.
 func (h *handlers) createServer(w http.ResponseWriter, r *http.Request) {
@@ -95,10 +122,12 @@ func (h *handlers) createServer(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, serverToDTO(s))
+	h.writeServer(w, r, http.StatusCreated, s)
 }
 
-// updateServer serves PUT /api/servers/{id}: like createServer, 200.
+// updateServer serves PUT /api/servers/{id}: like createServer, 200. The
+// ReloadServers call also lets the engine start a used-up server whose
+// quota now has room (docs/block-accounts.md "Back in use").
 func (h *handlers) updateServer(w http.ResponseWriter, r *http.Request) {
 	in, ok := decodeServerInput(w, r)
 	if !ok {
@@ -113,7 +142,7 @@ func (h *handlers) updateServer(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, serverToDTO(s))
+	h.writeServer(w, r, http.StatusOK, s)
 }
 
 // deleteServer serves DELETE /api/servers/{id}: store, ReloadServers, 204.
@@ -145,6 +174,10 @@ const msgServerBusyTest = "The server allows no more connections right now. Down
 // connections can fill the provider's limit (docs/ui-integration.md G6), so
 // it says nothing about the server. Then the stored status and lastTestedAt
 // stay unchanged, nothing is reloaded and the message is msgServerBusyTest.
+// A passing test of a server whose block is used up (stored status
+// quota-used-up, or the stored used amount at the block size) saves
+// quota-used-up, not ok: only a changed quota starts it again
+// (docs/block-accounts.md "Back in use").
 // Error codes: nntp.ErrAuthFailed and ErrInsecureAuth "login-rejected";
 // ErrTooManyConnections "too-many-connections"; TLS handshake and
 // certificate errors "tls"; everything else "unreachable".
@@ -166,6 +199,8 @@ func (h *handlers) testServer(w http.ResponseWriter, r *http.Request) {
 
 	status := store.ServerUnreachable
 	switch {
+	case res.OK && quotaUsedUp(srv):
+		status = store.ServerQuotaUsedUp
 	case res.OK:
 		status = store.ServerOK
 	case res.Error != nil && *res.Error == errCodeLoginRejected:
@@ -202,6 +237,9 @@ func (h *handlers) testServerInput(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Password != nil {
 		srv.Password = *in.Password
+	}
+	if in.QuotaBytes != nil {
+		srv.QuotaBytes = *in.QuotaBytes
 	}
 	writeJSON(w, http.StatusOK, h.testConnection(r, srv))
 }
@@ -241,12 +279,23 @@ func (h *handlers) testConnection(r *http.Request, srv store.Server) serverTestR
 	return serverTestResultDTO{Error: &code, Message: msg}
 }
 
+// quotaUsedUp reports whether srv has a block that is used up, by its
+// stored status or its stored used amount.
+func quotaUsedUp(srv store.Server) bool {
+	return srv.QuotaBytes > 0 && (srv.Status == store.ServerQuotaUsedUp || srv.QuotaUsedBytes >= srv.QuotaBytes)
+}
+
 // describeConnectionError maps a TestConnections error to the error code of
-// docs/api.md and a message for the UI.
+// docs/api.md and a message for the UI. A rejected login of a server with
+// a block gets msgBlockHint: the provider may refuse a used-up block that
+// way, and Downstream does not guess from its reply text.
 func describeConnectionError(srv store.Server, err error) (code, msg string) {
 	switch {
 	case errors.Is(err, nntp.ErrAuthFailed):
-		return errCodeLoginRejected, "The server rejected the username or password."
+		if srv.QuotaBytes > 0 {
+			return errCodeLoginRejected, msgLoginRejected + msgBlockHint
+		}
+		return errCodeLoginRejected, msgLoginRejected
 	case errors.Is(err, nntp.ErrInsecureAuth):
 		return errCodeLoginRejected, "A login needs a secure connection. Turn on TLS, or remove the username and password."
 	case errors.Is(err, nntp.ErrTooManyConnections):
