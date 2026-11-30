@@ -39,7 +39,7 @@ The built-in `Explore` agent is fine for broad code searches.
 5. **Implementation (`go-implementer` / `web-implementer`).** One run per package or task.
 6. **Checks (`test-runner`).** After each implementation run. Failures go back to the same implementer with the compact report.
 7. **Review (`code-reviewer`).** On the whole branch before merge. Findings go back to an implementer; repeat 6–7 until the verdict is "ready to merge".
-8. **Close (main session).** Tick off `ROADMAP.md`, write the merge summary. **You decide on the merge.**
+8. **Close (main session).** Tick off `ROADMAP.md`, move the finished milestone to `docs/roadmap-history.md`, write the merge summary. **You decide on the merge.**
 
 ### Example: M1 protocol layer
 | Step | Who | Parallel? |

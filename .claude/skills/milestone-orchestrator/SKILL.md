@@ -5,7 +5,7 @@ description: Run a Downstream ROADMAP milestone as an orchestrator. Starts one C
 
 # Milestone orchestrator
 
-The orchestrating session **writes no code**. It plans the split, starts the sessions, reviews their reports and diffs, merges their branches, keeps `ROADMAP.md` up to date and makes the decisions. The user has delegated decisions to it, so it does not stop to ask. It pauses only for things that are prohibited or need explicit permission. Talk to the user in German.
+The orchestrating session **writes no code**. It plans the split, starts the sessions, reviews their reports and diffs, merges their branches, keeps `ROADMAP.md` up to date and makes the decisions. The user has delegated decisions to it, so it does not stop to ask. It pauses only for things that are prohibited or need explicit permission. Talk to the user in the language they write in.
 
 ## Setup
 1. Read `CLAUDE.md`, `ROADMAP.md` (the milestone and its "Done when"), `docs/claude-workflow.md`, and `git branch -a` / `git worktree list`.
@@ -19,7 +19,7 @@ The orchestrating session **writes no code**. It plans the split, starts the ses
 - **Last phase:** a review session runs `code-reviewer` on `git diff main...feat/m<N>-<slug>`. Its findings go to fix sessions until the verdict is "ready to merge".
 
 ## Model and effort
-- **Effort is always `medium`**, for every session (the user set this on 2026-11-24).
+- **Effort is always `medium`**, for every session.
 - **Opus:** planning, contracts, concurrency, engine, state machines, security-sensitive parsing or extraction, debugging, review.
 - **Sonnet:** tests and implementation against agreed APIs, tool wrappers, store repositories, API handlers, React pages, docs.
 - Inside a session, the subagents from `.claude/agents/` follow `docs/claude-workflow.md`: `test-writer` and `go-implementer` run separately, and `test-runner` runs the checks.
@@ -69,4 +69,4 @@ Every fix makes new code reachable, and each review then finds something new. Ca
 ## Closing the milestone
 - Every "Done when" item in `ROADMAP.md` is met and ticked; `make test` and `make lint` are green; the `code-reviewer` verdict is "ready to merge".
 - Merge into `main` with `git merge --no-ff feat/m<N>-<slug>`. Never push.
-- Update the status line in `ROADMAP.md`, and offer to archive the finished sessions.
+- Move the milestone's section from `ROADMAP.md` to the end of `docs/roadmap-history.md`, update the status line in `ROADMAP.md`, and offer to archive the finished sessions.
