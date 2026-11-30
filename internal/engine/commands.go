@@ -166,19 +166,22 @@ func (e *Engine) Queue(ctx context.Context) (QueueView, error) {
 	e.mu.Lock()
 	if e.run != nil {
 		defer e.mu.Unlock()
-		q := QueueView{Paused: e.paused, Jobs: make([]JobView, len(e.queue))}
+		q := QueueView{Paused: e.paused, Jobs: make([]JobView, len(e.queue)), Seq: e.events.lastSeq()}
 		for i, j := range e.queue {
 			q.Jobs[i] = j.view()
 		}
 		return q, nil
 	}
+	// The number is read before the store: the snapshot may then reflect
+	// a later event too, which is safe for the client.
+	seq := e.events.lastSeq()
 	e.mu.Unlock()
 
 	recs, err := e.deps.Store.Queue(ctx)
 	if err != nil {
 		return QueueView{}, fmt.Errorf("queue: %w", err)
 	}
-	q := QueueView{Jobs: make([]JobView, len(recs))}
+	q := QueueView{Jobs: make([]JobView, len(recs)), Seq: seq}
 	for i, rec := range recs {
 		q.Jobs[i] = jobViewOf(rec)
 	}
@@ -312,7 +315,8 @@ func (e *Engine) ResumeJob(ctx context.Context, id string) error {
 }
 
 // MoveJob moves a job to position pos in the queue (clamped) and publishes
-// job.updated for every job whose position changed. Segments are handed
+// job.updated for every job whose position changed, or one queue.changed
+// when more than bulkJobEvents did. Segments are handed
 // out in the new order from then on; fetches in flight are not affected.
 func (e *Engine) MoveJob(ctx context.Context, id string, pos int) error {
 	e.cmdMu.Lock()
@@ -342,11 +346,13 @@ func (e *Engine) MoveJob(ctx context.Context, id string, pos int) error {
 		}
 	}
 	e.sched.moveJob(id, schedPos)
+	var moved []*job
 	for _, x := range e.queue {
 		if x.rec.Position != before[x] {
-			e.publishJob(x)
+			moved = append(moved, x)
 		}
 	}
+	e.publishChanged(moved)
 	e.publishStatus()
 	return nil
 }

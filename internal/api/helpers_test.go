@@ -573,7 +573,7 @@ func checkJobShape(t *testing.T, what string, j map[string]any) {
 func (e *testEnv) queue(t *testing.T) (jobs []map[string]any, paused bool) {
 	t.Helper()
 	q := e.get(t, "/api/queue").want(t, http.StatusOK).object(t)
-	assertKeys(t, "queue", q, "jobs", "paused")
+	assertKeys(t, "queue", q, "jobs", "paused", "seq")
 	raw, ok := q["jobs"].([]any)
 	if !ok {
 		t.Fatalf("queue.jobs = %#v, want an array (empty array, not null, for an empty queue)", q["jobs"])

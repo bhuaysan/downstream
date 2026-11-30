@@ -138,7 +138,7 @@ func TestPausedReasonAndWarningInEvents(t *testing.T) {
 	ev := c.next(t, "job.updated with pausedReason", 10*time.Second, func(f sseFrame) bool {
 		return f.Event == "job.updated" && f.object(t)["id"] == id && f.object(t)["pausedReason"] != nil
 	}).object(t)
-	checkJobShape(t, "job.updated data", ev)
+	checkEventJobShape(t, "job.updated data", ev)
 	if got := str(t, "job.updated", ev, "pausedReason"); got != m5FolderReason {
 		t.Errorf("pausedReason = %q, want %q", got, m5FolderReason)
 	}

@@ -17,22 +17,35 @@ const searchSnapshotEvent = "search.snapshot"
 
 // jobRemovedDTO is the data of job.removed.
 type jobRemovedDTO struct {
-	ID string `json:"id"`
+	ID  string `json:"id"`
+	Seq uint64 `json:"seq"`
+}
+
+// jobUpdatedDTO is the data of job.updated: the job and the event number.
+type jobUpdatedDTO struct {
+	jobDTO
+	Seq uint64 `json:"seq"`
 }
 
 // queuePausedDTO is the data of queue.paused.
 type queuePausedDTO struct {
-	Paused bool `json:"paused"`
+	Paused bool   `json:"paused"`
+	Seq    uint64 `json:"seq"`
+}
+
+// queueChangedDTO is the data of queue.changed.
+type queueChangedDTO struct {
+	Seq uint64 `json:"seq"`
 }
 
 // events serves GET /api/events as Server-Sent Events: Content-Type
 // text/event-stream, Cache-Control no-cache. Each engine.Event becomes
 // "event: <type>\ndata: <json DTO>\n\n" (status → statusDTO, job.updated →
-// jobDTO, job.removed {"id"}, queue.paused {"paused"}, history.added →
+// jobDTO plus "seq", job.removed {"id","seq"}, queue.paused
+// {"paused","seq"}, queue.changed {"seq"}, history.added →
 // historyItemDTO) and is flushed at once. Every search.Snapshot from
 // Deps.Search.Subscribe becomes "event: search.snapshot" with
-// searchSnapshotDTO. A ": ping" comment
-// every 15 s keeps proxies from closing the stream. The stream ends when
+// searchSnapshotDTO. A ": ping" comment every 15 s keeps proxies from closing the stream. The stream ends when
 // the request context ends or the engine or the search service closes its
 // subscription (the browser then reconnects). No initial dump is sent.
 //
@@ -181,11 +194,13 @@ func eventData(ev engine.Event) ([]byte, error) {
 	case engine.StatusView:
 		dto = statusToDTO(d)
 	case engine.JobView:
-		dto = jobToDTO(d)
+		dto = jobUpdatedDTO{jobDTO: jobToDTO(d), Seq: ev.Seq}
 	case engine.JobRemoved:
-		dto = jobRemovedDTO{ID: d.ID}
+		dto = jobRemovedDTO{ID: d.ID, Seq: ev.Seq}
 	case engine.QueuePaused:
-		dto = queuePausedDTO{Paused: d.Paused}
+		dto = queuePausedDTO{Paused: d.Paused, Seq: ev.Seq}
+	case engine.QueueChanged:
+		dto = queueChangedDTO{Seq: ev.Seq}
 	case store.HistoryEntry:
 		dto = historyToDTO(d)
 	default:

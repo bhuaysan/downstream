@@ -21,12 +21,27 @@ const (
 	// EventHistoryAdded carries a store.HistoryEntry when a job finished
 	// or failed.
 	EventHistoryAdded EventType = "history.added"
+	// EventQueueChanged carries a QueueChanged when more than
+	// bulkJobEvents jobs changed at once (a reorder, a category rename):
+	// it stands in for their job.updated events, and the client fetches
+	// the queue again.
+	EventQueueChanged EventType = "queue.changed"
 )
+
+// bulkJobEvents is the most job.updated events one command publishes;
+// above it the command publishes one queue.changed instead, so a large
+// queue cannot overrun a subscriber's buffer (subscriberBuffer).
+const bulkJobEvents = 32
 
 // Event is one published event. Data is the value named for its Type.
 type Event struct {
 	Type EventType
 	Data any
+	// Seq numbers the events of one engine: it starts at 1 and grows by
+	// one with every published event, of any type. QueueView.Seq is the
+	// Seq of the last event the snapshot already reflects. It restarts
+	// with the process.
+	Seq uint64
 }
 
 // JobRemoved is the data of EventJobRemoved.
@@ -38,6 +53,9 @@ type JobRemoved struct {
 type QueuePaused struct {
 	Paused bool
 }
+
+// QueueChanged is the data of EventQueueChanged.
+type QueueChanged struct{}
 
 // subscriberBuffer is the number of events a subscriber may fall behind
 // before it is dropped.
@@ -51,6 +69,7 @@ type broker struct {
 	mu     sync.Mutex
 	subs   map[chan Event]struct{}
 	closed bool
+	seq    uint64 // Seq of the last published event
 }
 
 func newBroker() *broker {
@@ -82,12 +101,13 @@ func (b *broker) unsubscribe(ch chan Event) {
 	}
 }
 
-// publish sends an event to every subscriber, dropping those that are
-// full.
+// publish stamps an event with the next Seq and sends it to every
+// subscriber, dropping those that are full.
 func (b *broker) publish(t EventType, data any) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	ev := Event{Type: t, Data: data}
+	b.seq++
+	ev := Event{Type: t, Data: data, Seq: b.seq}
 	for ch := range b.subs {
 		select {
 		case ch <- ev:
@@ -96,6 +116,13 @@ func (b *broker) publish(t EventType, data any) {
 			close(ch)
 		}
 	}
+}
+
+// lastSeq returns the Seq of the last published event, 0 before the first.
+func (b *broker) lastSeq() uint64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.seq
 }
 
 // close ends every subscription; later subscriptions get a closed
