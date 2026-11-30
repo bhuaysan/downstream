@@ -160,20 +160,35 @@ type serverDTO struct {
 	Enabled      bool    `json:"enabled"`
 	Status       string  `json:"status"`
 	LastTestedAt *string `json:"lastTestedAt"`
+	// QuotaBytes is the block size, 0 for no block (M12).
+	QuotaBytes     int64                `json:"quotaBytes"`
+	QuotaUsedBytes int64                `json:"quotaUsedBytes"`
+	Usage          serverUsageTotalsDTO `json:"usage"`
 }
 
-// serverInputDTO is ServerInput. Password absent (nil) keeps the stored
-// one on update.
+// serverUsageTotalsDTO is ServerUsageTotals: article bytes received from a
+// server today, this month and in total.
+type serverUsageTotalsDTO struct {
+	TodayBytes int64 `json:"todayBytes"`
+	MonthBytes int64 `json:"monthBytes"`
+	TotalBytes int64 `json:"totalBytes"`
+}
+
+// serverInputDTO is ServerInput. Password, QuotaBytes and QuotaUsedBytes
+// absent (nil) keep the stored value on update; the quota fields mean 0 on
+// create.
 type serverInputDTO struct {
-	Name        string  `json:"name"`
-	Host        string  `json:"host"`
-	Port        int     `json:"port"`
-	TLS         bool    `json:"tls"`
-	Username    string  `json:"username"`
-	Password    *string `json:"password"`
-	Connections int     `json:"connections"`
-	Priority    int     `json:"priority"`
-	Enabled     bool    `json:"enabled"`
+	Name           string  `json:"name"`
+	Host           string  `json:"host"`
+	Port           int     `json:"port"`
+	TLS            bool    `json:"tls"`
+	Username       string  `json:"username"`
+	Password       *string `json:"password"`
+	Connections    int     `json:"connections"`
+	Priority       int     `json:"priority"`
+	Enabled        bool    `json:"enabled"`
+	QuotaBytes     *int64  `json:"quotaBytes"`
+	QuotaUsedBytes *int64  `json:"quotaUsedBytes"`
 }
 
 // serverTestResultDTO is ServerTestResult. Error is one of "unreachable",

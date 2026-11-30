@@ -189,38 +189,49 @@ func retryStagesToDTO(stages []engine.RetryStage) []string {
 	return out
 }
 
-func serverToDTO(s store.Server) serverDTO {
+// serverToDTO converts s; u is its usage from store.ServerUsageTotals
+// (zero for a server without downloads).
+func serverToDTO(s store.Server, u store.UsageTotals) serverDTO {
 	status := string(s.Status)
 	if !s.Enabled {
 		status = "disabled"
 	}
 	return serverDTO{
-		ID:           s.ID,
-		Name:         s.Name,
-		Host:         s.Host,
-		Port:         s.Port,
-		TLS:          s.TLS,
-		Username:     s.Username,
-		HasPassword:  s.Password != "",
-		Connections:  s.Connections,
-		Priority:     s.Priority,
-		Enabled:      s.Enabled,
-		Status:       status,
-		LastTestedAt: timePtr(s.LastTestedAt),
+		ID:             s.ID,
+		Name:           s.Name,
+		Host:           s.Host,
+		Port:           s.Port,
+		TLS:            s.TLS,
+		Username:       s.Username,
+		HasPassword:    s.Password != "",
+		Connections:    s.Connections,
+		Priority:       s.Priority,
+		Enabled:        s.Enabled,
+		Status:         status,
+		LastTestedAt:   timePtr(s.LastTestedAt),
+		QuotaBytes:     s.QuotaBytes,
+		QuotaUsedBytes: s.QuotaUsedBytes,
+		Usage: serverUsageTotalsDTO{
+			TodayBytes: u.TodayBytes,
+			MonthBytes: u.MonthBytes,
+			TotalBytes: u.TotalBytes,
+		},
 	}
 }
 
 func (in serverInputDTO) toStore() store.ServerInput {
 	return store.ServerInput{
-		Name:        in.Name,
-		Host:        in.Host,
-		Port:        in.Port,
-		TLS:         in.TLS,
-		Username:    in.Username,
-		Password:    in.Password,
-		Connections: in.Connections,
-		Priority:    in.Priority,
-		Enabled:     in.Enabled,
+		Name:           in.Name,
+		Host:           in.Host,
+		Port:           in.Port,
+		TLS:            in.TLS,
+		Username:       in.Username,
+		Password:       in.Password,
+		Connections:    in.Connections,
+		Priority:       in.Priority,
+		Enabled:        in.Enabled,
+		QuotaBytes:     in.QuotaBytes,
+		QuotaUsedBytes: in.QuotaUsedBytes,
 	}
 }
 
