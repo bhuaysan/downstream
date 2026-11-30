@@ -8,6 +8,8 @@ const msgWrongKey =
   "That API key is not right. It is in the file api_key in Downstream's data folder, or api_key in config.yaml."
 const msgWrongPassword = 'That user name or password is not right.'
 const msgTooMany = 'Too many failed logins. Wait a minute and try again.'
+const msgSetupLoginOff =
+  'The first-run setup needs a user name and password. You can switch the login off later in Settings.'
 
 const bytes = (text: string) => new TextEncoder().encode(text).length
 
@@ -76,6 +78,10 @@ export function checkLogin(state: MockState, credentials: LoginCredentials): voi
 export function setupLogin(state: MockState, input: LoginInput): void {
   if (state.login.mode !== 'setup') {
     throw new ApiError(409, 'Setup is already done. Log in instead.')
+  }
+  // The type still allows "off" because PUT /api/settings/login takes it.
+  if (input.mode === 'off') {
+    throw new ApiError(400, msgSetupLoginOff)
   }
   validate(state, input, false)
   store(state, input)
