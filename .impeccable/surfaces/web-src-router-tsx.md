@@ -29,8 +29,8 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 
 ## Reference
 
-- Approved prototype (2026-11-27): `.impeccable/reference/d2-prototype/`, static HTML with synthetic demo data; `start.html` lists every screen and state in both themes. Built as D2 T1–T9 and checked against a running daemon in T10.
-- First sketches of the direction: `.impeccable/reference/d2-fjord.html` (dark) and `.impeccable/reference/d2-papier.html` (light), Search page only. The prototype supersedes them where they differ.
+- Approved prototype (2026-11-27): `.impeccable/reference/d2-prototype/` (removed from the tree after D2; it is in tag `v0.0.4`), static HTML with synthetic demo data; `start.html` lists every screen and state in both themes. Built as D2 T1–T9 and checked against a running daemon in T10.
+- First sketches of the direction: `.impeccable/reference/d2-fjord.html` (dark) and `.impeccable/reference/d2-papier.html` (light), Search page only, also only in tag `v0.0.4`. The prototype supersedes them where they differ.
 - The D1 sketches of the retired terminal look were removed in D2 T10.
 
 ## Open

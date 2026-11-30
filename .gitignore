@@ -17,6 +17,7 @@
 .env
 .env.*
 .claude/settings.local.json
+.claude/launch.json
 
 # Editors / OS
 .idea/

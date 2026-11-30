@@ -1,6 +1,6 @@
 # UX flows
 
-How people use Downstream, which screens exist, what state each screen can be in, and how you move between them. It describes the D2 "Fjordkarte" UI as built (layout "Laufleiste"). `DESIGN.md` covers how things look; this file covers what is on screen and why. The approved prototype is `.impeccable/reference/d2-prototype/`, and `start.html` there lists every screen and state.
+How people use Downstream, which screens exist, what state each screen can be in, and how you move between them. It describes the D2 "Fjordkarte" UI as built (layout "Laufleiste"). `DESIGN.md` covers how things look; this file covers what is on screen and why. The approved prototype was `.impeccable/reference/d2-prototype/`; it is no longer in the tree but is kept in tag `v0.0.4`, where `start.html` lists every screen and state.
 
 ## Who uses it
 
