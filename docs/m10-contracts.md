@@ -1,6 +1,6 @@
 # M10 contracts
 
-Frozen APIs for the M10 Phase B tasks (ROADMAP.md, M10). The doc comments in the code are the full spec; this page is the overview.
+Frozen APIs for the M10 Phase B tasks ([roadmap-history.md](roadmap-history.md), M10). The doc comments in the code are the full spec; this page is the overview.
 
 ## Config: `trusted_proxies`
 

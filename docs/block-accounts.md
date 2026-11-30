@@ -1,6 +1,6 @@
 # Block accounts (M12)
 
-A block account is a prepaid amount of download volume (for example 500 GB) at a news provider, used as a backup server: the primary server has a lower `priority` number, and on a 430 the engine asks the next tier (`internal/engine/doc.go` "Failover"). M12 adds what was missing: a usage counter per server and a quota, so Downstream stops using a block before the provider refuses it. The decisions are in [ROADMAP.md](../ROADMAP.md) M12; the API contract is in [api.md](api.md) (Settings, Status). This note says where each part lives and what the later tasks must do.
+A block account is a prepaid amount of download volume (for example 500 GB) at a news provider, used as a backup server: the primary server has a lower `priority` number, and on a 430 the engine asks the next tier (`internal/engine/doc.go` "Failover"). M12 adds what was missing: a usage counter per server and a quota, so Downstream stops using a block before the provider refuses it. The decisions are in [roadmap-history.md](roadmap-history.md) M12; the API contract is in [api.md](api.md) (Settings, Status). This note says where each part lives and what the later tasks must do.
 
 ## Data
 
