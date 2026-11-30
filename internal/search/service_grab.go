@@ -166,5 +166,10 @@ func (s *Service) RefreshCaps(ctx context.Context, indexerID string) (indexer.Ca
 		s.log.WarnContext(ctx, "store caps failed", "indexer_id", ix.ID, "indexer", ix.Name, "error", err)
 	}
 	s.setStatus(ctx, ix, store.IndexerOK, time.Time{})
+	// A caps answer that works ends a rate-limit backoff. The key or URL
+	// may have changed since it began.
+	s.mu.Lock()
+	delete(s.backoff, ix.ID)
+	s.mu.Unlock()
 	return caps, nil
 }

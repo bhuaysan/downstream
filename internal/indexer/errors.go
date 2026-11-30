@@ -38,11 +38,14 @@ var (
 )
 
 // APIError is a Newznab <error code="..." description="..."/> answer, or
-// an HTTP 401, 403 or 429 answer (HTTPStatus set, Code 0).
+// an HTTP 401, 403 or 429 answer. HTTPStatus is set for a plain HTTP
+// 401, 403 or 429 (Code 0), and for an <error> body that came with HTTP 429
+// (Code set).
 type APIError struct {
-	// Code is the Newznab error code, 0 for an HTTP status error.
+	// Code is the Newznab error code, 0 for a plain HTTP status error.
 	Code int
-	// HTTPStatus is 401, 403 or 429 for an HTTP status error, else 0.
+	// HTTPStatus is 401, 403 or 429 for an HTTP status error, 429 for an
+	// <error> body with that status, else 0.
 	HTTPStatus int
 	// Description is the indexer's text without control characters, with
 	// every occurrence of the API key replaced by "[redacted]", cut to 200
@@ -54,10 +57,10 @@ type APIError struct {
 	RetryAfter time.Duration
 }
 
-// Error returns "indexer: error <code>: <description>", or "indexer:
-// HTTP <status>" for an HTTP status error.
+// Error returns "indexer: error <code>: <description>" when the answer has
+// a Newznab code, else "indexer: HTTP <status>" for an HTTP status error.
 func (e *APIError) Error() string {
-	if e.HTTPStatus != 0 {
+	if e.Code == 0 && e.HTTPStatus != 0 {
 		return "indexer: HTTP " + strconv.Itoa(e.HTTPStatus)
 	}
 	return "indexer: error " + strconv.Itoa(e.Code) + ": " + e.Description

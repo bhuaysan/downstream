@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/">
+  <channel>
+    <newznab:response offset="0" total="2"/>
+    <item>
+      <title>Tom & Jerry &eacute;t&eacute; &copy; 2006 1080p WEB-DL x264-GRP</title>
+      <guid isPermaLink="true">https://indexer.example/details/ent111</guid>
+      <link>https://indexer.example/getnzb/ent111.nzb?i=1&amp;r=f00dfacef00dfacef00dfacef00dface</link>
+      <pubDate>Mon, 20 Nov 2026 10:00:00 +0000</pubDate>
+      <enclosure url="https://indexer.example/getnzb/ent111.nzb?i=1&amp;r=f00dfacef00dfacef00dfacef00dface" length="1234" type="application/x-nzb"/>
+      <newznab:attr name="category" value="2040"/>
+      <newznab:attr name="size" value="1234"/>
+    </item>
+    <item>
+      <title>Caf&eacute; &amp; Bar S01E01 720p HDTV x264-GRP&nbsp;&hellip;</title>
+      <guid isPermaLink="true">https://indexer.example/details/ent222</guid>
+      <link>https://indexer.example/getnzb/ent222.nzb?i=1&amp;r=f00dfacef00dfacef00dfacef00dface</link>
+      <pubDate>Mon, 20 Nov 2026 10:05:00 +0000</pubDate>
+      <enclosure url="https://indexer.example/getnzb/ent222.nzb?i=1&amp;r=f00dfacef00dfacef00dfacef00dface" length="5678" type="application/x-nzb"/>
+      <newznab:attr name="category" value="5040"/>
+      <newznab:attr name="size" value="5678"/>
+    </item>
+  </channel>
+</rss>

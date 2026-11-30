@@ -121,11 +121,17 @@ func (c *Client) newznabError(a answer, charset charsetFunc) (*APIError, bool) {
 	if !ok {
 		return nil, false
 	}
-	return &APIError{
+	ae := &APIError{
 		Code:        n,
 		Description: c.clean(desc, maxDescriptionBytes),
 		RetryAfter:  retryAfter(a.header),
-	}, true
+	}
+	// HTTP 429 is a rate limit whatever the body's code says, so the
+	// status is kept for Is. 401 and 403 match by their Newznab code.
+	if a.status == http.StatusTooManyRequests {
+		ae.HTTPStatus = a.status
+	}
+	return ae, true
 }
 
 // maxRetryAfter caps a Retry-After value: an untrusted indexer must not

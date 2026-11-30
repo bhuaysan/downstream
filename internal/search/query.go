@@ -119,9 +119,10 @@ func opnorm(s string) string {
 	return b.String()
 }
 
-// normalizeTokens is rule 6 of the tokenization: lowercase rune by rune and
-// split at every character that is not a letter or a decimal digit. An
-// invalid UTF-8 byte reads as U+FFFD and so is a separator.
+// normalizeTokens is rule 6 of the tokenization: remove the inner
+// apostrophes, lowercase rune by rune and split at every character that is
+// not a letter or a decimal digit. An invalid UTF-8 byte reads as U+FFFD
+// and so is a separator.
 func normalizeTokens(s string) []string {
 	var tokens []string
 	var b strings.Builder
@@ -131,7 +132,7 @@ func normalizeTokens(s string) []string {
 			b.Reset()
 		}
 	}
-	for _, r := range s {
+	for _, r := range dropInnerApostrophes(s) {
 		r = unicode.ToLower(r)
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
@@ -141,6 +142,29 @@ func normalizeTokens(s string) []string {
 	}
 	flush()
 	return tokens
+}
+
+// dropInnerApostrophes removes every U+0027 and U+2019 that has a letter or
+// a decimal digit on both sides, so grey's becomes greys. Any other
+// apostrophe stays and separates like other punctuation. The title and
+// release tokenizers use it too.
+func dropInnerApostrophes(s string) string {
+	rs := []rune(s)
+	out := rs[:0]
+	for i, r := range rs {
+		if (r == '\'' || r == '’') && i > 0 && i+1 < len(rs) &&
+			isWordRune(rs[i-1]) && isWordRune(rs[i+1]) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return string(out)
+}
+
+// isWordRune reports whether r is a letter or a decimal digit, the
+// characters a title token is made of.
+func isWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // queryProblem is a Problem with byte offsets.
