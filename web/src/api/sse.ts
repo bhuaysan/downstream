@@ -6,6 +6,7 @@ const eventTypes: ServerEvent['type'][] = [
   'job.updated',
   'job.removed',
   'queue.paused',
+  'queue.changed',
   'history.added',
   'search.snapshot',
 ]

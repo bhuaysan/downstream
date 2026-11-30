@@ -15,7 +15,7 @@ import { makeJob } from './queueFixtures'
 import { enterStage, renumber } from './simulation'
 import { msgSearchExpired, snapshotOf } from './searchRuns'
 import { resolveCategory } from './settingsOps'
-import { newId, type MockContext } from './state'
+import { emitJobs, newId, type MockContext } from './state'
 import { emitStatus } from './status'
 
 function findJob(ctx: MockContext, id: string): Job {
@@ -80,22 +80,26 @@ export function updateJob(
   }
   const category = patch.category === undefined ? undefined : resolveCategory(ctx, patch.category)
   const job = findJob(ctx, id)
+  const changed = new Set<Job>()
   if (patch.paused !== undefined) {
     setJobPaused(job, patch.paused)
+    changed.add(job)
   }
   if (category !== undefined) {
     job.category = category
+    changed.add(job)
   }
   if (patch.position !== undefined) {
     const ordered = [...jobs].sort((a, b) => a.position - b.position).filter((j) => j.id !== id)
     ordered.splice(Math.max(0, Math.min(patch.position, ordered.length)), 0, job)
     ordered.forEach((j, i) => {
-      j.position = i
+      if (j.position !== i) {
+        j.position = i
+        changed.add(j)
+      }
     })
   }
-  for (const j of jobs) {
-    ctx.emit({ type: 'job.updated', data: { ...j } })
-  }
+  emitJobs(ctx, [...changed])
   emitStatus(ctx)
   return { ...job }
 }
