@@ -32,7 +32,7 @@ const (
 	// without a tried mark. A *nntp.ResponseError that lands here (503, say)
 	// while the fetch context is live is an article error: the server
 	// answered for this one article, so the segment is retried through
-	// sched.retry, at most maxArticleRetries times in a row, and the reply
+	// sched.retry, at most maxArticleRetries times per server, and the reply
 	// does not count as a server failure.
 	outcomeRetry
 	// outcomeServerDown: the server rejected the login or refused
@@ -137,9 +137,9 @@ func nameError(err error) bool {
 // serverRetryMax.
 const maxTransient = 5
 
-// maxArticleRetries is the number of attempts in a row, by one server, that
-// an article error may take for one segment; the last one counts as a miss
-// on that server (sched.retry).
+// maxArticleRetries is the number of article errors one server may report
+// for one segment; the last one counts as a miss on that server
+// (sched.retry).
 const maxArticleRetries = 3
 
 const (

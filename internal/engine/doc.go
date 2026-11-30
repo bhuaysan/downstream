@@ -96,9 +96,9 @@
 //
 // 411, 423 and 451 count like 430: some servers send them for a BODY by
 // message-id (nntp.ErrNoSuchArticle). Any other reply to one article that
-// is not a connection-level error (503, say) is retried on the same server
-// up to maxArticleRetries times in a row; the last attempt counts as a miss
-// on that server. These replies neither count toward maxTransient nor reset
+// is not a connection-level error (503, say) is retried; each server gets
+// at most maxArticleRetries such replies per segment, counted across other
+// servers' attempts, and the last one counts as a miss on that server. These replies neither count toward maxTransient nor reset
 // it, so a server that answers every BODY with 503 never becomes
 // unreachable; the cap moves each segment on.
 //
