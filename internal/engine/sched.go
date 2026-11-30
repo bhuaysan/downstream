@@ -108,10 +108,38 @@ type task struct {
 	// tier is the priority of the tier the task was handed out in; requeue
 	// returns the segment there.
 	tier int
-	// retryServer and retries count the article errors in a row that
-	// retryServer reported for this segment (sched.retry).
-	retryServer string
-	retries     int
+	// articleErrs counts per server the article errors it reported for
+	// this segment (sched.retry). It is shared with the pending entry and
+	// never changed in place.
+	articleErrs []articleErr
+}
+
+// articleErr is the number of article errors one server reported for one
+// segment.
+type articleErr struct {
+	server string
+	n      int
+}
+
+// retriesBy returns the article errors server reported for the segment.
+func (t task) retriesBy(server string) int {
+	for _, a := range t.articleErrs {
+		if a.server == server {
+			return a.n
+		}
+	}
+	return 0
+}
+
+// withRetry returns a copy of errs with server's count set to n.
+func withRetry(errs []articleErr, server string, n int) []articleErr {
+	out := make([]articleErr, 0, len(errs)+1)
+	for _, a := range errs {
+		if a.server != server {
+			out = append(out, a)
+		}
+	}
+	return append(out, articleErr{server: server, n: n})
 }
 
 // result tells the caller what a reported result finished.
@@ -177,9 +205,8 @@ type pending struct {
 	file  int
 	seg   int
 	tried []string
-	// retryServer and retries: see task.
-	retryServer string
-	retries     int
+	// articleErrs: see task.
+	articleErrs []articleErr
 	// dead marks a segment taken from or dropped out of a failover queue.
 	dead bool
 }
@@ -467,7 +494,7 @@ func (s *sched) handOut(p *pending, tier int) task {
 	j.inflight++
 	t := task{
 		Job: j.id, File: p.file, Seg: p.seg, FirstOfJob: j.first, tried: p.tried, tier: tier,
-		retryServer: p.retryServer, retries: p.retries,
+		articleErrs: p.articleErrs,
 	}
 	j.first = false
 	return t
@@ -519,7 +546,7 @@ func (s *sched) miss(t task, server string) result {
 	if !slices.Contains(tried, server) {
 		tried = append(slices.Clip(tried), server)
 	}
-	r, _ := s.place(&pending{job: j, file: t.File, seg: t.Seg, tried: tried})
+	r, _ := s.place(&pending{job: j, file: t.File, seg: t.Seg, tried: tried, articleErrs: t.articleErrs})
 	s.broadcast()
 	return r
 }
@@ -541,21 +568,20 @@ func (s *sched) requeue(t task) {
 		return
 	}
 	j.inflight--
-	s.requeueLocked(j, t, t.retryServer, t.retries)
+	s.requeueLocked(j, t, t.articleErrs)
 	s.broadcast()
 }
 
 // retry records that server answered with an article error for the segment
 // (a reply for this one article that is neither 430-like nor a connection
-// failure, for example 503). The first maxArticleRetries-1 times in a row
-// by the same server it is a requeue that remembers the count; the attempt
-// that reaches maxArticleRetries is a miss on that server, with the counter
-// reset. It returns what the miss finished, or a zero result.
+// failure, for example 503). The count is kept per segment and server and
+// is not reset by other servers' attempts, so servers of one tier that
+// take the segment in turn cannot keep it there. Below maxArticleRetries
+// for that server it is a requeue that remembers the count; the attempt
+// that reaches it is a miss on that server. It returns what the miss
+// finished, or a zero result.
 func (s *sched) retry(t task, server string) result {
-	n := 1
-	if t.retryServer == server {
-		n = t.retries + 1
-	}
+	n := t.retriesBy(server) + 1
 	if n >= maxArticleRetries {
 		return s.miss(t, server)
 	}
@@ -566,16 +592,16 @@ func (s *sched) retry(t task, server string) result {
 		return result{}
 	}
 	j.inflight--
-	s.requeueLocked(j, t, server, n)
+	s.requeueLocked(j, t, withRetry(t.articleErrs, server, n))
 	s.broadcast()
 	return result{}
 }
 
 // requeueLocked puts a returned segment back, as requeue describes, with
-// the given article-error count. The caller holds s.mu and has already
+// the given article-error counts. The caller holds s.mu and has already
 // counted the segment out of j.inflight.
-func (s *sched) requeueLocked(j *queuedJob, t task, retryServer string, retries int) {
-	p := &pending{job: j, file: t.File, seg: t.Seg, tried: t.tried, retryServer: retryServer, retries: retries}
+func (s *sched) requeueLocked(j *queuedJob, t task, articleErrs []articleErr) {
+	p := &pending{job: j, file: t.File, seg: t.Seg, tried: t.tried, articleErrs: articleErrs}
 	switch {
 	case j.paused:
 		s.drop(p)
@@ -711,7 +737,7 @@ func (s *sched) replan() []missed {
 	var out []missed
 	for _, p := range moved {
 		if r, isMissing := s.place(p); isMissing {
-			t := task{Job: p.job.id, File: p.file, Seg: p.seg, tried: p.tried}
+			t := task{Job: p.job.id, File: p.file, Seg: p.seg, tried: p.tried, articleErrs: p.articleErrs}
 			out = append(out, missed{Task: t, Result: r})
 		}
 	}

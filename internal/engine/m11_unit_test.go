@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -75,8 +76,8 @@ func TestSchedRetryBelowCapIsRequeue(t *testing.T) {
 	ref := segRef{"J", 0, 0}
 
 	tk := wantNext(t, s, "a", ref)
-	if tk.retries != 0 {
-		t.Fatalf("fresh task has retries = %d, want 0", tk.retries)
+	if n := tk.retriesBy("a"); n != 0 {
+		t.Fatalf("fresh task has %d article errors by a, want 0", n)
 	}
 	for i := 1; i < maxArticleRetries; i++ {
 		if r := s.retry(tk, "a"); r != (result{}) {
@@ -87,8 +88,8 @@ func TestSchedRetryBelowCapIsRequeue(t *testing.T) {
 		if len(tk.tried) != 0 {
 			t.Fatalf("after retry %d tried = %v, want empty", i, tk.tried)
 		}
-		if tk.retryServer != "a" || tk.retries != i {
-			t.Fatalf("after retry %d task has retryServer %q, retries %d; want %q, %d", i, tk.retryServer, tk.retries, "a", i)
+		if n := tk.retriesBy("a"); n != i {
+			t.Fatalf("after retry %d task has %d article errors by a, want %d", i, n, i)
 		}
 	}
 	// The segment is still in flight and completes normally.
@@ -120,8 +121,8 @@ func TestSchedRetryAtCapFailsOverToBackup(t *testing.T) {
 	if len(tk.tried) != 1 || tk.tried[0] != "a" {
 		t.Errorf("task for the backup has tried = %v, want [a]", tk.tried)
 	}
-	if tk.retries != 0 {
-		t.Errorf("task for the backup has retries = %d, want 0 (the counter reset)", tk.retries)
+	if n := tk.retriesBy("b"); n != 0 {
+		t.Errorf("task for the backup has %d article errors by b, want 0", n)
 	}
 	want := result{FileDone: true, JobDone: true}
 	if r := s.complete(tk); r != want {
@@ -154,49 +155,75 @@ func TestSchedRetryAtCapSingleServerIsMissing(t *testing.T) {
 	}
 }
 
-// sched.go retry: the count belongs to one server. A retry by another
-// server than retryServer starts at 1, so counts of different servers do
-// not add up; only maxArticleRetries in a row by the same server end in a
-// miss.
+// sched.go retry: the count belongs to one segment and one server, and
+// it is not reset by another server's retry. Changed in the M11 review:
+// the first version counted only retries in a row by the same server, so
+// two servers of one tier that both answer 503 and take the segment in
+// turn reset each other's count and the segment never moved on.
 func TestSchedRetryCountsPerServer(t *testing.T) {
-	s := newTestSched(t, srv("a", 0), srv("b", 0))
+	s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
 	s.addJob(newJob("J", 1))
 	ref := segRef{"J", 0, 0}
 
 	tk := wantNext(t, s, "a", ref)
-	// a, b, a, b: four retries, never more than one in a row.
-	for i, server := range []string{"a", "b", "a", "b"} {
-		if i > 0 {
-			tk = wantNext(t, s, server, ref)
-			if len(tk.tried) != 0 {
-				t.Fatalf("step %d: tried = %v, want empty", i, tk.tried)
-			}
-		}
-		if r := s.retry(tk, server); r != (result{}) {
-			t.Fatalf("step %d: retry by %s = %+v, want zero result", i, server, r)
-		}
-	}
+	s.retry(tk, "a")
 	tk = wantNext(t, s, "b", ref)
-	if tk.retryServer != "b" || tk.retries != 1 {
-		t.Fatalf("after the alternating retries the task has retryServer %q, retries %d; want %q, 1", tk.retryServer, tk.retries, "b")
+	if a, b := tk.retriesBy("a"), tk.retriesBy("b"); a != 1 || b != 0 {
+		t.Fatalf("after one retry by a: article errors a=%d b=%d, want 1, 0", a, b)
+	}
+	s.retry(tk, "b")
+	tk = wantNext(t, s, "b", ref)
+	if a, b := tk.retriesBy("a"), tk.retriesBy("b"); a != 1 || b != 1 {
+		t.Fatalf("after a retry by b: article errors a=%d b=%d, want 1, 1 (b does not reset a)", a, b)
 	}
 	if len(tk.tried) != 0 {
-		t.Fatalf("tried = %v, want empty: the counts of a and b must not add up", tk.tried)
+		t.Fatalf("tried = %v, want empty: neither server reached the cap", tk.tried)
 	}
-
-	// Two more by b make maxArticleRetries in a row: now b has missed it
-	// and a, which has not tried it, is the candidate.
 	for i := 2; i < maxArticleRetries; i++ {
 		s.retry(tk, "b")
 		tk = wantNext(t, s, "b", ref)
 	}
+	// b's own cap: b missed it, a still has room and is in the same tier.
 	if r := s.retry(tk, "b"); r != (result{}) {
 		t.Fatalf("capped retry by b = %+v, want zero result (a is untried)", r)
 	}
 	assertBlocked(t, s, "b")
+	assertBlocked(t, s, "c")
 	tk = wantNext(t, s, "a", ref)
 	if len(tk.tried) != 1 || tk.tried[0] != "b" {
 		t.Errorf("task for a has tried = %v, want [b]", tk.tried)
+	}
+	if n := tk.retriesBy("a"); n != 1 {
+		t.Errorf("task for a has %d article errors by a, want 1 (kept through b's miss)", n)
+	}
+}
+
+// sched.go retry: two servers of one tier that answer every attempt with
+// an article error and take the segment in turn (a, b, a, b, ...) each
+// reach maxArticleRetries, so the segment moves on to the next tier after
+// at most 2*maxArticleRetries attempts.
+func TestSchedRetryAlternatingServersMovesOn(t *testing.T) {
+	s := newTestSched(t, srv("a", 0), srv("b", 0), srv("c", 1))
+	s.addJob(newJob("J", 1))
+	ref := segRef{"J", 0, 0}
+
+	// a, b, a, b, a, b: the fifth attempt is a's third (a misses it, b is
+	// still a candidate in the tier), the sixth is b's third.
+	tk := wantNext(t, s, "a", ref)
+	for i := range 2 * maxArticleRetries {
+		server := []string{"a", "b"}[i%2]
+		if r := s.retry(tk, server); r != (result{}) {
+			t.Fatalf("attempt %d by %s: retry = %+v, want zero result (c is untried)", i+1, server, r)
+		}
+		if i+1 < 2*maxArticleRetries {
+			tk = wantNext(t, s, []string{"a", "b"}[(i+1)%2], ref)
+		}
+	}
+	assertBlocked(t, s, "a")
+	assertBlocked(t, s, "b")
+	tk = wantNext(t, s, "c", ref)
+	if !slices.Contains(tk.tried, "a") || !slices.Contains(tk.tried, "b") {
+		t.Errorf("task for c has tried = %v, want a and b", tk.tried)
 	}
 }
 
@@ -263,8 +290,8 @@ func TestHandleTransientReplyRetriesThenMisses(t *testing.T) {
 			if refOf(tk) != (segRef{j.rec.ID, 0, seg}) {
 				t.Fatalf("segment %d attempt %d: got task %+v", seg, attempt, refOf(tk))
 			}
-			if tk.retries != attempt-1 {
-				t.Fatalf("segment %d attempt %d: task has retries %d, want %d", seg, attempt, tk.retries, attempt-1)
+			if n := tk.retriesBy("fake"); n != attempt-1 {
+				t.Fatalf("segment %d attempt %d: task has %d article errors, want %d", seg, attempt, n, attempt-1)
 			}
 			r.handle(ctx, f, tk, &buffers{}, down)
 			if attempt < maxArticleRetries {
