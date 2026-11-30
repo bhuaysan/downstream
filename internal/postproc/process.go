@@ -956,7 +956,8 @@ type unpacker struct {
 	// entries is the number of entries in _unpack after the last
 	// check, for the log.
 	entries int
-	// warnedSkipped holds the names already logged as "not an archive".
+	// warnedSkipped holds the names already logged as "not an archive"
+	// or as volumes without their first volume.
 	warnedSkipped map[string]bool
 }
 
@@ -984,6 +985,7 @@ func (ru *run) extract(ctx context.Context) error {
 		return fail(nil, reasonExtract, ru.j.Name, err.Error())
 	}
 	ru.warnSkipped(ctx, u, skipped)
+	ru.warnOrphans(ctx, u, files)
 	if len(sets) == 0 {
 		ru.log(ctx, levelInfo, "Nothing to extract.")
 		return nil
@@ -1054,6 +1056,22 @@ func (ru *run) warnSkipped(ctx context.Context, u *unpacker, skipped []string) {
 		}
 		u.warnedSkipped[s] = true
 		ru.log(ctx, levelWarn, fmt.Sprintf("%s has an archive name but is not an archive; it was left as it is.", strings.TrimPrefix(s, UnpackDir+"/")))
+	}
+}
+
+// warnOrphans logs each group of volumes among names that has no
+// recognised first volume, once per group.
+func (ru *run) warnOrphans(ctx context.Context, u *unpacker, names []string) {
+	for _, vols := range orphanVolumes(names) {
+		if u.warnedSkipped[vols[0]] {
+			continue
+		}
+		u.warnedSkipped[vols[0]] = true
+		if len(vols) == 1 {
+			ru.log(ctx, levelWarn, fmt.Sprintf("%s looks like a volume of an archive whose first volume is missing; it was left as it is.", displayName(vols[0])))
+			continue
+		}
+		ru.log(ctx, levelWarn, fmt.Sprintf("%s and %d more files look like volumes of an archive whose first volume is missing; they were left as they are.", displayName(vols[0]), len(vols)-1))
 	}
 }
 
@@ -1191,6 +1209,7 @@ func (ru *run) nestedSets(ctx context.Context, u *unpacker) ([]ArchiveSet, error
 		return nil, fail(nil, reasonExtract, UnpackDir, err.Error())
 	}
 	ru.warnSkipped(ctx, u, skipped)
+	ru.warnOrphans(ctx, u, names)
 	return sets, nil
 }
 

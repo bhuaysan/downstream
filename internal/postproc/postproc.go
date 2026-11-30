@@ -274,7 +274,8 @@ const (
 //   - extracting: a category with PostProcess off logs an info line and
 //     goes on to cleaning without extracting. Otherwise a leftover
 //     _unpack is removed, FindArchives runs on the top-level files
-//     (skipped names give a warn line), and no set gives the info line
+//     (skipped names and each volume group without its first volume give
+//     a warn line), and no set gives the info line
 //     "Nothing to extract." and goes on. A set whose tool is missing
 //     fails before anything runs (reasonArchiveTool). _unpack is created
 //     with Mkdir, each outer set is extracted into it, then sets found in
