@@ -206,3 +206,75 @@ func TestProcess_OldStyleVolumesPastR99AreCleanedUp(t *testing.T) {
 	e.wantCompleted(t, out, e.dest())
 	assertFiles(t, e.dest(), map[string][]byte{"a.txt": content})
 }
+
+func TestSplitZipPartsAreNoRarVolumes(t *testing.T) {
+	// A split zip is a.zip with a.z01, a.z02, …: the .zNN parts are not
+	// old-style rar volumes, so they never form a group without a first
+	// volume and never join a rar set of the same name.
+	tests := []struct {
+		name        string
+		names       []string
+		wantOrphans [][]string
+		// wantRarVolumes are the Volumes of the rar set, nil when there
+		// is none.
+		wantRarVolumes []string
+	}{
+		{name: "split zip", names: []string{"a.zip", "a.z01", "a.z02"}},
+		{name: "split zip, upper case", names: []string{"A.ZIP", "A.Z01", "A.Z99"}},
+		{name: "zip parts without their .zip", names: []string{"a.z01", "a.z02"}},
+		{name: "old style rar next to a split zip of the same name",
+			names:          []string{"a.rar", "a.r00", "a.y99", "a.zip", "a.z01"},
+			wantRarVolumes: []string{"a.rar", "a.r00", "a.y99"}},
+		{name: "old style y volumes still need their .rar",
+			names:       []string{"a.y00", "a.z01"},
+			wantOrphans: [][]string{{"a.y00"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := orphanVolumes(tt.names)
+			if len(got) != len(tt.wantOrphans) {
+				t.Fatalf("orphanVolumes(%q) = %q, want %q", tt.names, got, tt.wantOrphans)
+			}
+			for i := range got {
+				if !slices.Equal(got[i], tt.wantOrphans[i]) {
+					t.Errorf("orphanVolumes(%q)[%d] = %q, want %q", tt.names, i, got[i], tt.wantOrphans[i])
+				}
+			}
+			for _, n := range tt.names {
+				if v, ok := classify(n); ok && v.format == FormatRar && strings.Contains(strings.ToLower(n), ".z") {
+					t.Errorf("classify(%q) = rar volume, want no rar volume", n)
+				}
+			}
+
+			dir := t.TempDir()
+			for _, n := range tt.names {
+				data := []byte("raw part")
+				switch strings.ToLower(filepath.Ext(n)) {
+				case ".rar":
+					data = withMagic(magicRar)
+				case ".zip":
+					data = withMagic(magicZip)
+				}
+				writeTestFile(t, filepath.Join(dir, n), data)
+			}
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			sets, _, err := FindArchives(root, tt.names)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var rarVolumes []string
+			for _, s := range sets {
+				if s.Format == FormatRar {
+					rarVolumes = s.Volumes
+				}
+			}
+			if !slices.Equal(rarVolumes, tt.wantRarVolumes) {
+				t.Errorf("rar set volumes = %q, want %q", rarVolumes, tt.wantRarVolumes)
+			}
+		})
+	}
+}

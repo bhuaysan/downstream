@@ -56,7 +56,9 @@ var (
 	reRar     = regexp.MustCompile(`(?i)^(.+)\.rar$`)
 	// Old-style volumes run .r00 … .r99, then .s00 … .s99, .t00, … (the
 	// WinRAR old naming scheme, docs/postproc.md "Finding archive sets").
-	reOldRar = regexp.MustCompile(`(?i)^(.+)\.(r[0-9]{2,}|[s-z][0-9]{2})$`)
+	// The range stops at .y99: .z01, .z02, … are the parts of a split
+	// zip (with its .zip), and an old-style rar set never gets that far.
+	reOldRar = regexp.MustCompile(`(?i)^(.+)\.(r[0-9]{2,}|[s-y][0-9]{2})$`)
 	re7z     = regexp.MustCompile(`(?i)^(.+)\.7z$`)
 	re7zVol  = regexp.MustCompile(`(?i)^(.+)\.7z\.([0-9]{3,})$`)
 	reZip    = regexp.MustCompile(`(?i)^(.+)\.zip$`)
