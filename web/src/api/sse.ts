@@ -34,6 +34,12 @@ export function afterProbe(err: unknown): 'login' | 'reopen' {
  * reported offline once it has been down for more than ten seconds. When the
  * browser gives up, the session is probed first: a 401 sends the user to the
  * login instead of reopening.
+ *
+ * A hidden tab holds no stream: browsers allow only six HTTP/1.1 connections
+ * per origin, so background tabs would block the visible one. The stream
+ * closes on purpose when the tab hides (no offline state) and opens again
+ * when it shows. Its `connected` event then makes the caller refetch, as
+ * after any reconnect.
  */
 export function openEventStream(
   onEvent: (event: ServerEvent) => void,
@@ -46,6 +52,15 @@ export function openEventStream(
   let down = false
   let closed = false
   const probeAbort = new AbortController()
+
+  // Closes the stream without reporting it: close() fires no error event.
+  const stopStream = () => {
+    clearTimeout(offlineTimer)
+    clearTimeout(reopenTimer)
+    down = false
+    source?.close()
+    source = null
+  }
 
   const probeThenReopen = () => {
     auth.probe(probeAbort.signal).then(
@@ -67,12 +82,19 @@ export function openEventStream(
   }
 
   const reopenSoon = () => {
-    if (!closed) {
+    clearTimeout(reopenTimer)
+    if (!closed && !document.hidden) {
       reopenTimer = setTimeout(open, reopenAfterMs)
     }
   }
 
   const open = () => {
+    // One stream at a time: a visible tab may already have opened one while
+    // a reopen timer or probe was still pending.
+    if (closed || source !== null || document.hidden) {
+      return
+    }
+    clearTimeout(reopenTimer)
     const es = new EventSource('/api/events')
     source = es
     es.onopen = () => {
@@ -90,6 +112,9 @@ export function openEventStream(
         }, offlineAfterMs)
       }
       if (es.readyState === EventSource.CLOSED && !closed) {
+        if (source === es) {
+          source = null
+        }
         probeThenReopen()
       }
     }
@@ -109,13 +134,23 @@ export function openEventStream(
       })
     }
   }
+  const onVisibilityChange = () => {
+    if (closed) {
+      return
+    }
+    if (document.hidden) {
+      stopStream()
+    } else {
+      open()
+    }
+  }
+  document.addEventListener('visibilitychange', onVisibilityChange)
   open()
 
   return () => {
     closed = true
+    document.removeEventListener('visibilitychange', onVisibilityChange)
     probeAbort.abort()
-    clearTimeout(offlineTimer)
-    clearTimeout(reopenTimer)
-    source?.close()
+    stopStream()
   }
 }
