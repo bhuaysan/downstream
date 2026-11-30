@@ -23,13 +23,17 @@ type outcome int
 const (
 	// outcomeDone: the body decoded (possibly damaged) and was written.
 	outcomeDone outcome = iota
-	// outcomeMiss: the server does not have a usable copy (430, body too
-	// large, 500/501 for this article, no or invalid yEnc header, a part
-	// that does not fit the file).
+	// outcomeMiss: the server does not have a usable copy (430, 411, 423
+	// or 451, body too large, 500/501 for this article, no or invalid
+	// yEnc header, a part that does not fit the file).
 	outcomeMiss
 	// outcomeRetry: the fetch was cancelled or hit a transient error
 	// (connection lost, dial error, timeout); the segment is requeued
-	// without a tried mark.
+	// without a tried mark. A *nntp.ResponseError that lands here (503, say)
+	// while the fetch context is live is an article error: the server
+	// answered for this one article, so the segment is retried through
+	// sched.retry, at most maxArticleRetries times in a row, and the reply
+	// does not count as a server failure.
 	outcomeRetry
 	// outcomeServerDown: the server rejected the login or refused
 	// (nntp.ErrAuthFailed, ErrInsecureAuth, and ErrAuthRequired that
@@ -51,8 +55,9 @@ const (
 // classifyFetch maps the error of a fetch to an outcome. ctx is the
 // context the fetch ran with: when ctx.Err() is not nil the outcome is
 // outcomeRetry whatever err says. Write errors pass through it too, so an
-// error matching syscall.ENOSPC gives outcomeDiskFull. Unknown errors are
-// transient.
+// error matching syscall.ENOSPC gives outcomeDiskFull. 411, 423 and 451
+// match nntp.ErrNoSuchArticle like 430 (see nntp.ResponseError.Is). Unknown
+// errors are transient.
 func classifyFetch(ctx context.Context, err error) outcome {
 	switch {
 	case ctx.Err() != nil:
@@ -106,6 +111,13 @@ func fileLost(err error) bool {
 	return errors.Is(err, errCreate) && errors.Is(err, syscall.ENOENT) || errors.Is(err, errFileChanged)
 }
 
+// jobDirFailed reports an error of creating or opening the job directory
+// itself that its name or type caused, so the job fails instead of the
+// queue pausing.
+func jobDirFailed(err error) bool {
+	return errors.Is(err, errJobDir) && nameError(err)
+}
+
 // nameError reports an error caused by the file's name or type rather
 // than by the disk (doc.go "End of a download").
 func nameError(err error) bool {
@@ -124,6 +136,11 @@ func nameError(err error) bool {
 // tried again after a backoff from serverRetryMin doubling to
 // serverRetryMax.
 const maxTransient = 5
+
+// maxArticleRetries is the number of attempts in a row, by one server, that
+// an article error may take for one segment; the last one counts as a miss
+// on that server (sched.retry).
+const maxArticleRetries = 3
 
 const (
 	serverRetryMin = 30 * time.Second
@@ -174,6 +191,10 @@ type fetchResult struct {
 	damaged bool
 	// transient: a server error that counts toward maxTransient.
 	transient bool
+	// articleErr: the server answered for this one article with a reply
+	// that is no miss (503, say). It is retried up to maxArticleRetries
+	// times and counts neither toward maxTransient nor resets it.
+	articleErr bool
 	// lost: the job directory or a file with done segments vanished or
 	// changed; the job is distrusted.
 	lost bool
@@ -231,7 +252,16 @@ func (r *runner) handle(ctx context.Context, pool fetcher, t task, b *buffers, d
 	l, err := e.acquire(ctx, t)
 	if err != nil {
 		e.sched.requeue(t)
-		if !errors.Is(err, errJobGone) {
+		switch {
+		case errors.Is(err, errJobGone):
+		case jobDirFailed(err):
+			e.mu.Lock()
+			j := e.jobs[t.Job]
+			e.mu.Unlock()
+			if j != nil {
+				e.failJob(ctx, j, folderFailure(j.rec.Dir, err))
+			}
+		default:
 			e.diskProblem(ctx, err)
 		}
 		return
@@ -262,6 +292,12 @@ func (r *runner) report(ctx context.Context, t task, l *lease, res fetchResult, 
 		e.log.DebugContext(ctx, "segment not on server", "server", r.srv.Name, "job", t.Job, "file", t.File, "segment", t.Seg, "err", res.err)
 		e.settle(ctx, t, func() result { return e.sched.miss(t, r.srv.ID) }, nil)
 	case outcomeRetry:
+		if res.articleErr {
+			// Not a connection-level error: the cap of sched.retry moves
+			// the segment on, so the transient counter stays as it is.
+			e.settle(ctx, t, func() result { return e.sched.retry(t, r.srv.ID) }, nil)
+			return
+		}
 		e.sched.requeue(t)
 		if res.lost {
 			e.mu.Lock()
@@ -297,7 +333,15 @@ func (r *runner) fetch(ctx context.Context, pool fetcher, l *lease, t task, b *b
 	r.e.limiter.adjust(int64(len(body)) - reservation(seg.Bytes))
 	if err != nil {
 		o := classifyFetch(fctx, err)
-		return fetchResult{outcome: o, err: err, transient: o == outcomeRetry && fctx.Err() == nil}
+		var re *nntp.ResponseError
+		// 400 and 502 are about the account (connection limit), not the
+		// article: they stay transient server errors.
+		article := o == outcomeRetry && fctx.Err() == nil && errors.As(err, &re) &&
+			!errors.Is(err, nntp.ErrTooManyConnections) && !errors.Is(err, nntp.ErrServiceUnavailable)
+		return fetchResult{
+			outcome: o, err: err, articleErr: article,
+			transient: o == outcomeRetry && fctx.Err() == nil && !article,
+		}
 	}
 	b.body = body
 

@@ -1,8 +1,8 @@
 package engine
 
 import (
-	"context"
-	"errors"
+	"math"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -15,19 +15,34 @@ import (
 // timer and GC noise on phases that only take milliseconds.
 const perfSlack = 25 * time.Millisecond
 
-// assertScales runs measure for the small and the large size (the small
-// one twice, keeping the faster run) and fails when the large run took
-// more than maxRatio times the small one plus perfSlack.
+// assertScales runs measure perfRuns times for the small and for the
+// large size, keeping the fastest run of each, and fails when the large
+// run took more than maxRatio times the small one plus perfSlack. The
+// fastest of several runs, each after a GC, filters out the time the test
+// was descheduled or collecting garbage under a loaded parallel `make
+// test`; it does not change what a quadratic phase costs, which is slow
+// in every run.
 func assertScales(t *testing.T, what string, small, large int, maxRatio float64, measure func(n int) time.Duration) {
 	t.Helper()
-	ds := min(measure(small), measure(small))
-	dl := measure(large)
+	fastest := func(n int) time.Duration {
+		d := time.Duration(math.MaxInt64)
+		for range perfRuns {
+			runtime.GC()
+			d = min(d, measure(n))
+		}
+		return d
+	}
+	ds := fastest(small)
+	dl := fastest(large)
 	t.Logf("%s: n=%d %v, n=%d %v (%.1fx)", what, small, ds, large, dl, float64(dl)/float64(max(ds, 1)))
 	if limit := time.Duration(maxRatio*float64(ds)) + perfSlack; dl > limit {
 		t.Errorf("%s: n=%d took %v, n=%d took %v; want at most %v (%.0fx + %v): the cost per call grows with n",
 			what, small, ds, large, dl, limit, maxRatio, perfSlack)
 	}
 }
+
+// perfRuns is how often assertScales measures each size.
+const perfRuns = 3
 
 // failoverSetup returns a scheduler with servers a and b in one tier and
 // n segments in the failover queue, all missed by a and none tried by b.
@@ -61,15 +76,16 @@ func TestSchedFailoverQueueScales(t *testing.T) {
 	// A fixed number of next calls for a while only a-tried segments are
 	// queued: their cost must not depend on the queue length.
 	t.Run("next for a with only a-tried segments queued", func(t *testing.T) {
-		assertScales(t, "1000 next(a) over n queued a-tried segments", 1_250, 20_000, 4, func(n int) time.Duration {
+		assertScales(t, "1000 take(a) over n queued a-tried segments", 1_250, 20_000, 4, func(n int) time.Duration {
 			s := failoverSetup(t, n)
+			// take is what next runs under s.mu before it waits; calling it
+			// directly keeps 1000 timer waits out of the measurement.
+			s.mu.Lock()
+			defer s.mu.Unlock()
 			start := time.Now()
 			for range 1_000 {
-				ctx, cancel := context.WithTimeout(context.Background(), time.Microsecond)
-				_, err := s.next(ctx, "a")
-				cancel()
-				if !errors.Is(err, context.DeadlineExceeded) {
-					t.Fatalf("next(a) = %v, want it to block until the deadline", err)
+				if tk, ok := s.take("a"); ok {
+					t.Fatalf("take(a) = %+v, want nothing (a tried every queued segment)", refOf(tk))
 				}
 			}
 			return time.Since(start)
