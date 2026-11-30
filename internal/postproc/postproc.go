@@ -281,7 +281,9 @@ const (
 //     with Mkdir, each outer set is extracted into it, then sets found in
 //     _unpack are extracted (nesting level 2, then 3) into a fresh
 //     folder next to them whose contents are moved up next to the
-//     archive; the nested volumes are deleted after success. Sets deeper
+//     archive; the nested volumes are deleted after success. A nested
+//     set that fails is left as a file with a warn line and not tried
+//     again, unless the disk is full (reasonNoSpace). Sets deeper
 //     than MaxNesting stay as files with a warn line. After every Extract
 //     checkTree runs on _unpack: each removed entry is a warn line, its
 //     entries and bytes count for the caps. The limit of each Extract is
