@@ -170,7 +170,7 @@ func TestSessionCookieSecure(t *testing.T) {
 		{name: "POST /api/session with the API key", full: true, status: http.StatusNoContent,
 			req: sessionReq{method: http.MethodPost, path: "/api/session", body: loginBody(testKey)}},
 		{name: "POST /api/setup/login", status: http.StatusNoContent,
-			req: sessionReq{method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", "")}},
+			req: sessionReq{method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass)}},
 		{name: "PUT /api/settings/login", status: http.StatusOK,
 			req: sessionReq{method: http.MethodPut, path: "/api/settings/login", apiKey: testKey, body: loginInput("off", "", "")}},
 		{name: "DELETE /api/session", full: true, status: http.StatusNoContent, clears: true,
