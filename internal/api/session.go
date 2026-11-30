@@ -207,8 +207,11 @@ func (h *handlers) getSession(w http.ResponseWriter, _ *http.Request) {
 // answers 204 and clears the cookie (same name and path, Max-Age=0), so an
 // expired cookie can be removed too. The value itself stays valid until it
 // expires or the API key changes; the cookie is HttpOnly, so only this
-// browser held it.
+// browser held it. Open event streams opened with that cookie value end.
 func (h *handlers) logout(w http.ResponseWriter, r *http.Request) {
+	if c, err := r.Cookie(sessionCookieKey); err == nil {
+		h.streams.end(c.Value)
+	}
 	http.SetCookie(w, sessionCookie(secureRequest(r, h.deps.TrustedProxies), "", -1))
 	w.WriteHeader(http.StatusNoContent)
 }
