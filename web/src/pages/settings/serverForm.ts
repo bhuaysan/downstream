@@ -12,9 +12,41 @@ export interface ServerDraft {
   enabled: boolean
   /** True once the port no longer follows the TLS switch (563 / 119). */
   portTouched: boolean
+  /** Block size in decimal GB; empty or 0 means no block. */
+  quota: string
+  /** Amount of the block used, in decimal GB. */
+  quotaUsed: string
 }
 
-export type ServerField = 'name' | 'host' | 'port' | 'connections' | 'priority'
+export type ServerField =
+  'name' | 'host' | 'port' | 'connections' | 'priority' | 'quota' | 'quotaUsed'
+
+// Blocks are sold in decimal units (docs/api.md, Settings: block accounts).
+const GB = 1_000_000_000
+// Far above any block sold, and well inside a safe integer in bytes.
+const maxGB = 1_000_000
+
+/** Bytes as a GB value for a field: up to two decimals, no trailing zeros. */
+export function gbText(bytes: number): string {
+  return String(Math.round((bytes / GB) * 100) / 100)
+}
+
+/**
+ * A GB field as bytes: a decimal point or comma, an optional "GB" or "TB"
+ * after the number (as copied from a provider's page); empty is 0, else NaN.
+ */
+export function gbBytes(text: string): number {
+  const t = text.trim().replace(',', '.')
+  if (t === '') {
+    return 0
+  }
+  const m = /^(\d+(?:\.\d+)?)\s*(gb|tb)?$/i.exec(t)
+  if (m === null) {
+    return NaN
+  }
+  const gb = Number(m[1]) * (m[2]?.toLowerCase() === 'tb' ? 1000 : 1)
+  return gb > maxGB ? NaN : Math.round(gb * GB)
+}
 
 export const defaultPort = (tls: boolean): number => (tls ? 563 : 119)
 
@@ -30,6 +62,8 @@ export function newServerDraft(nextPriority: number): ServerDraft {
     priority: String(nextPriority),
     enabled: true,
     portTouched: false,
+    quota: '',
+    quotaUsed: '',
   }
 }
 
@@ -45,6 +79,8 @@ export function draftFromServer(s: Server): ServerDraft {
     priority: String(s.priority),
     enabled: s.enabled,
     portTouched: s.port !== defaultPort(s.tls),
+    quota: s.quotaBytes > 0 ? gbText(s.quotaBytes) : '',
+    quotaUsed: s.quotaBytes > 0 ? gbText(s.quotaUsedBytes) : '',
   }
 }
 
@@ -77,11 +113,34 @@ export function validateServer(d: ServerDraft): Partial<Record<ServerField, stri
   if (!(whole(d.priority) >= 0)) {
     errors.priority = 'Enter 0 or higher. Lower numbers are tried first.'
   }
+  if (Number.isNaN(gbBytes(d.quota))) {
+    errors.quota = 'Enter the block size in GB or TB, like 500 or 1.5 TB.'
+  }
+  if (gbBytes(d.quota) > 0 && Number.isNaN(gbBytes(d.quotaUsed))) {
+    errors.quotaUsed = 'Enter the amount used in GB or TB, like 120.5.'
+  }
   return errors
 }
 
-/** The password is left out when empty, which keeps the stored one. */
-export function serverInput(d: ServerDraft): ServerInput {
+/**
+ * The password is left out when empty, which keeps the stored one. With
+ * `saved`, the draft the editor opened with, a block size or used amount the
+ * user did not change is left out too: the fields show rounded GB, and the
+ * daemon keeps counting while the editor is open, so sending them back would
+ * overwrite the exact count.
+ */
+export function serverInput(d: ServerDraft, saved?: ServerDraft): ServerInput {
+  const quotaBytes = gbBytes(d.quota)
+  // Without a block nothing is counted against one, so a block set later
+  // starts at what the owner enters.
+  const quotaUsedBytes = quotaBytes > 0 ? gbBytes(d.quotaUsed) : 0
+  const quotaChanged = saved === undefined || d.quota.trim() !== saved.quota.trim()
+  // A block added to a server that had none needs its used amount, even
+  // when the field was left empty (0).
+  const usedChanged =
+    saved === undefined ||
+    d.quotaUsed.trim() !== saved.quotaUsed.trim() ||
+    (quotaBytes > 0 && gbBytes(saved.quota) === 0)
   return {
     name: d.name.trim(),
     host: d.host.trim(),
@@ -92,6 +151,8 @@ export function serverInput(d: ServerDraft): ServerInput {
     connections: Number(d.connections),
     priority: Number(d.priority),
     enabled: d.enabled,
+    ...(quotaChanged && { quotaBytes }),
+    ...(usedChanged && { quotaUsedBytes }),
   }
 }
 

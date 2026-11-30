@@ -6,6 +6,7 @@ import type { Server, ServerTestResult } from '../../api/types'
 import { Button } from '../../components/ui/Button'
 import { Notice } from '../../components/ui/Notice'
 import { useToast } from '../../components/ui/toastContext'
+import { BlockFields } from './BlockFields'
 import { ConfirmDialog } from './ConfirmDialog'
 import { EditorForm } from './EditorForm'
 import { OfflineNote } from './OfflineNote'
@@ -53,7 +54,11 @@ export function ServerEditor({ server, nextPriority, offline, editor, onDelete }
   const tested = useTested<ServerTestResult>(key)
   const result = tested.result
   const unchanged = key === connectionKey(initial)
-  const passes = result?.ok === true || (server?.status === 'ok' && unchanged)
+  // A used-up block logged in fine before it was stopped, so correcting its
+  // amount needs no new test.
+  const passes =
+    result?.ok === true ||
+    ((server?.status === 'ok' || server?.status === 'quota-used-up') && unchanged)
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial)
   const saving = create.isPending || update.isPending
   const target = server?.id ?? 'new'
@@ -98,7 +103,7 @@ export function ServerEditor({ server, nextPriority, offline, editor, onDelete }
       // The order is changed with the row's arrows while the editor is open,
       // so the draft's priority from when it opened may be out of date.
       update.mutate(
-        { id: server.id, input: { ...serverInput(draft), priority: server.priority } },
+        { id: server.id, input: { ...serverInput(draft, initial), priority: server.priority } },
         done,
       )
     } else {
@@ -140,6 +145,14 @@ export function ServerEditor({ server, nextPriority, offline, editor, onDelete }
           hasPassword={server?.hasPassword ?? false}
           showPriority={false}
           savedConnections={server?.connections}
+          error={shown.error}
+          touch={shown.touch}
+          onChange={setDraft}
+        />
+        <BlockFields
+          draft={draft}
+          saved={initial}
+          server={server}
           error={shown.error}
           touch={shown.touch}
           onChange={setDraft}
