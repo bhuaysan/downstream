@@ -2,6 +2,29 @@
 
 All notable changes to Downstream are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version may change the API or the database in ways that need a note here.
 
+## [0.0.4] - 2026-11-30
+
+Block accounts: a prepaid block at a news provider can be a backup server. Downstream stops using the block before the provider cuts it off.
+
+### Added
+
+- Usage per server. Downstream counts the article bytes it receives from each server and shows today, this month and the total. Deleting jobs or history keeps the counts. Deleting the server removes them.
+- A block size and a used amount for each server, in decimal GB or TB (1 GB is 10⁹ bytes, as providers count). Enter both from the provider's account page. Leave the block size at 0 for a normal server.
+- Two warnings: `server-quota-low` when less than 10 % of the block is left, and `server-quota-used-up` when none is left.
+- A hint when a server with a block rejects the login: it says to top up the block and update the amount in Settings.
+- Settings shows the block and what is left. The run bar shows the warnings.
+
+### Changed
+
+- A server whose block is used up stops. Jobs go on with the other servers. Articles that only that server had are reported missing.
+- A stopped server starts again when you raise the block size or lower the used amount so that something is left. A passing connection test alone does not start it.
+- Database migration `0005_server_usage.sql` adds the block fields and a per-day usage table. Usage from before this version is not counted, so enter the used amount from the provider's page.
+
+### Known limitations
+
+- The usage count is a little below the provider's. Bytes from the last seconds before a crash, 430 replies and unusable bodies are not counted.
+- Articles that are already being fetched when a block runs out can still arrive, so a server can go a few articles over its block.
+
 ## [0.0.3] - 2026-11-30
 
 Fixes from a review of the whole codebase. Most of them change what happens when a news server, an indexer or a browser does something unusual.
@@ -104,6 +127,7 @@ The first public release. Downstream runs as one container, `ghcr.io/bhuaysan/do
 - Downstream does not terminate TLS. Put it behind a reverse proxy that serves HTTPS only (see "Behind a reverse proxy" in the README).
 - "No login" means anyone who can reach the port can use Downstream.
 
+[0.0.4]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.4
 [0.0.3]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.3
 [0.0.2]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.2
 [0.0.1]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.1
