@@ -27,8 +27,9 @@ export function useQueue() {
     queryKey: queryKeys.queue,
     queryFn: async ({ signal }) => {
       // Events may have moved past the snapshot while the GET was in flight
-      // (see freshQueue). With no queue cached yet those events had nothing
-      // to apply to, so fetch again; the next answer is newer than them.
+      // (see freshQueue). When no complete queue is cached to hold them (none
+      // yet, or one that missed events during a reconnect or a queue.changed),
+      // fetch again: the next answer is newer than those events.
       let fetched = await api.queue(signal)
       for (let i = 1; i < queueTries; i++) {
         const fresh = freshQueue(qc, fetched)
