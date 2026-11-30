@@ -19,6 +19,12 @@ type handlers struct {
 	// historyMu keeps a history delete (files, then entry) and a retry
 	// from interleaving: a retry in between would run on deleted files.
 	historyMu sync.Mutex
+	// pingInterval is the SSE heartbeat and session re-check; 0 uses the
+	// pingInterval constant. Tests set a short one.
+	pingInterval time.Duration
+	// streams holds the cancel functions of the event streams opened
+	// with a session cookie, by cookie value, so logout can end them.
+	streams sessionStreams
 }
 
 // Error mapping shared by all handlers (docs/api.md "Conventions"): bad

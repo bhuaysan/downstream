@@ -34,12 +34,12 @@ func TestLoginWritesFromAnotherWebsiteAreRefused(t *testing.T) {
 		header map[string]string
 	}{
 		// --- POST /api/setup/login on a fresh install: the open route is no exception.
-		{name: "setup, cross-site", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", ""), header: crossSite},
-		{name: "setup, same-site", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", ""), header: sameSite},
+		{name: "setup, cross-site", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), header: crossSite},
+		{name: "setup, same-site", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), header: sameSite},
 		{name: "setup, evil Origin", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), header: evilOrigin},
-		{name: "setup, Origin with another port", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", ""), header: otherPort},
+		{name: "setup, Origin with another port", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), header: otherPort},
 		// 403 comes before the 409.
-		{name: "setup after setup, cross-site", mode: "password", method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", ""), header: crossSite},
+		{name: "setup after setup, cross-site", mode: "password", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), header: crossSite},
 
 		// --- PUT /api/settings/login with every kind of auth
 		{name: "put, header auth, cross-site", mode: "password", method: http.MethodPut, path: "/api/settings/login", body: loginInput("off", "", ""), auth: asKey, header: crossSite},
@@ -99,10 +99,10 @@ func TestLoginWritesFromTheSameOriginPass(t *testing.T) {
 		header map[string]string
 		want   int
 	}{
-		{name: "setup, same-origin", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", ""), header: sameOrigin, want: http.StatusNoContent},
-		{name: "setup, Sec-Fetch-Site none", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", ""), header: map[string]string{"Sec-Fetch-Site": "none"}, want: http.StatusNoContent},
-		{name: "setup, Origin equal to Host", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", ""), header: originOK, want: http.StatusNoContent},
-		{name: "setup, no browser headers", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("off", "", ""), want: http.StatusNoContent},
+		{name: "setup, same-origin", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), header: sameOrigin, want: http.StatusNoContent},
+		{name: "setup, Sec-Fetch-Site none", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), header: map[string]string{"Sec-Fetch-Site": "none"}, want: http.StatusNoContent},
+		{name: "setup, Origin equal to Host", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), header: originOK, want: http.StatusNoContent},
+		{name: "setup, no browser headers", mode: "unset", method: http.MethodPost, path: "/api/setup/login", body: loginInput("password", loginUser, loginPass), want: http.StatusNoContent},
 		{name: "put, cookie, same-origin", mode: "password", method: http.MethodPut, path: "/api/settings/login", body: loginInput("off", "", ""), auth: asCookie, header: sameOrigin, want: http.StatusOK},
 		{name: "put, header, no browser headers", mode: "password", method: http.MethodPut, path: "/api/settings/login", body: loginInput("off", "", ""), auth: asKey, want: http.StatusOK},
 		{name: "put, login off, no credentials, same-origin", mode: "off", method: http.MethodPut, path: "/api/settings/login", body: loginInput("off", "", ""), header: sameOrigin, want: http.StatusOK},

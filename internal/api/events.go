@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 	"time"
 
 	"downstream/internal/engine"
@@ -33,8 +35,23 @@ type queuePausedDTO struct {
 // every 15 s keeps proxies from closing the stream. The stream ends when
 // the request context ends or the engine or the search service closes its
 // subscription (the browser then reconnects). No initial dump is sent.
+//
+// A stream opened without X-Api-Key (session cookie, or login mode off)
+// checks the session again on every ping with sessionAllowed and ends when
+// it no longer passes: a login change, an API key change, an expired
+// cookie, the login turned on. Logout ends the streams of its cookie value
+// at once (sessionStreams). A stream opened with X-Api-Key is not checked
+// again: the key is fixed for the daemon's run.
 func (h *handlers) events(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	_, byKey := r.Header["X-Api-Key"]
+	if !byKey {
+		if c, err := r.Cookie(sessionCookieKey); err == nil {
+			var stop func()
+			ctx, stop = h.streams.add(ctx, c.Value)
+			defer stop()
+		}
+	}
 	// Subscribe before the headers go out: a client that sees the stream
 	// open must not miss events published afterwards.
 	ch, unsubscribe := h.deps.Engine.Subscribe()
@@ -57,7 +74,11 @@ func (h *handlers) events(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ping := time.NewTicker(pingInterval)
+	every := h.pingInterval
+	if every == 0 {
+		every = pingInterval
+	}
+	ping := time.NewTicker(every)
 	defer ping.Stop()
 	for {
 		var frame string
@@ -65,6 +86,9 @@ func (h *handlers) events(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			return
 		case <-ping.C:
+			if !byKey && !h.sessionStillValid(r.WithContext(ctx)) {
+				return
+			}
 			frame = ": ping\n\n"
 		case ev, ok := <-ch:
 			if !ok {
@@ -94,6 +118,59 @@ func (h *handlers) events(w http.ResponseWriter, r *http.Request) {
 		if err := rc.Flush(); err != nil {
 			return
 		}
+	}
+}
+
+// sessionStillValid checks the session of an event stream again. A store
+// error is logged and ends the stream too; the browser reconnects and the
+// auth middleware decides afresh.
+func (h *handlers) sessionStillValid(r *http.Request) bool {
+	ok, err := sessionAllowed(r, h.deps.Store, h.deps.APIKey)
+	if err != nil {
+		h.log.ErrorContext(r.Context(), "event stream: check session", "error", err)
+		return false
+	}
+	return ok
+}
+
+// sessionStreams holds the cancel functions of the event streams opened
+// with a session cookie, by cookie value. The zero value is ready to use.
+type sessionStreams struct {
+	mu   sync.Mutex
+	byID map[string]map[*context.CancelFunc]struct{}
+}
+
+// add derives a context from ctx, registered under the cookie value so
+// that end(value) cancels it. The returned stop unregisters and cancels it.
+func (s *sessionStreams) add(ctx context.Context, value string) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	ref := &cancel
+	s.mu.Lock()
+	if s.byID == nil {
+		s.byID = make(map[string]map[*context.CancelFunc]struct{})
+	}
+	if s.byID[value] == nil {
+		s.byID[value] = make(map[*context.CancelFunc]struct{})
+	}
+	s.byID[value][ref] = struct{}{}
+	s.mu.Unlock()
+	return ctx, func() {
+		s.mu.Lock()
+		delete(s.byID[value], ref)
+		if len(s.byID[value]) == 0 {
+			delete(s.byID, value)
+		}
+		s.mu.Unlock()
+		cancel()
+	}
+}
+
+// end cancels every stream opened with the cookie value.
+func (s *sessionStreams) end(value string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ref := range s.byID[value] {
+		(*ref)()
 	}
 }
 

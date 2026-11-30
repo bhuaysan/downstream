@@ -36,7 +36,8 @@ import (
 //     408 msgLoginBodyTimeout and holds no slot.
 //   - POST /api/setup/login (no auth) takes loginInputDTO; only while
 //     store.SetupOpen holds (store.SetupLogin), else
-//     409 msgSetupDone. Success: 204 and a fresh session cookie.
+//     409 msgSetupDone. Mode off is 400 msgSetupModeOff (checked after
+//     the 409). Success: 204 and a fresh session cookie.
 //   - GET /api/settings/login (auth) answers loginSettingsDTO.
 //   - PUT /api/settings/login (auth) takes loginInputDTO, stores it
 //     (store.SetLogin, which replaces the session secret), answers the
@@ -55,6 +56,7 @@ const (
 	msgLoginBadBody         = "Send a user name and password, or the API key."
 	msgLoginTooMany         = "Too many failed logins. Wait a minute and try again."
 	msgSetupDone            = "Setup is already done. Log in instead."
+	msgSetupModeOff         = "The first-run setup needs a user name and password. You can switch the login off later in Settings."
 	msgLoginMode            = `mode must be "password" or "off".`
 	msgLoginUsername        = "The user name must be 1 to 64 characters."
 	msgLoginPasswordMissing = "Choose a password."
@@ -314,6 +316,12 @@ func (h *handlers) setupLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	var in loginInputDTO
 	if !h.decodeLoginBody(w, r, &in) {
+		return
+	}
+	// Owner decision (M11): the first-run setup always sets a password.
+	// The login can be turned off later in Settings.
+	if in.Mode == string(store.LoginOff) {
+		writeError(w, http.StatusBadRequest, msgSetupModeOff)
 		return
 	}
 	l, ok := h.prepareLogin(w, r, in, "")

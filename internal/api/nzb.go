@@ -215,10 +215,7 @@ func (h *handlers) addFromURL(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	fallback := urlName(u)
-	// Scheme, host and path only: the query often carries the indexer key.
-	safeURL := u.Scheme + "://" + u.Host + u.Path
-
-	data, header, item := h.fetch(ctx, u, safeURL)
+	data, header, item := h.fetch(ctx, u)
 	if item != "" {
 		writeJSON(w, http.StatusOK, addNZBResultDTO{Items: []addNZBItemDTO{itemError(fallback, item)}})
 		return
@@ -236,7 +233,9 @@ func (h *handlers) addFromURL(w http.ResponseWriter, r *http.Request) {
 // URL, query and indexer key included, to the redirect target) and stops
 // after 10 redirects, as internal/indexer does. A non-empty msg is the plain error for the
 // item; data and header are valid when msg is empty.
-func (h *handlers) fetch(ctx context.Context, u *url.URL, safeURL string) (data []byte, header http.Header, msg string) {
+// Only logURL(u) is logged.
+func (h *handlers) fetch(ctx context.Context, u *url.URL) (data []byte, header http.Header, msg string) {
+	safeURL := logURL(u)
 	var client http.Client
 	if h.deps.HTTPClient != nil {
 		client = *h.deps.HTTPClient
@@ -308,13 +307,25 @@ func looksLikeHTML(body []byte) bool {
 	return bytes.Contains(head, []byte("<!doctype html")) || bytes.Contains(head, []byte("<html"))
 }
 
-// urlName is the job name taken from the last path element of u.
+// logURL is the part of an NZB URL that may be logged: scheme and host.
+// The query often carries the indexer key, and some indexers put it into
+// the path (…/getnzb/abc.nzb&i=1&r=KEY), so neither is logged.
+func logURL(u *url.URL) string {
+	return u.Scheme + "://" + u.Host
+}
+
+// urlName is the job name taken from the last path element of u, cut at
+// the first "&" or ";": what follows can be an indexer key in the path.
+// Without a usable element it is the host name.
 func urlName(u *url.URL) string {
 	base := path.Base(u.Path)
-	if base == "/" || base == "." {
-		return u.Hostname()
+	if i := strings.IndexAny(base, "&;"); i >= 0 {
+		base = base[:i]
 	}
-	return nzbName(base)
+	if name := nzbName(base); name != "" {
+		return name
+	}
+	return u.Hostname()
 }
 
 // dispositionName returns the job name from a Content-Disposition header,

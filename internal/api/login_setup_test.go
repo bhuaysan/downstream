@@ -80,40 +80,33 @@ func TestSetupLoginPassword(t *testing.T) {
 	}
 }
 
-// api.md "Login": in mode off, username and password are ignored and the
-// stored user and password are dropped.
+// M11, api.md "Login": the first-run setup refuses mode off with 400
+// msgSetupModeOff, stores nothing and stays open. Turning the login off
+// later in Settings is still possible (login_settings_test.go).
 func TestSetupLoginOff(t *testing.T) {
 	tests := []struct {
 		name string
 		body string
 	}{
 		{name: "mode only", body: `{"mode":"off"}`},
-		{name: "user and password ignored", body: loginInput("off", loginUser, loginPass)},
-		{name: "invalid user name ignored", body: loginInput("off", "bad\x01name", "short")},
+		{name: "with user and password", body: loginInput("off", loginUser, loginPass)},
+		{name: "invalid user name", body: loginInput("off", "bad\x01name", "short")},
 		{name: "empty user name and password", body: loginInput("off", "", "")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rig := newAuthRig(t, testKey, io.Discard)
 			rec := postSetup(rig, tt.body)
-			if rec.Code != http.StatusNoContent {
-				t.Fatalf("status = %d, want 204 (body %q)", rec.Code, rec.Body.String())
-			}
-			rig.wantFreshCookie(rec, false)
-			got := rig.stored()
-			if got != (store.LoginSettings{Mode: store.LoginOff}) {
-				t.Errorf("stored login = %+v, want mode off with no user and no hash", got)
+			wantJSONError(t, rec, http.StatusBadRequest, msgSetupModeOff)
+			wantNoSessionCookie(t, rec)
+			if got := rig.stored(); got != (store.LoginSettings{}) {
+				t.Errorf("stored login = %+v after a refused mode off, want nothing stored", got)
 			}
 			auth := rig.do(sessionReq{method: http.MethodGet, path: "/api/auth"})
-			if !strings.Contains(auth.Body.String(), `"mode":"off"`) {
-				t.Errorf("GET /api/auth = %q, want mode off", auth.Body.String())
+			if !strings.Contains(auth.Body.String(), `"mode":"setup"`) {
+				t.Errorf("GET /api/auth = %q, want mode setup", auth.Body.String())
 			}
-			// Login off: requests pass without credentials.
-			rig.wantSession("", http.StatusNoContent)
-			// Plain passwords are never stored.
-			if strings.Contains(got.PasswordHash, loginPass) {
-				t.Errorf("hash %q contains the password", got.PasswordHash)
-			}
+			rig.wantSession("", http.StatusUnauthorized)
 		})
 	}
 }
@@ -123,7 +116,7 @@ func TestSetupLoginOff(t *testing.T) {
 func TestSetupLoginNeedsNoAuth(t *testing.T) {
 	for _, header := range []map[string]string{nil, {"X-Api-Key": "wrong"}} {
 		rig := newAuthRig(t, testKey, io.Discard)
-		rec := rig.do(sessionReq{method: http.MethodPost, path: "/api/setup/login", header: header, body: loginInput("off", "", "")})
+		rec := rig.do(sessionReq{method: http.MethodPost, path: "/api/setup/login", header: header, body: loginInput("password", loginUser, loginPass)})
 		if rec.Code != http.StatusNoContent {
 			t.Errorf("header %v: status = %d, want 204", header, rec.Code)
 		}
@@ -218,7 +211,7 @@ func TestSetupLoginValidation(t *testing.T) {
 			if got := rig.stored(); got != (store.LoginSettings{}) {
 				t.Errorf("stored login = %+v after a 400, want nothing stored", got)
 			}
-			if rec := postSetup(rig, loginInput("off", "", "")); rec.Code != http.StatusNoContent {
+			if rec := postSetup(rig, loginInput("password", loginUser, loginPass)); rec.Code != http.StatusNoContent {
 				t.Errorf("setup after a rejected input: status = %d, want 204 (the window stays open)", rec.Code)
 			}
 		})
