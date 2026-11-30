@@ -2,7 +2,7 @@
 
 The contract between the daemon (`internal/api`) and the web UI (`web/`). The UI's two clients implement it: the real client (`web/src/api/realClient.ts`) and the mock (`web/src/api/mock/`, `VITE_API_MOCK=1`). The TypeScript shapes in [`web/src/api/types.ts`](../web/src/api/types.ts) are the reference for every body below. Change this file, `types.ts` and both clients together.
 
-Status: **M5 contract**, built; the login (M8) is added. The daemon and the web UI both follow it. It was checked against the code at the end of M5; the reasons for the changes are in [ui-integration.md](ui-integration.md). A change on either side goes through this file. Open points are listed at the end.
+Status: **M5 contract**, built; the login (M8) and block accounts (M12) are added. The daemon and the web UI both follow it. It was checked against the code at the end of M5; the reasons for the changes are in [ui-integration.md](ui-integration.md). A change on either side goes through this file. Open points are listed at the end.
 
 ## Conventions
 
@@ -29,7 +29,7 @@ Status: **M5 contract**, built; the login (M8) is added. The daemon and the web 
 | GET | `/api/status` | | `Status` |
 | GET | `/api/tools` | | `ToolStatus[]` (par2, unrar, 7z) |
 
-`Status` is what the global status bar shows: current speed, the last 60 speed samples (one per second), paused flag, speed limit, active jobs, bytes left, ETA, the current stage of the top job, the download path with its free space (no longer shown by the UI), and a list of `StatusWarning`s (`no-server`, `server-login-failed`, `server-unreachable`, `disk-low`, `disk-full`, `job-paused`), each with a plain message. `subjectId` is the server id for server warnings, the job id for `job-paused`, else null.
+`Status` is what the global status bar shows: current speed, the last 60 speed samples (one per second), paused flag, speed limit, active jobs, bytes left, ETA, the current stage of the top job, the download path with its free space (no longer shown by the UI), and a list of `StatusWarning`s (`no-server`, `server-login-failed`, `server-unreachable`, `server-quota-low`, `server-quota-used-up`, `disk-low`, `disk-full`, `job-paused`), each with a plain message. The block account warnings (M12, [block-accounts.md](block-accounts.md)): `server-quota-low` when less than 10 % of a server's block is left, for example "Blocknews has 38 GB left of its 500 GB block."; `server-quota-used-up` when the block is used up and the server was stopped, for example "Blocknews has used up its 500 GB block. Downloads go on with your other servers. Top up the block and update the amount in Settings." A server has at most one of the two, and neither while it has a login or reachability warning. `subjectId` is the server id for server warnings, the job id for `job-paused`, else null.
 
 ### Session
 
@@ -169,7 +169,7 @@ A repeated `POST /api/search` that reuses a live run recomputes `inQueue` and `a
 | GET | `/api/settings/login` | | `LoginSettings` |
 | PUT | `/api/settings/login` | `LoginInput` | `LoginSettings` + fresh session cookie |
 
-- `POST` on servers, indexers and categories answers 201 with the created item. `PUT` and `DELETE` of an unknown id are 404. Invalid input is 400 with a plain message (servers: empty name or host, port outside 1–65535, connections outside 1–100; indexers: a URL that is not `http`/`https`, carries a user name or password or has `;` in its query; categories: empty or duplicate name (409), a `folder` that is not a plain relative folder).
+- `POST` on servers, indexers and categories answers 201 with the created item. `PUT` and `DELETE` of an unknown id are 404. Invalid input is 400 with a plain message (servers: empty name or host, port outside 1–65535, connections outside 1–100, a negative priority, `quotaBytes` or `quotaUsedBytes`; indexers: a URL that is not `http`/`https`, carries a user name or password or has `;` in its query; categories: empty or duplicate name (409), a `folder` that is not a plain relative folder).
 - `PUT /api/settings/downloads` needs both fields (400 otherwise). `speedLimit` is bytes per second: null or 0 means no limit, and a negative number is 400. It is 503 while the engine is starting or stopping. The web UI shows the field as "Empty or 0 means no limit."
 - `/api/settings/paths`: `GET` returns each folder with `freeBytes` (null when the space is unknown) and `writable`. Both are checked live on each call; the writability check creates and removes a probe file. `PUT` takes `incomplete` and `completed` (required) and `watch`, and answers with the new `Paths`. Rules, each a 400 with a plain message ([Error texts](#error-texts)):
   - every path is absolute and has no `..` element;
@@ -180,7 +180,10 @@ A repeated `POST /api/search` that reuses a live run recomputes `inQueue` and `a
 - A passing server test returns `ok: true` and `connections`, the number of connections that opened (up to the configured count); the UI says "Connected and logged in with 8 connections." When fewer open than configured, the test still passes and the message is "Connected and logged in, but only 6 of 8 connections opened."
 - A test that runs but fails is still `200` with `ok: false`, an `error` code and a plain `message` (`unreachable`, `tls`, `login-rejected`, `too-many-connections` for servers; `unreachable`, `key-rejected`, `not-newznab` for indexers). Non-2xx means the test itself could not run.
 - A test of a saved server that finds no free connection (the provider's 400 greeting, `too-many-connections`) is still `200` with `ok: false`, but the stored status and `lastTestedAt` stay as they were, and nothing is reloaded. The message is "The server allows no more connections right now. Downstream or another news reader is using them, so this test could not open its own." This happens when the engine already holds the provider's connections. An unsaved server gets the general message "The server has no free connection for this account. Close other news readers and try again." and nothing is stored.
-- `Server.status`: `ok`, `login-failed`, `unreachable`, `untested`, `disabled`. `Indexer.status`: `ok`, `key-rejected`, `unreachable`, `untested`, `disabled`.
+- `Server.status`: `ok`, `login-failed`, `unreachable`, `untested`, `quota-used-up`, `disabled`. `quota-used-up` is saved by the engine when the block is used up (M12); `disabled` wins over every stored status.
+- **Block accounts (M12).** `Server.quotaBytes` is the size of a prepaid block in bytes, 0 for no block. `Server.quotaUsedBytes` is how much of it is used: Downstream adds the article bytes it receives from the server at each resume checkpoint (only while `quotaBytes` is above 0), and the owner corrects it from the provider's account page. What is left is `quotaBytes - quotaUsedBytes`; at 0 or below the block is used up. `ServerInput.quotaBytes` and `ServerInput.quotaUsedBytes` are optional: omitted (or null) keeps the stored value on `PUT` and means 0 on `POST`. A negative value is 400; a fraction is not valid JSON for the field (400, the generic JSON text). `quotaUsedBytes` above `quotaBytes` is allowed (the provider may count more than Downstream). Raising `quotaBytes` or lowering `quotaUsedBytes` so that something is left starts a used-up server again; a passing connection test alone does not, and it leaves the status at `quota-used-up` while the block is used up. The UI shows sizes in decimal GB and TB (1 GB = 10⁹ bytes), as providers do.
+- `Server.usage` is `{todayBytes, monthBytes, totalBytes}`: the article bytes Downstream received from this server today, this calendar month (both in the daemon's local time zone, `TZ`) and since M12 was installed. It is never null; a server with no downloads has zeros. It counts what the engine saved at its checkpoints, so it is a little below the provider's count: 430 replies, unusable bodies and the last seconds before a crash are not counted. Deleting jobs or history keeps it; deleting the server removes it.
+- A server with a block (`quotaBytes` above 0) whose login is rejected gets the hint "If the block is used up, top it up and update the amount in Settings." after the usual text, both in the `server-login-failed` warning and in a failed `login-rejected` test (saved or unsaved input). Downstream does not guess from the provider's reply text. `Indexer.status`: `ok`, `key-rejected`, `unreachable`, `untested`, `disabled`.
 - `SabnzbdSettings` is `{"apiKey": string}`: the key Sonarr, Radarr and Prowlarr enter for the SABnzbd API. It is created on first use and stored in SQLite. Unlike server passwords and indexer keys it is returned, because the user has to copy it; it only opens the SABnzbd API. `POST /api/settings/sabnzbd/key` replaces it with a new random key (32 hex characters, like SABnzbd's) and the old one stops working at once. The UI asks before regenerating, because every connected app then needs the new key.
 - Indexer URLs are stored without the API key: an `apikey` query parameter is removed and becomes the key when `apiKey` is not given. An empty `apiKey` counts as not given (keeps the stored key). A URL with a user name or password is rejected (400). Logs never contain the key (CLAUDE.md).
 
@@ -246,6 +249,8 @@ The web UI shows these strings as they are, so they are copied from the daemon. 
 | 400 | NZB upload without files | No NZB file in the upload. |
 | 400 | NZB upload with a `paused` that is not true or false | paused must be true or false. |
 | 400 | NZB by URL that is not http or https | url must be an http or https link. |
+| 400 | Server `quotaBytes` negative | quotaBytes must not be negative. |
+| 400 | Server `quotaUsedBytes` negative | quotaUsedBytes must not be negative. |
 | 400 | Category with an empty name | name must not be empty. |
 | 400 | Category `folder` that is not a plain relative folder | folder must be a relative path inside the completed folder. |
 | 400 | `POST /api/session` with neither or both kinds of credentials | Send a user name and password, or the API key. |
@@ -286,6 +291,8 @@ The web UI shows these strings as they are, so they are copied from the daemon. 
 | 429 | `POST /api/session` after 10 failed logins within a minute | Too many failed logins. Wait a minute and try again. |
 | 500 | Anything unexpected (details in the log) | Something went wrong in Downstream. The log has the details. |
 | 503 | Engine starting or stopping | Downstream is starting or stopping. Try again in a moment. |
+
+Server test and warning texts for a rejected login get a hint when the server has a block (M12, see Settings): "The server rejected the username or password. If the block is used up, top it up and update the amount in Settings." (test) and "Blocknews rejected the login. Check the username and password. If the block is used up, top it up and update the amount in Settings." (`server-login-failed` warning).
 
 The job texts for a job the engine paused are under Status (`job-paused`) and Queue (`pausedReason`).
 
