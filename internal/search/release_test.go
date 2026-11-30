@@ -695,14 +695,14 @@ var releaseCases = []releaseCase{
 		},
 	},
 	{
-		// rule 8: an apostrophe inside a word is removed: Charlotte's -> charlotte.
+		// rule 8: an apostrophe inside a word is removed: Charlotte's -> charlottes.
 		name: "apostrophe inside title word",
 		in:   "Charlotte's.Web.2006.720p.DVDRip.XviD-GRP",
 		want: ReleaseInfo{
 			Resolution: "720p", Source: "DVDRip", Codec: "XviD",
 			HDR: nil, Audio: nil, Group: "GRP",
 			Season: -1, Episode: -1, Year: 2006,
-			TitleWords: []string{"charlotte", "web"},
+			TitleWords: []string{"charlottes", "web"},
 		},
 	},
 	{

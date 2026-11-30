@@ -425,12 +425,13 @@ func releaseReadTags(tokens []string, start int, info *ReleaseInfo) {
 	}
 }
 
-// releaseTitleWords applies rule 8: each token lowercased and split at
-// every non-letter/digit; nil when nothing is left.
+// releaseTitleWords applies rule 8: each token has its inner apostrophes
+// removed, is lowercased and is split at every non-letter/digit; nil when
+// nothing is left.
 func releaseTitleWords(tokens []string) []string {
 	var words []string
 	for _, tok := range tokens {
-		words = append(words, strings.FieldsFunc(strings.ToLower(tok), func(r rune) bool {
+		words = append(words, strings.FieldsFunc(strings.ToLower(dropInnerApostrophes(tok)), func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 		})...)
 	}
