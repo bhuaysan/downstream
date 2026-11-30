@@ -55,15 +55,18 @@ const (
 // fresh connection cannot help: the call returns ErrAuthRequired and the
 // connection is kept.
 //
-// ErrAuthFailed and ErrInsecureAuth put the pool into a failed state:
-// every later call returns that error until the pool is replaced. So does
-// ErrServiceUnavailable (502) when no connection is open; with connections
-// open, a 502 greeting is treated like a 400, because providers send
-// either when the connection limit is exceeded (nntp.md "Real-world
-// quirks").
+// ErrInsecureAuth puts the pool into a failed state: every later call
+// returns that error until the pool is replaced. So do ErrAuthFailed
+// (481/482) and ErrServiceUnavailable (502) when no other connection is
+// open or being dialed. With other connections open or being dialed, both
+// are treated like a 400: providers send a 502 greeting or refuse the login
+// when the account's connection limit is exceeded (nntp.md "Real-world
+// quirks"), and another connection of the same account shows that the
+// credentials are not the problem.
 //
-// ErrTooManyConnections lowers the live connection limit to the number of
-// connections currently open (at least one) and logs one warning. While
+// ErrTooManyConnections (and a 502 or refused login treated like it)
+// lowers the live connection limit to the number of connections currently
+// open (at least one) and logs one warning. While
 // the limit is lowered, the pool tries one more connection than it has,
 // up to MaxConns; the first try comes after 2 s and the delay doubles after
 // each refusal up to 30 s. A refused probe is logged at debug
@@ -450,16 +453,20 @@ func (p *Pool) dialDone(ctx context.Context, c *Conn, dialErr error, probe bool)
 		return nil, nil, false, ctxErr
 	}
 
-	// With no connection open (or being opened) a 502 greeting is as final
-	// as a failed login; otherwise it is the connection limit.
+	// With no connection open (or being opened) a 502 greeting or a refused
+	// login is final; otherwise it is the connection limit, because some
+	// providers refuse the login of a connection over the account's limit
+	// (nntp.md "Real-world quirks").
 	others := len(p.conns) > 0 || p.dialing > 0
 	switch {
-	case errors.Is(dialErr, ErrAuthFailed), errors.Is(dialErr, ErrInsecureAuth),
+	case errors.Is(dialErr, ErrInsecureAuth),
+		errors.Is(dialErr, ErrAuthFailed) && !others,
 		errors.Is(dialErr, ErrServiceUnavailable) && !others:
 		p.failed = dialErr
 		p.log.WarnContext(ctx, "server unusable, pool failed", "err", dialErr)
 		return nil, nil, false, dialErr
-	case errors.Is(dialErr, ErrTooManyConnections), errors.Is(dialErr, ErrServiceUnavailable):
+	case errors.Is(dialErr, ErrTooManyConnections), errors.Is(dialErr, ErrServiceUnavailable),
+		errors.Is(dialErr, ErrAuthFailed):
 		p.limit = max(1, len(p.conns))
 		p.backoffLocked()
 		if p.limited {
@@ -474,7 +481,7 @@ func (p *Pool) dialDone(ctx context.Context, c *Conn, dialErr error, probe bool)
 			p.limited = true
 			p.probeDelay = probeDelayMin
 			p.nextProbe = time.Now().Add(p.probeDelay)
-			p.log.WarnContext(ctx, "server has too many connections", "limit", p.limit, "err", dialErr)
+			p.log.WarnContext(ctx, "server refused a connection, limit lowered", "limit", p.limit, "err", dialErr)
 		}
 		// Other connections exist or are being opened: use those.
 		return nil, nil, others, dialErr
