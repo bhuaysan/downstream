@@ -150,10 +150,18 @@ type Processor struct {
 	freeSpace func(dir string) (int64, error)
 }
 
-// New returns a Processor.
+// New returns a Processor. It logs a warning for each extraction tool
+// older than the minimum version for safe link handling (outdatedTool);
+// such a tool is still used.
 func New(d Deps) *Processor {
 	if d.Logger == nil {
 		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	for _, st := range d.Tools.Status() {
+		if minimum, old := outdatedTool(st); old {
+			d.Logger.Warn("tool version below the minimum for safe link handling; update it",
+				"tool", string(st.Name), "version", st.Version, "minimum", minimum)
+		}
 	}
 	return &Processor{deps: d, freeSpace: freeSpace}
 }
