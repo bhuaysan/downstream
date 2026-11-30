@@ -2,6 +2,64 @@
 
 All notable changes to Downstream are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version may change the API or the database in ways that need a note here.
 
+## [0.0.3] - 2026-11-30
+
+Fixes from a review of the whole codebase. Most of them change what happens when a news server, an indexer or a browser does something unusual.
+
+### Added
+
+- Security headers on every response: a Content-Security-Policy that allows only the UI's own origin and blocks framing, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: same-origin`.
+- A warning in the log when `unrar` is older than 6.12 or 7-Zip is older than 25.01. Both have link-safety problems that the newer builds fix. Downstream still uses the tool.
+
+### Changed
+
+- The first-run setup always creates a login with a user name and password. It no longer offers "No login". You can switch the login off later under **Settings → Login**. While it is off, the UI shows a banner under the top bar.
+- Browser tabs close their event stream while they are hidden and open it again when shown. See "Open tabs and the event stream" in the README.
+- An event stream opened with a session cookie ends when that session ends: on logout, when the cookie expires, or when the login or the API key changes.
+- Queue events carry a sequence number (`seq`). A large reorder or category rename sends one `queue.changed` event instead of one event per job, so it no longer drops every open stream.
+
+### Fixed
+
+Downloads and the engine:
+
+- A server that answers 411, 423 or 451 for an article has no copy of it. Downstream asks the next server, as it does for 430. Before, it asked the same server again.
+- A transient reply such as 503 is retried up to three times in a row on one server. Then that server counts as a miss, and the next server is asked.
+- A server that refuses a login with 481 or 482 while other connections are open lowers the connection limit. It no longer fails the whole server. A refusal with no other connection open is still final.
+- A file whose whole-file CRC32 does not match counts as damaged. A job without par2 no longer ends as a clean success.
+- Three failed resume-state saves in a row pause the queue with a warning. The warning says what to check, and the queue stays paused until you resume it.
+- A job folder name that the file system refuses fails that job only. Before, it paused the whole queue, again after every resume.
+- NZB files that declare `iso-8859-1`, `windows-1252` or `us-ascii` are accepted.
+- Unquoted subjects with a yEnc counter, such as `(1/52)`, are recognised. Their files get par2 hold-back, verify and extraction.
+
+Post-processing:
+
+- A nested archive that fails (broken, wrong password, missing tool, over the ratio limit) is left as a file, with a warning in the job log. Before, it failed the whole job and removed what was already extracted.
+- Old-style rar volumes after `.r99` (`.s00`, `.t00` and so on) belong to their set, so cleanup removes them instead of moving them as content.
+- A volume group with no first volume gets one warning in the job log. Before, it was skipped without a word.
+
+Search and indexers:
+
+- An HTTP 429 with an indexer error body is a rate limit. Downstream backs off and follows `Retry-After`.
+- HTML entities such as `&eacute;` and a bare `&` in an indexer answer no longer fail the whole answer.
+- A cached answer is shown during an indexer's rate-limit backoff. A successful caps refresh ends the backoff.
+- An apostrophe between two letters or digits is removed, so `grey's` finds `Greys.Anatomy`. Other apostrophes still split words.
+
+API and security:
+
+- Indexer keys that sit in a URL path are no longer logged, and no longer become job names. NZB fetches log the scheme and host only. Job names are cut at `&` or `;`.
+- The SABnzbd API reads only the `apikey` field before it checks the key. An unauthenticated request can no longer make Downstream buffer 100 MiB of form fields.
+- The first-run setup refuses a login mode of `off`. The UI no longer offers it there.
+
+Web UI:
+
+- The menu focuses its first item only when it opens. During a running search, Enter no longer goes into the wrong category.
+- Save buttons ignore a second click while the first is running. A double click in setup creates one server or indexer.
+- Moving servers twice before the list refreshes no longer gives two servers the same priority.
+- The history no longer misses the newest entry after a job finishes. It refetches only its first page on each finished job, and not on window focus.
+- The age and size facets tell `age:<30d` from `age:>30d`.
+- Retrying a failed indexer no longer hides the results already on screen.
+- A late queue fetch no longer overwrites newer queue events.
+
 ## [0.0.2] - 2026-11-29
 
 Hardening for running Downstream in production, mostly behind a reverse proxy and in a container.
@@ -46,5 +104,6 @@ The first public release. Downstream runs as one container, `ghcr.io/bhuaysan/do
 - Downstream does not terminate TLS. Put it behind a reverse proxy that serves HTTPS only (see "Behind a reverse proxy" in the README).
 - "No login" means anyone who can reach the port can use Downstream.
 
+[0.0.3]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.3
 [0.0.2]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.2
 [0.0.1]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.1
