@@ -146,14 +146,11 @@ const words: Record<Exclude<WarningKind, 'job-paused'>, [StateKind, string, stri
   'server-unreachable': ['waiting', 'Server unreachable', 'Downstream keeps trying.'],
   'server-quota-low': [
     'waiting',
-    'Block almost used up',
-    'Top up the block soon and update the amount in Settings.',
+    'Block running low',
+    'Top it up in time and update the amount in Settings.',
   ],
-  'server-quota-used-up': [
-    'waiting',
-    'Block used up',
-    'Downloads go on with your other servers. Top up the block and update the amount in Settings.',
-  ],
+  // The message already says what to do.
+  'server-quota-used-up': ['waiting', 'Block used up', ''],
   'no-server': ['waiting', 'No news server', 'Nothing can download until a server is added.'],
 }
 

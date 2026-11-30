@@ -7,7 +7,9 @@ const order: WarningKind[] = [
   'server-login-failed',
   'server-unreachable',
   'no-server',
+  'server-quota-used-up',
   'disk-low',
+  'server-quota-low',
   'job-paused',
 ]
 

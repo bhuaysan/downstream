@@ -230,7 +230,7 @@ const words: Record<WarningKind, [StateKind, string]> = {
   'disk-low': ['waiting', 'Disk space low'],
   'server-login-failed': ['waiting', 'Server login failed'],
   'server-unreachable': ['waiting', 'Server unreachable'],
-  'server-quota-low': ['waiting', 'Block almost used up'],
+  'server-quota-low': ['waiting', 'Block running low'],
   'server-quota-used-up': ['waiting', 'Block used up'],
   'no-server': ['waiting', 'No news server'],
   'job-paused': ['paused', 'Paused by Downstream'],
@@ -297,11 +297,16 @@ function WarningLink({ warning }: { warning: StatusWarning }) {
   switch (warning.kind) {
     case 'server-login-failed':
     case 'server-unreachable':
+      return (
+        <Link to="/settings/$section" params={{ section: 'servers' }} className={link}>
+          Check the server
+        </Link>
+      )
     case 'server-quota-low':
     case 'server-quota-used-up':
       return (
         <Link to="/settings/$section" params={{ section: 'servers' }} className={link}>
-          Check the server
+          Update the block
         </Link>
       )
     case 'no-server':
