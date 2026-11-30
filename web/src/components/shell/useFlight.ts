@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from 'react'
 // The one authored move (direction contract, Form): a grabbed release's
 // name curves from its row down into the run bar, where the queue summary
 // settles. The path follows the approved prototype
-// (.impeccable/reference/d2-prototype/proto.js, grab()): x leads and y
+// (proto.js, grab(), in the D2 prototype; see tag v0.0.4): x leads and y
 // follows. Unlike the prototype, the name travels in --motion-travel and
 // then fades out in 120 ms while the summary settles, so it does not linger
 // over the run bar's text. The run bar marks where a flight lands with

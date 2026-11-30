@@ -23,7 +23,7 @@ Progress and the task list are in [ROADMAP.md](ROADMAP.md). Read it before you s
 ## Setup (once per clone)
 ```
 git config core.hooksPath .githooks   # pre-commit + commit-msg gates
-sudo dnf install golangci-lint par2cmdline
+sudo dnf install golangci-lint par2cmdline   # Fedora; use your distribution's package manager
 ```
 Guardrails that are already enforced, so you do not need to repeat them:
 - `.claude/settings.json`: a PostToolUse hook runs `goimports` (and prettier for `web/`, once installed) on every file Claude writes. It also holds the command allow/ask/deny lists.
@@ -147,4 +147,4 @@ How work is split between the main session and the agents in `.claude/agents/`, 
 - Implementers never modify tests. Shared files (`go.mod`, migrations, router, `main.go`, `ROADMAP.md`) are edited only by the main session.
 
 ## Language
-All code, comments, commit messages and docs are in **English**. Conversation with the user is in German.
+All code, comments, commit messages and docs are in **English**. Talk to the user in the language they write in.
