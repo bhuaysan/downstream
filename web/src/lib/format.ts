@@ -62,3 +62,26 @@ export function formatClock(ms: number, now: number = Date.now()): string {
         minute: '2-digit',
       })
 }
+
+const DECIMAL_GB = 1_000_000_000
+
+/**
+ * Block sizes and server usage in decimal units, as news providers count
+ * them (docs/block-accounts.md "Sizes in messages"): GB = 10⁹ bytes, TB from
+ * 1000 GB; one decimal below 10 of the unit, whole numbers from 10 on, no
+ * trailing ".0". "0.4 GB", "38 GB", "1.5 TB". Above 0 but under 0.05 GB is
+ * "< 0.1 GB", so a little use does not read as none.
+ */
+export function formatBlockSize(bytes: number): string {
+  if (bytes > 0 && bytes < DECIMAL_GB / 20) {
+    return '< 0.1 GB'
+  }
+  const tb = bytes >= 1000 * DECIMAL_GB
+  const value = bytes / (tb ? 1000 * DECIMAL_GB : DECIMAL_GB)
+  const shown = value < 10 ? Math.round(value * 10) / 10 : Math.round(value)
+  // 999.6 GB rounds up to "1000 GB"; say "1 TB" instead.
+  if (!tb && shown >= 1000) {
+    return '1 TB'
+  }
+  return `${String(shown)} ${tb ? 'TB' : 'GB'}`
+}
