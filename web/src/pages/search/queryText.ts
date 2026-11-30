@@ -319,6 +319,11 @@ const aliases: Record<string, Record<string, string>> = {
 
 /** The form two values of an operator are compared in. */
 function canonical(name: string, value: string): string {
+  // age and size values carry the comparison (`<30d` is not `>30d`), which
+  // opnorm would strip; their text is compared as written, in lower case.
+  if (name === 'age' || name === 'size') {
+    return value.toLowerCase()
+  }
   let v = opnorm(value)
   if (name === 'res') {
     v = v.replace(/p$/, '')
