@@ -41,6 +41,16 @@ type Config struct {
 	LimitCode int
 	// Delay is added before every response.
 	Delay time.Duration
+	// RefuseLoginFrom, when > 0, refuses the RefuseLoginFrom-th and every
+	// later login: an AUTHINFO PASS with the right credentials is answered
+	// with RefuseLoginCode instead of 281, counted in the order the server
+	// handles them, starting at 1. The connection stays open and
+	// unauthenticated. Some providers refuse logins over the account's
+	// connection limit this way. It needs Username or Password set.
+	RefuseLoginFrom int
+	// RefuseLoginCode is the status sent to refused logins; 0 means 481.
+	// Use 482 to simulate the other code.
+	RefuseLoginCode int
 }
 
 // Server is a running fake NNTP server. Its methods are safe for
@@ -66,6 +76,7 @@ type Server struct {
 	stallNext int
 	maxConns  int
 	authEpoch int
+	logins    int // right AUTHINFO PASS so far, for RefuseLoginFrom
 	stats     Stats
 }
 
@@ -456,6 +467,16 @@ func (s *Server) authinfo(reply func(string, ...any) bool, st *connState, fields
 			return reply("481 authentication failed")
 		}
 		s.mu.Lock()
+		s.logins++
+		if s.cfg.RefuseLoginFrom > 0 && s.logins >= s.cfg.RefuseLoginFrom {
+			st.authed = false
+			s.mu.Unlock()
+			code := s.cfg.RefuseLoginCode
+			if code == 0 {
+				code = 481
+			}
+			return reply("%d login refused", code)
+		}
 		st.authed = true
 		st.epoch = s.authEpoch
 		s.mu.Unlock()
