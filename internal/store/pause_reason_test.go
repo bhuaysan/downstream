@@ -12,8 +12,8 @@ import (
 
 // 0004_pause_reason.sql adds jobs.pause_reason to an existing database
 // (user_version 3) without touching its rows, and Queue and Job carry it.
-// The version-3 file is made by dropping the column again, which leaves the
-// schema exactly as 0001 to 0003 created it.
+// The version-3 file is made by dropping the column again, and what 0005
+// added, which leaves the schema exactly as 0001 to 0003 created it.
 func TestMigration0004UpgradesExistingDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v3.db")
 	st := openUnmanaged(t, path)
@@ -24,6 +24,9 @@ func TestMigration0004UpgradesExistingDatabase(t *testing.T) {
 
 	raw := openRaw(t, path)
 	for _, q := range []string{
+		"DROP TABLE server_usage",
+		"ALTER TABLE servers DROP COLUMN quota_bytes",
+		"ALTER TABLE servers DROP COLUMN quota_used_bytes",
 		"ALTER TABLE jobs DROP COLUMN pause_reason",
 		"PRAGMA user_version = 3",
 	} {
@@ -41,8 +44,8 @@ func TestMigration0004UpgradesExistingDatabase(t *testing.T) {
 			t.Errorf("Close (after upgrade): %v", err)
 		}
 	})
-	if v := userVersion(t, openRaw(t, path)); v != 4 {
-		t.Errorf("user_version after upgrade = %d, want 4", v)
+	if v := userVersion(t, openRaw(t, path)); v != 5 {
+		t.Errorf("user_version after upgrade = %d, want 5 (0005_server_usage runs after 0004)", v)
 	}
 	got, err := st2.Job(t.Context(), job.ID)
 	if err != nil {

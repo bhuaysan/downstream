@@ -44,28 +44,48 @@ function validateServer(input: ServerInput): void {
             ? 'connections must be between 1 and 100.'
             : input.priority < 0
               ? 'priority must not be negative.'
-              : null
+              : (input.quotaBytes ?? 0) < 0
+                ? 'quotaBytes must not be negative.'
+                : (input.quotaUsedBytes ?? 0) < 0
+                  ? 'quotaUsedBytes must not be negative.'
+                  : null
   if (message !== null) {
     throw badRequest(message)
   }
+}
+
+/** docs/block-accounts.md: the block is used up when nothing is left. */
+export function quotaUsedUp(server: Pick<Server, 'quotaBytes' | 'quotaUsedBytes'>): boolean {
+  return server.quotaBytes > 0 && server.quotaUsedBytes >= server.quotaBytes
 }
 
 function serverStatus(server: Server, input: ServerInput): Server['status'] {
   if (!input.enabled) {
     return 'disabled'
   }
-  return server.status === 'disabled' ? 'untested' : server.status
+  if (server.status === 'disabled') {
+    return 'untested'
+  }
+  // The engine starts a used-up server again once something is left
+  // (ReloadServers); its first login then saves "ok".
+  if (server.status === 'quota-used-up' && !quotaUsedUp(server)) {
+    return 'ok'
+  }
+  return server.status
 }
 
 export function createServer(ctx: MockContext, input: ServerInput): Server {
   validateServer(input)
-  const { password, ...rest } = input
+  const { password, quotaBytes, quotaUsedBytes, ...rest } = input
   const server: Server = {
     ...rest,
     id: newId(ctx.state, 'srv'),
     hasPassword: password !== undefined && password !== '',
     status: input.enabled ? 'untested' : 'disabled',
     lastTestedAt: null,
+    quotaBytes: quotaBytes ?? 0,
+    quotaUsedBytes: quotaUsedBytes ?? 0,
+    usage: { todayBytes: 0, monthBytes: 0, totalBytes: 0 },
   }
   ctx.state.servers.push(server)
   emitStatus(ctx)
@@ -78,11 +98,13 @@ export function updateServer(ctx: MockContext, id: string, input: ServerInput): 
   if (!server) {
     throw notFound('server')
   }
-  const { password, ...rest } = input
+  const { password, quotaBytes, quotaUsedBytes, ...rest } = input
   Object.assign(server, rest, {
     hasPassword: password === undefined || password === '' ? server.hasPassword : true,
-    status: serverStatus(server, input),
+    quotaBytes: quotaBytes ?? server.quotaBytes,
+    quotaUsedBytes: quotaUsedBytes ?? server.quotaUsedBytes,
   })
+  server.status = serverStatus(server, input)
   emitStatus(ctx)
   return { ...server }
 }
@@ -109,9 +131,11 @@ export function testServer(
   }
   const result = checkServer(server)
   // internal/api/servers.go testServer: login-rejected is login-failed,
-  // every other failure unreachable.
+  // every other failure unreachable. A passing test does not start a
+  // used-up block again (docs/api.md, Settings: block accounts).
   const failed = result.error === 'login-rejected' ? 'login-failed' : 'unreachable'
-  server.status = server.enabled ? (result.ok ? 'ok' : failed) : 'disabled'
+  const passed = quotaUsedUp(server) ? 'quota-used-up' : 'ok'
+  server.status = server.enabled ? (result.ok ? passed : failed) : 'disabled'
   server.lastTestedAt = new Date().toISOString()
   emitStatus(ctx)
   return result
