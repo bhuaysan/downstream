@@ -1,25 +1,96 @@
-//nolint:unused // M13 T1 stub: T2 uses the DTOs in getStats and drops this directive
 package api
 
-import "net/http"
+import (
+	"errors"
+	"net/http"
+	"time"
 
-// msgStatsNotImplemented is the 501 text of the statistics routes until
-// M13 T2 implements them.
-const msgStatsNotImplemented = "Statistics are not available yet."
+	"downstream/internal/store"
+)
+
+// msgStatsQuery is the 400 text of GET /api/stats.
+const msgStatsQuery = "range must be 7d, 30d, 90d, 1y or all, and bucket day, week or month."
 
 // getStats serves GET /api/stats?range=&bucket= (docs/api.md
-// "Statistics"): it parses the query with store.ParseStatsQuery, calls
-// Store.Stats and answers 200 with a statsDTO. store.ErrInvalidStatsQuery
-// is 400 "range must be 7d, 30d, 90d, 1y or all, and bucket day, week or
-// month." Until T2 it answers 501.
-func (h *handlers) getStats(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotImplemented, msgStatsNotImplemented)
+// "Statistics").
+func (h *handlers) getStats(w http.ResponseWriter, r *http.Request) {
+	q, err := store.ParseStatsQuery(r.URL.Query().Get("range"), r.URL.Query().Get("bucket"), time.Now())
+	if err != nil {
+		if errors.Is(err, store.ErrInvalidStatsQuery) {
+			writeError(w, http.StatusBadRequest, msgStatsQuery)
+			return
+		}
+		h.fail(w, r, err)
+		return
+	}
+	s, err := h.deps.Store.Stats(r.Context(), q)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toStatsDTO(s))
 }
 
-// deleteStats serves DELETE /api/stats: Store.ResetStats, then 204. Until
-// T2 it answers 501.
-func (h *handlers) deleteStats(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotImplemented, msgStatsNotImplemented)
+// deleteStats serves DELETE /api/stats: it clears every statistic.
+func (h *handlers) deleteStats(w http.ResponseWriter, r *http.Request) {
+	if err := h.deps.Store.ResetStats(r.Context()); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// nullDay is a day that is "" when there is none, as a nullable string.
+func nullDay(d string) *string {
+	if d == "" {
+		return nil
+	}
+	return &d
+}
+
+// toStatsDTO converts a Stats; slices stay non-nil so they encode as [].
+func toStatsDTO(s store.Stats) statsDTO {
+	t := s.Totals
+	d := statsDTO{
+		Range: string(s.Range), Bucket: string(s.Bucket), From: nullDay(s.From), To: s.To, Since: nullDay(s.Since),
+		Totals: statsTotalsDTO{
+			LifetimeBytes: t.LifetimeBytes, RangeBytes: t.RangeBytes, JobsCompleted: t.JobsCompleted,
+			JobsFailed: t.JobsFailed, SuccessRate: t.SuccessRate, AvgSpeedBps: t.AvgSpeedBps,
+			Articles: t.Articles, MissingArticles: t.MissingArticles,
+		},
+		Series:     make([]statsPointDTO, 0, len(s.Series)),
+		Servers:    make([]serverStatsDTO, 0, len(s.Servers)),
+		Indexers:   make([]indexerStatsDTO, 0, len(s.Indexers)),
+		Categories: make([]categoryStatsDTO, 0, len(s.Categories)),
+		Failures:   make([]failureStatsDTO, 0, len(s.Failures)),
+		PostProc: postProcStatsDTO{
+			Jobs: s.PostProc.Jobs, Repaired: s.PostProc.Repaired, RepairRate: s.PostProc.RepairRate,
+			AvgVerifySecs: s.PostProc.AvgVerifySecs, AvgRepairSecs: s.PostProc.AvgRepairSecs,
+			AvgExtractSecs: s.PostProc.AvgExtractSecs,
+		},
+	}
+	for _, p := range s.Series {
+		by := make([]serverBytesDTO, 0, len(p.ByServer))
+		for _, sb := range p.ByServer {
+			by = append(by, serverBytesDTO{Server: sb.Server, Bytes: sb.Bytes})
+		}
+		d.Series = append(d.Series, statsPointDTO{Bucket: p.Bucket, Bytes: p.Bytes, ByServer: by})
+	}
+	for _, v := range s.Servers {
+		d.Servers = append(d.Servers, serverStatsDTO{Name: v.Name, Deleted: v.Deleted, Bytes: v.Bytes,
+			Articles: v.Articles, Missing: v.Missing, Share: v.Share})
+	}
+	for _, v := range s.Indexers {
+		d.Indexers = append(d.Indexers, indexerStatsDTO{Name: v.Name, Deleted: v.Deleted, Searches: v.Searches,
+			Errors: v.Errors, AvgLatencyMs: v.AvgLatencyMs, Grabs: v.Grabs, Completed: v.Completed, Failed: v.Failed})
+	}
+	for _, v := range s.Categories {
+		d.Categories = append(d.Categories, categoryStatsDTO{Name: v.Name, Jobs: v.Jobs, Bytes: v.Bytes})
+	}
+	for _, v := range s.Failures {
+		d.Failures = append(d.Failures, failureStatsDTO{Stage: string(v.Stage), Jobs: v.Jobs})
+	}
+	return d
 }
 
 // statsDTO is Stats, the body of GET /api/stats. Days are local
