@@ -19,6 +19,7 @@ import type {
   SavedSearch,
   SearchSnapshot,
   Server,
+  Stats,
   ServerTestResult,
   Status,
   ToolStatus,
@@ -103,6 +104,10 @@ export function createRealClient(opts: { onUnauthorized: () => void }): ApiClien
     loginSettings: (signal) => apiGet<LoginSettings>('/api/settings/login', signal),
     updateLoginSettings: (input) => apiPut<LoginSettings>('/api/settings/login', input),
     tools: (signal) => apiGet<ToolStatus[]>('/api/tools', signal),
+
+    stats: (range, bucket, signal) =>
+      apiGet<Stats>(withQuery('/api/stats', { range, bucket }), signal),
+    resetStats: () => apiDelete('/api/stats'),
 
     subscribe: (onEvent, onConnection) =>
       openEventStream(onEvent, onConnection, {

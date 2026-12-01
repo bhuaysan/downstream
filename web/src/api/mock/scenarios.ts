@@ -3,8 +3,8 @@
 //
 //   normal            Busy queue, a month of history, four indexers (Brackwater
 //                     times out on every search), every server ok.
-//   empty             Empty queue and history: the empty states.
-//   first-run         No servers and no indexers: the setup prompts.
+//   empty             Empty queue, history and statistics: the empty states.
+//   first-run         No servers and no indexers, no statistics: the setup prompts.
 //   offline           Every call fails with status 0 and the event stream is
 //                     offline: the offline banner and disabled actions.
 //   disk-full         1.2 GB free and the queue paused: the disk-full banner.
@@ -55,6 +55,7 @@ import {
 import { buildHistory, buildQueue } from './queueFixtures'
 import { isPostProcessing } from '../../lib/jobState'
 import { createRng, GB } from './rng'
+import { createStatsDays } from './statsOps'
 import type { JobSource } from '../types'
 import type { MockLogin, MockState, Scenario } from './state'
 
@@ -141,6 +142,7 @@ export function createState(scenario: Scenario): MockState {
     searches: new Map(),
     grabbed: new Set(),
     speedHistory: [],
+    stats: createStatsDays(now, ['empty', 'first-run', 'login-setup'].includes(scenario)),
     nextId: 1000,
     seq: 0,
   }

@@ -189,3 +189,12 @@ export function useUpdateLoginSettings() {
     },
   })
 }
+
+export function useResetStats() {
+  const api = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.resetStats(),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.statsAll }),
+  })
+}
