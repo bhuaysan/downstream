@@ -21,7 +21,7 @@ Decisions:
 - `GET /api/stats?range=&bucket=` and `DELETE /api/stats`; the page refetches on `history.added`, no new SSE event and no polling.
 
 Tasks:
-- [ ] T1 Contracts: migration 0006 with backfill, store and API stubs, DTOs, `docs/api.md` "Statistics", web types and `ApiClient` method, DESIGN.md chart tokens
+- [x] T1 Contracts: migration 0006 with backfill, store and API stubs, DTOs, `docs/api.md` "Statistics", web types and `ApiClient` method, DESIGN.md chart tokens
 - [ ] T2 Store and API: `job_stats` written on every finish path, `Stats` aggregation (totals, series by day/week/month stacked by server, breakdowns by category/indexer/outcome, server and indexer tables, post-processing), `ResetStats`, handlers
 - [ ] T3 Engine and search: per-server missing articles booked through `SaveProgress`; indexer searches, errors, latency and grabs recorded; `jobs.indexer` set on grab
 - [x] T4 Web: Settings → Statistics with range picker, KPI row, stacked bar chart, breakdown bars, server and indexer tables, post-processing block, reset with confirm, empty state; mock data and an empty scenario
