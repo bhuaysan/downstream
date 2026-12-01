@@ -267,11 +267,15 @@
 // The same SaveProgress call adds the delivered bytes to the server_usage
 // rows (booked at the day of the checkpoint, Progress.At), together with
 // the articles each server did not have (430 and the replies that count
-// like it, one per server and segment: a server that missed a segment is
-// in its tried set and is not asked again; settleMiss), and to the
-// used amount of each server with a block; a crash loses at most the last
-// interval of it. The unsaved usage of a job that leaves the queue first
-// (deleted, failed, finished) moves to the engine's pending usage (unlink),
+// like it, one per such answer; settleMiss). A server that missed a
+// segment is in its tried set and is not asked again, but a pause, hold
+// or restart drops the tried sets: a server asked again then counts
+// again. It also adds the delivered bytes to the used amount of each
+// server with a block; a crash loses at most the last interval of it. A
+// job that ends (finishDownload, or saveFailing for a failing job) saves
+// a checkpoint first, so its job_stats row sums all of its usage. The
+// unsaved usage of a job that leaves the queue without one (deleted, or
+// a checkpoint that failed) moves to the engine's pending usage (unlink),
 // which the next checkpoint saves; a failed checkpoint puts it back there
 // (restoreUsage). The in-memory amount of a block can run ahead of the
 // stored one by the articles in flight when a block is used up.
