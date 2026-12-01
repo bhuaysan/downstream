@@ -283,8 +283,10 @@ func (s *Store) RecordIndexerSearch(ctx context.Context, name string, at time.Ti
 	return nil
 }
 
-// RecordIndexerGrab books one grab (an NZB fetched from the named indexer
-// and queued) on the local day of at.
+// RecordIndexerGrab books one grab (an NZB the named indexer delivered)
+// on the local day of at. It is booked on delivery, before the NZB is
+// queued, so a grab that cannot be queued still counts: an indexer's
+// completed + failed can be lower than its grabs.
 func (s *Store) RecordIndexerGrab(ctx context.Context, name string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO indexer_usage (indexer_name, day, grabs) VALUES (?, ?, 1)
