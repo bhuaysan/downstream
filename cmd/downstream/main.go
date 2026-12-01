@@ -118,7 +118,7 @@ func run(ctx context.Context, args []string, lookupEnv func(string) (string, boo
 	// The engine runs post-processing under Run's context: cancelling it
 	// kills a running tool (exec.CommandContext) before Run returns.
 	eng := engine.New(engine.Deps{Store: db, Logger: logger, DataDir: cfg.DataDir, PostProc: pp})
-	searcher := search.New(search.Deps{Store: db, Logger: logger})
+	searcher := search.New(search.Deps{Store: db, Stats: db, Logger: logger})
 
 	dist, err := fs.Sub(web.Dist, "dist")
 	if err != nil {

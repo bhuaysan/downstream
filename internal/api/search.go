@@ -154,6 +154,7 @@ func (h *handlers) grab(w http.ResponseWriter, r *http.Request) {
 		Category: cat.Name,
 		Paused:   req.Paused,
 		Source:   store.SourceSearch,
+		Indexer:  g.IndexerName,
 	})
 	switch {
 	case err == nil:
