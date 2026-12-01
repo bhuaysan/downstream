@@ -2,7 +2,7 @@
 
 All notable changes to Downstream are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version may change the API or the database in ways that need a note here.
 
-## [Unreleased]
+## [0.0.5] - 2026-12-01
 
 Statistics: Settings has a new Statistics page that shows what the instance has done.
 
@@ -147,6 +147,7 @@ The first public release. Downstream runs as one container, `ghcr.io/bhuaysan/do
 - Downstream does not terminate TLS. Put it behind a reverse proxy that serves HTTPS only (see "Behind a reverse proxy" in the README).
 - "No login" means anyone who can reach the port can use Downstream.
 
+[0.0.5]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.5
 [0.0.4]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.4
 [0.0.3]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.3
 [0.0.2]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.2
