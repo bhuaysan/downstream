@@ -39,8 +39,10 @@ export function ServerStatsTable({ servers }: { servers: Stats['servers'] }) {
             </Td>
             <Td className="text-right text-ink-2 tabular-nums">
               {formatCount(s.missing)}
-              {s.articles > 0 && (
-                <span className="ml-1 text-mute">({formatPercent(s.missing / s.articles)})</span>
+              {s.articles + s.missing > 0 && (
+                <span className="ml-1 text-mute">
+                  ({formatPercent(s.missing / (s.articles + s.missing))})
+                </span>
               )}
             </Td>
             <Td className="pr-0 text-right text-ink-2 tabular-nums">{formatPercent(s.share)}</Td>
