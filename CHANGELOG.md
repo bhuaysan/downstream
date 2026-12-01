@@ -57,7 +57,7 @@ Fixes from a review of the whole codebase. Most of them change what happens when
 ### Changed
 
 - The first-run setup always creates a login with a user name and password. It no longer offers "No login". You can switch the login off later under **Settings → Login**. While it is off, the UI shows a banner under the top bar.
-- Browser tabs close their event stream while they are hidden and open it again when shown. See "Open tabs and the event stream" in the README.
+- Browser tabs close their event stream while they are hidden and open it again when shown. See "Open tabs and the event stream" in docs/reverse-proxy.md.
 - An event stream opened with a session cookie ends when that session ends: on logout, when the cookie expires, or when the login or the API key changes.
 - Queue events carry a sequence number (`seq`). A large reorder or category rename sends one `queue.changed` event instead of one event per job, so it no longer drops every open stream.
 
@@ -109,7 +109,7 @@ Hardening for running Downstream in production, mostly behind a reverse proxy an
 
 ### Added
 
-- `trusted_proxies` (or `DOWNSTREAM_TRUSTED_PROXIES`): name your reverse proxy, and its `X-Forwarded-Proto: https` marks the session cookie `Secure`. See "Behind a reverse proxy" in the README.
+- `trusted_proxies` (or `DOWNSTREAM_TRUSTED_PROXIES`): name your reverse proxy, and its `X-Forwarded-Proto: https` marks the session cookie `Secure`. See docs/reverse-proxy.md.
 - The image includes `tzdata`. Set `TZ` (for example `Europe/Berlin`) to get log times in your time zone; the default stays UTC.
 - CI runs the tests, the linters and the build on every push and pull request.
 
@@ -142,9 +142,9 @@ The first public release. Downstream runs as one container, `ghcr.io/bhuaysan/do
 
 ### Known limitations
 
-- The Compose example is tested with rootful Docker only. Rootless Docker and Podman map container uids differently; see the README.
+- The Compose example is tested with rootful Docker only. Rootless Docker and Podman map container uids differently; see docs/docker.md.
 - The image has no `HEALTHCHECK`. Use `GET /api/health` from outside if you need one.
-- Downstream does not terminate TLS. Put it behind a reverse proxy that serves HTTPS only (see "Behind a reverse proxy" in the README).
+- Downstream does not terminate TLS. Put it behind a reverse proxy that serves HTTPS only (see docs/reverse-proxy.md).
 - "No login" means anyone who can reach the port can use Downstream.
 
 [0.0.5]: https://github.com/bhuaysan/downstream/releases/tag/v0.0.5
