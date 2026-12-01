@@ -32,7 +32,7 @@ Done when:
 - [x] A segment missing on the primary and found on the backup counts one `missing` for the primary (engine test with `nntptest`)
 - [x] Indexer searches, errors and grabs are counted (search test with `httptest`)
 - [ ] The Statistics page works against the mock (populated and empty) and against a real daemon, checked in the browser
-- [ ] `make test` and `make lint` pass; `go list -deps ./cmd/downstream` has no cgo
+- [x] `make test` and `make lint` pass; `go list -deps ./cmd/downstream` has no cgo
 - [x] `code-reviewer` verdict is "ready to merge"
 
 ---
