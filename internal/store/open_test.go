@@ -41,8 +41,8 @@ func TestOpenCreatesFileWithMode0600(t *testing.T) {
 func TestOpenAppliesMigrations(t *testing.T) {
 	st, path := openTestStorePath(t)
 
-	if v := userVersion(t, openRaw(t, path)); v != 5 {
-		t.Errorf("user_version = %d, want 5 (0001_init, 0002_search, 0003_sabnzbd, 0004_pause_reason, 0005_server_usage)", v)
+	if v := userVersion(t, openRaw(t, path)); v != 6 {
+		t.Errorf("user_version = %d, want 6 (0001_init, 0002_search, 0003_sabnzbd, 0004_pause_reason, 0005_server_usage, 0006_stats)", v)
 	}
 
 	c, err := st.DefaultCategory(t.Context())
@@ -104,8 +104,8 @@ func TestOpenReopenKeepsData(t *testing.T) {
 	if len(cats) != 1 {
 		t.Errorf("categories after reopen = %d, want 1 (migrations must not run twice)", len(cats))
 	}
-	if v := userVersion(t, openRaw(t, path)); v != 5 {
-		t.Errorf("user_version after reopen = %d, want 5", v)
+	if v := userVersion(t, openRaw(t, path)); v != 6 {
+		t.Errorf("user_version after reopen = %d, want 6", v)
 	}
 }
 

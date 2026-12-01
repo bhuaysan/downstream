@@ -622,10 +622,11 @@ func TestUsageSurvivesJobAndHistoryDeletes(t *testing.T) {
 	}
 }
 
-// 0005_server_usage.sql: server_usage.server_id references servers ON DELETE
-// CASCADE (the store opens SQLite with foreign_keys on), so DeleteServer
-// removes the server's rows and leaves those of other servers.
-func TestDeleteServerRemovesServerUsage(t *testing.T) {
+// 0006_stats.sql: server_usage has no foreign key any more (statistics are
+// durable, ROADMAP M13), so DeleteServer keeps the server's rows. Its
+// usage totals, which only serve Server.usage, leave the deleted server
+// out.
+func TestDeleteServerKeepsServerUsage(t *testing.T) {
 	st, path := openTestStorePath(t)
 	raw := openRaw(t, path)
 	gone := createQuotaServer(t, st, 1000, 0)
@@ -653,8 +654,8 @@ func TestDeleteServerRemovesServerUsage(t *testing.T) {
 		t.Fatalf("DeleteServer: %v", err)
 	}
 
-	if n := rawCount(t, raw, "SELECT COUNT(*) FROM server_usage WHERE server_id = ?", gone.ID); n != 0 {
-		t.Errorf("server_usage has %d rows of the deleted server, want 0", n)
+	if n := rawCount(t, raw, "SELECT COUNT(*) FROM server_usage WHERE server_id = ?", gone.ID); n != 2 {
+		t.Errorf("server_usage has %d rows of the deleted server, want 2 (kept for statistics)", n)
 	}
 	wantUsageRows(t, raw, kept.ID, usageRow{"2025-03-01", 2, 20}, usageRow{"2025-03-02", 4, 40})
 	totals, err := st.ServerUsageTotals(t.Context(), at(2, 12, 0))
@@ -671,8 +672,8 @@ func TestDeleteServerRemovesServerUsage(t *testing.T) {
 
 // 0005_server_usage.sql upgrades a version-4 database without touching its
 // rows: existing servers get quota 0 and used 0, and the usage table works.
-// The version-4 file is made by dropping what 0005 added, which leaves the
-// schema as 0001 to 0004 created it. "Usage from before the upgrade is not
+// The version-4 file is made by dropping what 0005 and 0006 added, which
+// leaves the schema as 0001 to 0004 created it. "Usage from before the upgrade is not
 // backfilled" (docs/block-accounts.md).
 func TestMigration0005UpgradesExistingDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "v4.db")
@@ -688,6 +689,9 @@ func TestMigration0005UpgradesExistingDatabase(t *testing.T) {
 
 	raw := openRaw(t, path)
 	for _, q := range []string{
+		"DROP TABLE job_stats",
+		"DROP TABLE indexer_usage",
+		"ALTER TABLE jobs DROP COLUMN indexer",
 		"DROP TABLE server_usage",
 		"ALTER TABLE servers DROP COLUMN quota_bytes",
 		"ALTER TABLE servers DROP COLUMN quota_used_bytes",
@@ -705,8 +709,8 @@ func TestMigration0005UpgradesExistingDatabase(t *testing.T) {
 			t.Errorf("Close (after upgrade): %v", err)
 		}
 	})
-	if v := userVersion(t, openRaw(t, path)); v != 5 {
-		t.Errorf("user_version after upgrade = %d, want 5", v)
+	if v := userVersion(t, openRaw(t, path)); v != 6 {
+		t.Errorf("user_version after upgrade = %d, want 6", v)
 	}
 	got, err := st2.Server(t.Context(), srv.ID)
 	if err != nil {
