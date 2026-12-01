@@ -1,39 +1,12 @@
 # Roadmap
 
-What is planned next for Downstream. Finished milestones (M0 to M12, D1, D2), with their decisions and "Done when" criteria, are in [docs/roadmap-history.md](docs/roadmap-history.md); code comments that cite "ROADMAP M<N>" point there. User-facing changes per release are in [CHANGELOG.md](CHANGELOG.md).
+What is planned next for Downstream. Finished milestones (M0 to M13, D1, D2), with their decisions and "Done when" criteria, are in [docs/roadmap-history.md](docs/roadmap-history.md); code comments that cite "ROADMAP M<N>" point there. User-facing changes per release are in [CHANGELOG.md](CHANGELOG.md).
 
-**Status:** release 0.0.4 is the latest. Downstream downloads NZBs from prioritised news servers with failover to backup and block accounts (with a quota per server), repairs with par2, unpacks rar and 7z, searches all Newznab indexers at once with its own query language, offers a SABnzbd-compatible API for Sonarr and Radarr, and ships as a container image for amd64 and arm64.
+**Status:** release 0.0.4 is the latest. Downstream downloads NZBs from prioritised news servers with failover to backup and block accounts (with a quota per server), repairs with par2, unpacks rar and 7z, searches all Newznab indexers at once with its own query language, offers a SABnzbd-compatible API for Sonarr and Radarr, and ships as a container image for amd64 and arm64. Settings has a Statistics page (bytes per server over time, indexers, categories, post-processing) that survives deleting history.
 
-**Next:** M13 Statistics (below). After that, new work is taken from "Later". A new milestone gets its own section here with its tasks and "Done when", is built on `feat/m<N>-<slug>`, and moves to `docs/roadmap-history.md` once it is merged.
+**Next:** no milestone is scheduled. New work is taken from "Later" below. A new milestone gets its own section here with its tasks and "Done when", is built on `feat/m<N>-<slug>`, and moves to `docs/roadmap-history.md` once it is merged.
 
 Open **(verify)** items in `docs/specs/` must be checked during the milestone that uses them.
-
----
-
-## M13 Statistics (`feat/m13-statistics`)
-A Statistics section under Settings shows what the instance has done: bytes over time, per server, per indexer, per category, success rate and post-processing. Statistics are durable: deleting history entries, servers or indexers does not shrink them; only "Reset statistics" clears them. Charts are hand-built SVG components (no new npm dependency).
-
-Decisions:
-- `job_stats` holds one row per finished job, without a foreign key, written in the same transaction as the history row; migration 0006 backfills it from `history`, `jobs` and `job_stages`.
-- `jobs.indexer` records the indexer a search grab came from.
-- `server_usage` loses its `ON DELETE CASCADE`, keeps a `server_name` snapshot and gains `missing` (articles the server did not have).
-- `indexer_usage` counts searches, errors, latency and grabs per indexer name and day.
-- `GET /api/stats?range=&bucket=` and `DELETE /api/stats`; the page refetches on `history.added`, no new SSE event and no polling.
-
-Tasks:
-- [x] T1 Contracts: migration 0006 with backfill, store and API stubs, DTOs, `docs/api.md` "Statistics", web types and `ApiClient` method, DESIGN.md chart tokens
-- [x] T2 Store and API: `job_stats` written on every finish path, `Stats` aggregation (totals, series by day/week/month stacked by server, breakdowns by category/indexer/outcome, server and indexer tables, post-processing), `ResetStats`, handlers
-- [x] T3 Engine and search: per-server missing articles booked through `SaveProgress`; indexer searches, errors, latency and grabs recorded; `jobs.indexer` set on grab
-- [x] T4 Web: Settings → Statistics with range picker, KPI row, stacked bar chart, breakdown bars, server and indexer tables, post-processing block, reset with confirm, empty state; mock data and an empty scenario
-
-Done when:
-- [x] Totals and charts survive deleting history entries and deleting a server; "Reset statistics" clears them (store tests)
-- [x] Migration 0006 backfills `job_stats` from an existing database (migration test)
-- [x] A segment missing on the primary and found on the backup counts one `missing` for the primary (engine test with `nntptest`)
-- [x] Indexer searches, errors and grabs are counted (search test with `httptest`)
-- [ ] The Statistics page works against the mock (populated and empty) and against a real daemon, checked in the browser
-- [x] `make test` and `make lint` pass; `go list -deps ./cmd/downstream` has no cgo
-- [x] `code-reviewer` verdict is "ready to merge"
 
 ---
 
