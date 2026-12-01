@@ -10,7 +10,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -352,7 +351,7 @@ func m11Engine(t *testing.T) (*Engine, string) {
 	}
 	e := New(Deps{
 		Store:         st,
-		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:        slog.New(slog.DiscardHandler),
 		DataDir:       dataDir,
 		FlushInterval: time.Hour, // checkpoints only when the test runs them
 	})

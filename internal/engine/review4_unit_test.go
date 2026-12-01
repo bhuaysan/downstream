@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"io"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -145,7 +144,7 @@ func unitEngineStoppable(t *testing.T, flush time.Duration) (*Engine, *store.Sto
 	}
 	e := New(Deps{
 		Store:         st,
-		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:        slog.New(slog.DiscardHandler),
 		DataDir:       dataDir,
 		FlushInterval: flush,
 	})

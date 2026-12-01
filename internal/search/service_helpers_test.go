@@ -539,7 +539,7 @@ func newSvcRig(t *testing.T, timeout time.Duration) *svcRig {
 	r := &svcRig{t: t, clock: newSvcClock(), st: newSvcStore(), exited: make(chan struct{})}
 	r.svc = New(Deps{
 		Store:   r.st,
-		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:  slog.New(slog.DiscardHandler),
 		Timeout: timeout,
 		Now:     r.clock.Now,
 	})

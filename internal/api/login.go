@@ -264,7 +264,7 @@ func (h *handlers) decodeLoginBody(w http.ResponseWriter, r *http.Request, v any
 	// The body is read; an expired deadline must not hit a later background
 	// read of the server and cancel r.Context().
 	if err := rc.SetReadDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		h.log.Warn("clear login body deadline", "err", err)
+		h.log.WarnContext(r.Context(), "clear login body deadline", "err", err)
 	}
 	return true
 }
