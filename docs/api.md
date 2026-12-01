@@ -2,7 +2,7 @@
 
 The contract between the daemon (`internal/api`) and the web UI (`web/`). The UI's two clients implement it: the real client (`web/src/api/realClient.ts`) and the mock (`web/src/api/mock/`, `VITE_API_MOCK=1`). The TypeScript shapes in [`web/src/api/types.ts`](../web/src/api/types.ts) are the reference for every body below. Change this file, `types.ts` and both clients together.
 
-Status: **M5 contract**, built; the login (M8) and block accounts (M12) are added. The daemon and the web UI both follow it. It was checked against the code at the end of M5; the reasons for the changes are in [ui-integration.md](ui-integration.md). A change on either side goes through this file. Open points are listed at the end.
+Status: **M5 contract**, built; the login (M8), block accounts (M12) and statistics (M13) are added. The daemon and the web UI both follow it. It was checked against the code at the end of M5; the reasons for the changes are in [ui-integration.md](ui-integration.md). A change on either side goes through this file. Open points are listed at the end.
 
 ## Conventions
 
@@ -182,10 +182,39 @@ A repeated `POST /api/search` that reuses a live run recomputes `inQueue` and `a
 - A test of a saved server that finds no free connection (the provider's 400 greeting, `too-many-connections`) is still `200` with `ok: false`, but the stored status and `lastTestedAt` stay as they were, and nothing is reloaded. The message is "The server allows no more connections right now. Downstream or another news reader is using them, so this test could not open its own." This happens when the engine already holds the provider's connections. An unsaved server gets the general message "The server has no free connection for this account. Close other news readers and try again." and nothing is stored.
 - `Server.status`: `ok`, `login-failed`, `unreachable`, `untested`, `quota-used-up`, `disabled`. `quota-used-up` is saved by the engine when the block is used up (M12); `disabled` wins over every stored status.
 - **Block accounts (M12).** `Server.quotaBytes` is the size of a prepaid block in bytes, 0 for no block. `Server.quotaUsedBytes` is how much of it is used: Downstream adds the article bytes it receives from the server at each resume checkpoint (only while `quotaBytes` is above 0), and the owner corrects it from the provider's account page. What is left is `quotaBytes - quotaUsedBytes`; at 0 or below the block is used up. `ServerInput.quotaBytes` and `ServerInput.quotaUsedBytes` are optional: omitted (or null) keeps the stored value on `PUT` and means 0 on `POST`. A negative value is 400; a fraction is not valid JSON for the field (400, the generic JSON text). `quotaUsedBytes` above `quotaBytes` is allowed (the provider may count more than Downstream). Raising `quotaBytes` or lowering `quotaUsedBytes` so that something is left starts a used-up server again; a passing connection test alone does not, and it leaves the status at `quota-used-up` while the block is used up. Clients send `quotaUsedBytes` only when the owner changed it: sending the loaded value overwrites the bytes booked since it was loaded. The UI shows sizes in decimal GB and TB (1 GB = 10⁹ bytes), as providers do.
-- `Server.usage` is `{todayBytes, monthBytes, totalBytes}`: the article bytes Downstream received from this server today, this calendar month (both in the daemon's local time zone, `TZ`) and since M12 was installed. It is never null; a server with no downloads has zeros. It counts what the engine saved at its checkpoints, so it is a little below the provider's count: 430 replies, unusable bodies and the last seconds before a crash are not counted. Deleting jobs or history keeps it; deleting the server removes it.
+- `Server.usage` is `{todayBytes, monthBytes, totalBytes}`: the article bytes Downstream received from this server today, this calendar month (both in the daemon's local time zone, `TZ`) and since M12 was installed or statistics were last reset. It is never null; a server with no downloads has zeros. It counts what the engine saved at its checkpoints, so it is a little below the provider's count: 430 replies, unusable bodies and the last seconds before a crash are not counted. Deleting jobs, history or the server keeps the stored days (they feed the statistics, see "Statistics"); "Reset statistics" (`DELETE /api/stats`) clears them, so `usage` starts again at zero while `quotaUsedBytes` stays.
 - A server with a block (`quotaBytes` above 0) whose login is rejected gets the hint "If the block is used up, top it up and update the amount in Settings." after the usual text, both in the `server-login-failed` warning and in a failed `login-rejected` test (saved or unsaved input). Downstream does not guess from the provider's reply text. `Indexer.status`: `ok`, `key-rejected`, `unreachable`, `untested`, `disabled`.
 - `SabnzbdSettings` is `{"apiKey": string}`: the key Sonarr, Radarr and Prowlarr enter for the SABnzbd API. It is created on first use and stored in SQLite. Unlike server passwords and indexer keys it is returned, because the user has to copy it; it only opens the SABnzbd API. `POST /api/settings/sabnzbd/key` replaces it with a new random key (32 hex characters, like SABnzbd's) and the old one stops working at once. The UI asks before regenerating, because every connected app then needs the new key.
 - Indexer URLs are stored without the API key: an `apikey` query parameter is removed and becomes the key when `apiKey` is not given. An empty `apiKey` counts as not given (keeps the stored key). A URL with a user name or password is rejected (400). Logs never contain the key (CLAUDE.md).
+
+## Statistics
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/stats?range=&bucket=` | | `Stats` |
+| DELETE | `/api/stats` | | 204 |
+
+The Statistics page under Settings (M13). Statistics are durable: deleting history entries, jobs, servers or indexers does not shrink them; only `DELETE /api/stats` clears them. Days are calendar days in the daemon's local time zone (`TZ`), written `YYYY-MM-DD`.
+
+- `range` is `7d`, `30d`, `90d`, `1y` or `all`; absent means `30d`. A range ends today and includes it (`7d` is today and the six days before).
+- `bucket` is `day`, `week` or `month`; absent means the range's default: `day` for `7d` and `30d`, `week` for `90d`, `month` for `1y` and `all`. Weeks start on Monday. A bucket's key is its first day.
+- Any other `range` or `bucket` is 400 "range must be 7d, 30d, 90d, 1y or all, and bucket day, week or month."
+
+`Stats` (byte counts are integers; a field marked nullable is `null` when there is no data):
+- `range`, `bucket`: the values in effect. `from`: the first day of the range, `null` for `all`. `to`: today. `since`: the first day with any recorded statistic, `null` when nothing is recorded.
+- `totals`: `lifetimeBytes` (all time, ignores the range), `rangeBytes` (server bytes in range), `jobsCompleted`, `jobsFailed`, `successRate` (completed / (completed + failed), nullable), `avgSpeedBps` (downloaded bytes divided by download seconds of the jobs that finished in range, nullable), `articles` (articles the servers delivered in range), `missingArticles` (articles some server did not have, in range).
+- `series[]`: one `{bucket, bytes, byServer[]}` per bucket from `from` (for `all`, from `since`) to `to`, oldest first, zero-filled; `byServer[]` is `{server, bytes}` by server name. Empty for `all` while nothing is recorded.
+- `servers[]`: every server with usage in range, bytes descending: `{name, deleted, bytes, articles, missing, share}`. `share` is the server's part of `rangeBytes`, 0 when `rangeBytes` is 0. Usage is counted per server; a deleted server keeps the last name it had (`deleted: true`).
+- `indexers[]`: every indexer with activity in range, searches descending: `{name, deleted, searches, errors, avgLatencyMs, grabs, completed, failed}`. `avgLatencyMs` is null with zero searches. `completed` and `failed` count the finished jobs grabbed from that indexer. Indexers are counted by name; `deleted` is true when no indexer has that name any more.
+- `categories[]`: `{name, jobs, bytes}` for the jobs that finished in range, bytes descending; a job without a category counts as `Default`.
+- `failures[]`: `{stage, jobs}`, the failed jobs in range by the stage they failed in (`downloading`, `verifying`, `repairing`, `extracting`, `cleaning`), count descending.
+- `postproc`: `jobs` (finished in range), `repaired` (jobs that ran a repair), `repairRate` (nullable), `avgVerifySecs`, `avgRepairSecs`, `avgExtractSecs` (each the average over the jobs that ran the stage, nullable).
+
+Where the numbers come from: bytes, articles and missing articles from the per-server daily usage the engine saves at its checkpoints (as `Server.usage`); jobs, categories, failures and post-processing from one record per finished job, written together with its history entry; searches, errors, latency and grabs from a daily count per indexer. A job that is retried and finishes again counts once, with its final outcome. The daemon remembers the indexer a search grab came from on the job (`jobs.indexer`, not part of `Job`), so an indexer's `completed` and `failed` follow its grabs. Statistics from before M13: finished jobs still in the history are counted (without their indexer), and server usage since M12; searches before M13 are not.
+
+`DELETE /api/stats` clears every statistic: the finished-job records, the per-server daily usage and the per-indexer counts. `Server.usage` (today, month, total) therefore starts again at zero; a block account's `quotaUsedBytes` is not reset. History, jobs, servers and indexers are not touched.
+
+There is no statistics event: the UI refetches the stats query when `history.added` arrives.
 
 ## SABnzbd API
 
@@ -251,6 +280,7 @@ The web UI shows these strings as they are, so they are copied from the daemon. 
 | 400 | NZB by URL that is not http or https | url must be an http or https link. |
 | 400 | Server `quotaBytes` negative | quotaBytes must not be negative. |
 | 400 | Server `quotaUsedBytes` negative | quotaUsedBytes must not be negative. |
+| 400 | Stats `range` or `bucket` | range must be 7d, 30d, 90d, 1y or all, and bucket day, week or month. |
 | 400 | Category with an empty name | name must not be empty. |
 | 400 | Category `folder` that is not a plain relative folder | folder must be a relative path inside the completed folder. |
 | 400 | `POST /api/session` with neither or both kinds of credentials | Send a user name and password, or the API key. |

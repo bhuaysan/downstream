@@ -7,7 +7,7 @@ A block account is a prepaid amount of download volume (for example 500 GB) at a
 Migration `0005_server_usage.sql`:
 
 - `servers.quota_bytes` (0 = no block) and `servers.quota_used_bytes`, both `INTEGER NOT NULL DEFAULT 0`. In Go: `store.Server.QuotaBytes` / `QuotaUsedBytes` (`int64`), `store.ServerInput.QuotaBytes` / `QuotaUsedBytes` (`*int64`, nil keeps on update and means 0 on create).
-- `server_usage (server_id, day, articles, bytes)`, primary key `(server_id, day)`, `server_id` references `servers (id) ON DELETE CASCADE` (the store opens SQLite with `foreign_keys(1)`). One row per server and local day.
+- `server_usage (server_id, day, articles, bytes)`, primary key `(server_id, day)`. One row per server and local day. M13 (`0006_stats.sql`) rebuilt it without the foreign key and added `server_name` and `missing`: the rows now outlive a deleted server for the statistics, and only "Reset statistics" clears them (`quota_used_bytes` stays).
 - `job_servers` stays as it is: per job, deleted with the job, no foreign key on the server.
 
 Usage from before the upgrade is not backfilled.
