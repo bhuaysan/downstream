@@ -27,7 +27,7 @@ func newProxyRig(t *testing.T, proxies []string) *authRig {
 	}
 	rig := newAuthRig(t, testKey, io.Discard)
 	rig.h = NewRouter(Deps{
-		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:         slog.New(slog.DiscardHandler),
 		APIKey:         testKey,
 		Store:          rig.st,
 		TrustedProxies: list,

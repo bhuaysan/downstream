@@ -106,7 +106,9 @@ func secureRequest(r *http.Request, trusted config.TrustedProxies) bool {
 
 // sessionCookie builds the session cookie; secure comes from secureRequest.
 func sessionCookie(secure bool, value string, maxAge int) *http.Cookie {
-	return &http.Cookie{
+	// Secure is not always true on purpose: secureRequest sets it for TLS or a
+	// trusted proxy's https, and plain-HTTP LAN setups must still log in.
+	return &http.Cookie{ //nolint:gosec // G124: see the comment above.
 		Name:     sessionCookieKey,
 		Value:    value,
 		Path:     sessionCookiePath,

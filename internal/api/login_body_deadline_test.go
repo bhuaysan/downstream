@@ -58,7 +58,7 @@ type bodyRig struct {
 func newBodyRig(t *testing.T, timeout time.Duration, pick func(*handlers) http.HandlerFunc) *bodyRig {
 	t.Helper()
 	auth := newAuthRig(t, testKey, io.Discard)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	h := &handlers{
 		deps:        Deps{Logger: logger, APIKey: testKey, Store: auth.st},
 		log:         logger,
