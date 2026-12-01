@@ -42,6 +42,7 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 
 ### Engine and post-processing
 - Statistics: `job_stats.download_secs` is wall-clock time of the `downloading` stage, so pauses, a full disk, a used-up block and daemon downtime (a restart closes the old stage with the down time) lower "Average speed"; record pauses as a stage or leave paused/down time out (M13 review)
+- Statistics: a job that fails while untrusted, or whose checkpoint before the finish fails, keeps its unsaved usage out of `job_stats` (it still reaches `job_servers` and `server_usage`) (M13 review fixes)
 - Statistics: `job_stats.finished_at`, `source`, `size_bytes`, `missing_articles` and `total_articles` are written but not read yet; kept on purpose because history can be backfilled only once (M13 review)
 - Block accounts: a server with stored `quota-used-up` whose runner still runs gets `markOK` from ReloadServers; if the block runs out at that moment the stored status can stay `ok` until the next restart (M12 re-review)
 - Block accounts: removing a block keeps the stored `quota_used_bytes`, so an API client that later sends only `quotaBytes` gets the old used amount back (M12 re-review)
