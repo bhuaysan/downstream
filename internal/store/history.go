@@ -76,6 +76,29 @@ type FileDamage struct {
 // HistoryEntry.Damaged reads what the job ended with even when no
 // checkpoint saved the counts before. It writes only these counts, never
 // the done or missing bitmaps. A file of another job is not touched.
+//
+// Statistics (M13): every finished job passes here (finishLocked,
+// failUnloadable and undoRetry in the engine; FinishJob calls this), so
+// the same transaction writes the job's job_stats row after the history
+// row, as an upsert on job_id that replaces every column:
+//   - finished_at, status and failed_stage from h; size_bytes from h;
+//   - day: h.FinishedAt.In(time.Local) as YYYY-MM-DD, as SaveProgress
+//     books server_usage;
+//   - category: the job's category name, as the history row;
+//   - source, indexer, missing_articles and total_articles from jobs;
+//   - downloaded_bytes: SUM(job_servers.bytes) of the job;
+//   - download_secs, verify_secs, repair_secs, extract_secs: the sums of
+//     job_stages.duration for downloading, verifying, repairing and
+//     extracting, NULL when the job has no row of that stage (it did not
+//     run). The stage still open here (the engine starts the terminal
+//     stage only after the finish) counts up to h.FinishedAt.
+//
+// One row per job: a retried job replaces its earlier failure with its
+// final outcome, and finishing it again (undoRetry) is harmless.
+// RequeueJob leaves job_stats alone, so a failure stays counted while its
+// retry runs. downloaded_bytes and the stage seconds add up over every
+// run of the job, because job_servers and job_stages accumulate over
+// retries; missing_articles and total_articles are those of the last run.
 func (s *Store) FinishJobWithDamage(ctx context.Context, h HistoryEntry, files []FileDamage) error {
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var pos sql.NullInt64
