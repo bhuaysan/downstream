@@ -162,6 +162,9 @@ func apiRouter(d Deps) http.Handler {
 		r.Delete("/indexers/{id}", h.deleteIndexer)
 		r.Post("/indexers/{id}/test", h.testIndexer)
 
+		r.Get("/stats", h.getStats)
+		r.Delete("/stats", h.deleteStats)
+
 		r.Post("/search", h.startSearch)
 		r.Get("/search/recent", h.recentSearches)
 		r.Get("/search/saved", h.savedSearches)
