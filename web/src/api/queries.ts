@@ -155,15 +155,11 @@ export function useLoginSettings() {
   })
 }
 
-/**
- * Statistics for a range. history.added invalidates it (see cache.ts), so it
- * is not refetched on focus or mount.
- */
+/** Statistics for a range. history.added invalidates it (see cache.ts). */
 export function useStats(range: StatsRange, bucket?: StatsBucket) {
   const api = useApi()
   return useQuery({
     queryKey: queryKeys.stats(range, bucket),
     queryFn: ({ signal }) => api.stats(range, bucket, signal),
-    staleTime: Infinity,
   })
 }

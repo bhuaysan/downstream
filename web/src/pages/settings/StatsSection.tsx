@@ -173,7 +173,10 @@ export function StatsSection() {
         }
       />
       <StatsRangePicker value={range} onChange={setRange} />
-      <div className="mt-6" aria-live="polite">
+      <p className="mt-6 text-small text-mute" role="status">
+        {stats?.since ? `Showing ${ranges.find((r) => r.id === range)?.long ?? ''}` : ''}
+      </p>
+      <div className="mt-2" aria-busy={query.isFetching}>
         {stats === undefined ? (
           query.isError ? (
             <SectionError

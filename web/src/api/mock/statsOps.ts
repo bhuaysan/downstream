@@ -52,7 +52,13 @@ const buckets: readonly StatsBucket[] = ['day', 'week', 'month']
 const rangeDays: Record<StatsRange, number | null> = { '7d': 7, '30d': 30, '90d': 90, '1y': 365, all: null }
 const historyDays = 300
 /** The server that was removed again; its stats stay by name. */
-const goneServer = 'Frugal'
+/**
+ * A removed server that had the same name as a live one. Fixture keys are
+ * unique, the name sent to the UI is the part before the separator.
+ */
+const sep = '\u0001'
+const goneServer = `Eweka${sep}removed`
+const serverName = (key: string): string => key.split(sep)[0] ?? key
 const goneServerDays = 110
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -186,6 +192,8 @@ function avg(days: StatsDay[], stage: 'verify' | 'repair' | 'extract'): number |
   return jobs === 0 ? null : Math.round(sum(days.map((d) => d[stage].secs)) / jobs)
 }
 
+const rangeError = 'range must be 7d, 30d, 90d, 1y or all, and bucket day, week or month.'
+
 export function buildStats(
   state: MockState,
   rangeParam: string,
@@ -194,10 +202,10 @@ export function buildStats(
   const range = ranges.find((r) => r === rangeParam)
   const bucket = bucketParam === undefined ? undefined : buckets.find((b) => b === bucketParam)
   if (!range) {
-    throw new ApiError(400, `unknown range "${rangeParam}"`)
+    throw new ApiError(400, rangeError)
   }
   if (bucketParam !== undefined && !bucket) {
-    throw new ApiError(400, `unknown bucket "${bucketParam}"`)
+    throw new ApiError(400, rangeError)
   }
   const use: StatsBucket =
     bucket ?? (range === '7d' || range === '30d' ? 'day' : range === '90d' ? 'week' : 'month')
@@ -246,8 +254,8 @@ export function buildStats(
   }
   const servers: StatsServer[] = [...serverTotals]
     .map(([name, t]) => ({
-      name,
-      deleted: !state.servers.some((s) => s.name === name),
+      name: serverName(name),
+      deleted: name.includes(sep) || !state.servers.some((s) => s.name === serverName(name)),
       ...t,
       share: rangeBytes === 0 ? 0 : t.bytes / rangeBytes,
     }))
@@ -325,7 +333,7 @@ export function buildStats(
       .map(([bucketKey, byServer]) => ({
         bucket: bucketKey,
         bytes: sum([...byServer.values()]),
-        byServer: [...byServer].map(([server, bytes]) => ({ server, bytes })),
+        byServer: [...byServer].map(([server, bytes]) => ({ server: serverName(server), bytes })),
       })),
     servers,
     indexers,

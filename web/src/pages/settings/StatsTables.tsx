@@ -2,7 +2,7 @@ import type { Stats } from '../../api/types'
 import { State } from '../../components/ui/State'
 import { Table, Td, Th, THead, Tr } from '../../components/ui/Table'
 import { formatBytes } from '../../lib/format'
-import { formatCount, formatLatency, formatPercent } from './statsView'
+import { formatCount, formatLatency, formatPercent, serverKey } from './statsView'
 
 function Removed() {
   return (
@@ -25,8 +25,8 @@ export function ServerStatsTable({ servers }: { servers: Stats['servers'] }) {
         </tr>
       </THead>
       <tbody>
-        {servers.map((s) => (
-          <Tr key={s.name} className="hover:bg-transparent">
+        {servers.map((s, i) => (
+          <Tr key={serverKey(i)} className="hover:bg-transparent">
             <Td wrap className="max-w-0 pl-0 text-ink">
               <span className="block truncate">
                 {s.name}
