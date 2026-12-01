@@ -68,6 +68,7 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 		Dir:      jobDirName(name, id),
 		Category: req.Category,
 		Source:   req.Source,
+		Indexer:  req.Indexer,
 		Paused:   req.Paused,
 		Password: doc.Password(),
 		NZB:      req.Data,

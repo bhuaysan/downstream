@@ -30,6 +30,22 @@ func (e *Engine) settle(ctx context.Context, t task, report func() result, d *de
 	return b.usedUp
 }
 
+// settleMiss is settle for a segment the worker's server could not
+// deliver. server, when set, is the server that did not have the article:
+// the miss is booked as its usage (store.ServerUsage.Missing) under the
+// same hold of e.mu as the result, so the checkpoint that finishDownload
+// saves, or the pending usage of a job that leaves the queue, carries it.
+// A result of a job that left the queue books nothing.
+func (e *Engine) settleMiss(ctx context.Context, t task, report func() result, server string) {
+	e.mu.Lock()
+	b := e.accountLocked(t, report(), nil)
+	if server != "" && b.job != nil {
+		b.job.usageOf(server).Missing++
+	}
+	e.mu.Unlock()
+	e.followUp(ctx, b)
+}
+
 // booking is a booked result with what it finished.
 type booking struct {
 	job  *job

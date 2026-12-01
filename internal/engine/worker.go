@@ -303,7 +303,13 @@ func (r *runner) report(ctx context.Context, t task, l *lease, res fetchResult, 
 		r.transient.Store(0)
 		r.refused.reset()
 		e.log.DebugContext(ctx, "segment not on server", "server", r.srv.Name, "job", t.Job, "file", t.File, "segment", t.Seg, "err", res.err)
-		e.settle(ctx, t, func() result { return e.sched.miss(t, r.srv.ID) }, nil)
+		// Only an article the server does not have counts as its miss
+		// (store.ServerUsage.Missing); a damaged or oversized copy does not.
+		missedBy := ""
+		if errors.Is(res.err, nntp.ErrNoSuchArticle) {
+			missedBy = r.srv.ID
+		}
+		e.settleMiss(ctx, t, func() result { return e.sched.miss(t, r.srv.ID) }, missedBy)
 	case outcomeRetry:
 		if res.articleErr {
 			// Not a connection-level error: the cap of sched.retry moves
