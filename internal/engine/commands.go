@@ -35,6 +35,9 @@ type AddRequest struct {
 	Category string
 	Paused   bool
 	Source   store.Source
+	// Indexer is the name of the indexer a search grab came from, stored as
+	// jobs.indexer for statistics. "" for uploads, URLs and the watch folder.
+	Indexer string
 }
 
 // AddNZB parses and stores a new job at the end of the queue and publishes
