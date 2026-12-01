@@ -127,7 +127,7 @@ func TestStatsTotalsJobsRateAndSpeed(t *testing.T) {
 func TestStatsTotalsLifetimeVersusRange(t *testing.T) {
 	st := openTestStore(t)
 	a, b := namedServer(t, st, "A"), namedServer(t, st, "B")
-	bookUsage(t, st, a.ID, "2024-06-01", 50, 5000, 7) // far before every range except all
+	bookUsage(t, st, a.ID, "2023-06-01", 50, 5000, 7) // before every range except all (1y starts 2024-03-13)
 	bookUsage(t, st, a.ID, "2025-03-05", 20, 200, 3)  // 30d, not 7d
 	bookUsage(t, st, a.ID, "2025-03-06", 4, 40, 1)    // first day of 7d
 	bookUsage(t, st, b.ID, "2025-03-12", 6, 60, 2)    // today
