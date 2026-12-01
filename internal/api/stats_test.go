@@ -143,10 +143,16 @@ func TestGetStatsNothingRecorded(t *testing.T) {
 	if to := s["to"]; to != before && to != after {
 		t.Errorf("to = %v, want today (%s)", to, before)
 	}
-	wantFrom := time.Now().In(time.Local).AddDate(0, 0, -29).Format("2006-01-02")
+	// The handler reads the clock itself, so a midnight during the request
+	// makes "today" either day. Whichever day it chose, from must be 29 days
+	// before that same day; "to" was checked against both days above.
+	toDay, err := time.ParseInLocation("2006-01-02", fmt.Sprint(s["to"]), time.Local)
+	if err != nil {
+		t.Fatalf("to = %v, want a day: %v", s["to"], err)
+	}
+	wantFrom := toDay.AddDate(0, 0, -29).Format("2006-01-02")
 	if s["from"] != wantFrom {
-		// A midnight between the two reads of the clock.
-		t.Errorf("from = %v, want %s (29 days before today)", s["from"], wantFrom)
+		t.Errorf("from = %v, want %s (29 days before to = %v)", s["from"], wantFrom, s["to"])
 	}
 	assertNull(t, "stats", s, "since")
 
@@ -317,10 +323,25 @@ func seededStats(t *testing.T, env *testEnv) (serverID string) {
 // docs/api.md "Statistics": the JSON names and values of a populated
 // answer.
 func TestGetStatsPopulated(t *testing.T) {
-	env := newEnv(t, envOpts{notRunning: true})
-	seededStats(t, env)
-
-	s := env.getStats(t, "range=7d")
+	// The data is booked at time.Now() and the handler reads the clock again.
+	// If midnight passes in between, the newest bucket is the new, empty day.
+	// Then the run is discarded and repeated once with fresh data; a second
+	// midnight cannot follow so soon.
+	var env *testEnv
+	var s map[string]any
+	for attempt := 0; ; attempt++ {
+		env = newEnv(t, envOpts{notRunning: true})
+		day := today()
+		seededStats(t, env)
+		s = env.getStats(t, "range=7d")
+		if today() == day {
+			break
+		}
+		if attempt == 1 {
+			t.Fatal("the day changed during both attempts")
+		}
+		t.Log("the day changed during the request, retrying with fresh data")
+	}
 	if isNull(s, "since") {
 		t.Errorf("since = %v, want a day", s["since"])
 	}
