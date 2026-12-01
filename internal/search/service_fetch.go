@@ -23,9 +23,15 @@ type fetchResult struct {
 	// the answer came from the response cache.
 	requested bool
 	cached    bool
-	err       error
-	timedOut  bool
-	duration  time.Duration
+	// asked is true when the outcome came from a request to the indexer
+	// that counts in its statistics: a search request, or a caps request
+	// that failed with no stored caps to fall back on. A cached answer, a
+	// query the indexer cannot run and a client that could not be built
+	// are not asked.
+	asked    bool
+	err      error
+	timedOut bool
+	duration time.Duration
 }
 
 // searchIndexer asks one indexer for run r and records the outcome. It
@@ -68,7 +74,7 @@ func (s *Service) query(ctx context.Context, r *run, t target, bypass bool) fetc
 			}
 			caps, hasCaps, res.newCaps = fetched, true, b
 		case !hasCaps:
-			res.err = err
+			res.err, res.asked = err, true
 			return res
 		default:
 			s.log.WarnContext(ctx, "caps refresh failed, using stored caps", "indexer_id", t.ix.ID, "indexer", t.ix.Name, "error", err)
@@ -89,7 +95,7 @@ func (s *Service) query(ctx context.Context, r *run, t target, bypass bool) fetc
 		}
 	}
 	res.items, res.err = client.Search(ctx, req)
-	res.requested = res.err == nil
+	res.requested, res.asked = res.err == nil, true
 	return res
 }
 
@@ -120,6 +126,9 @@ func (s *Service) record(r *run, t target, res fetchResult) {
 		}
 	}
 	s.storeOutcome(ctx, t, res, now)
+	if res.asked {
+		s.recordSearch(ctx, t.ix.Name, now, res.duration, res.err != nil)
+	}
 	if res.err != nil && !errors.Is(res.err, ErrCannotSearch) {
 		s.log.WarnContext(ctx, "indexer search failed", "indexer_id", t.ix.ID, "indexer", t.ix.Name,
 			"timeout", res.timedOut, "error", res.err)
@@ -156,6 +165,28 @@ func (s *Service) record(r *run, t target, res fetchResult) {
 		r.names = names
 	}
 	s.publishLocked(r, now)
+}
+
+// recordSearch books one indexer request in the statistics (Deps.Stats).
+// A failing recorder is logged and never fails the search.
+func (s *Service) recordSearch(ctx context.Context, name string, at time.Time, latency time.Duration, failed bool) {
+	if s.deps.Stats == nil {
+		return
+	}
+	if err := s.deps.Stats.RecordIndexerSearch(ctx, name, at, latency, failed); err != nil {
+		s.log.WarnContext(ctx, "record indexer search failed", "indexer", name, "error", err)
+	}
+}
+
+// recordGrab books one delivered NZB in the statistics (Deps.Stats). A
+// failing recorder is logged and never fails the grab.
+func (s *Service) recordGrab(ctx context.Context, name string, at time.Time) {
+	if s.deps.Stats == nil {
+		return
+	}
+	if err := s.deps.Stats.RecordIndexerGrab(ctx, name, at); err != nil {
+		s.log.WarnContext(ctx, "record indexer grab failed", "indexer", name, "error", err)
+	}
 }
 
 // retryDelay is how long a rate-limited indexer is left alone: the

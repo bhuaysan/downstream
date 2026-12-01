@@ -48,9 +48,22 @@ type Store interface {
 	ReleaseNames(ctx context.Context) (store.ReleaseNames, error)
 }
 
+// StatsRecorder books the indexer statistics of M13 (ROADMAP M13
+// "Decisions"). *store.Store implements it. The methods have the names and
+// meaning of the store's: RecordIndexerSearch counts one search request of
+// the indexer called name on the local day of at (failed when it did not
+// answer), RecordIndexerGrab one delivered NZB.
+type StatsRecorder interface {
+	RecordIndexerSearch(ctx context.Context, name string, at time.Time, latency time.Duration, failed bool) error
+	RecordIndexerGrab(ctx context.Context, name string, at time.Time) error
+}
+
 // Deps are the dependencies of a Service.
 type Deps struct {
-	Store  Store
+	Store Store
+	// Stats receives the indexer statistics; nil records nothing. It is a
+	// separate dependency, so Store keeps its methods.
+	Stats  StatsRecorder
 	Logger *slog.Logger
 	// HTTPClient is passed to every indexer.Client; nil uses
 	// http.DefaultClient.

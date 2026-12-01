@@ -20,6 +20,7 @@ import type {
   QueryProblem,
 } from '../types'
 import type { Filter } from './searchQuery'
+import type { StatsDay } from './statsOps'
 
 export type Scenario =
   | 'normal'
@@ -100,6 +101,8 @@ export interface MockState {
   /** Result ids that were grabbed, so snapshots can show "in queue". */
   grabbed: Set<string>
   speedHistory: number[]
+  /** The recorded days behind Settings > Statistics; empty on a fresh install. */
+  stats: StatsDay[]
   nextId: number
   /** The number of the last event sent, as the daemon's Event.Seq. */
   seq: number

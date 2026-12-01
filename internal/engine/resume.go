@@ -189,6 +189,7 @@ func (e *Engine) restoreUsage(usage []store.ServerUsage) {
 			d := j.usageOf(u.ServerID)
 			d.Articles += u.Articles
 			d.Bytes += u.Bytes
+			d.Missing += u.Missing
 		} else {
 			e.pendingUsage = append(e.pendingUsage, u)
 		}

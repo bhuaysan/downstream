@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 
 import { freshQueue } from './cache'
 import { queryKeys } from './queryKeys'
-import type { HistoryQuery, SearchSnapshot } from './types'
+import type { HistoryQuery, SearchSnapshot, StatsBucket, StatsRange } from './types'
 import { useApi } from './useApi'
 
 // SSE-fed data (status, queue, search snapshots) uses staleTime Infinity:
@@ -152,5 +152,14 @@ export function useLoginSettings() {
   return useQuery({
     queryKey: queryKeys.loginSettings,
     queryFn: ({ signal }) => api.loginSettings(signal),
+  })
+}
+
+/** Statistics for a range. history.added invalidates it (see cache.ts). */
+export function useStats(range: StatsRange, bucket?: StatsBucket) {
+  const api = useApi()
+  return useQuery({
+    queryKey: queryKeys.stats(range, bucket),
+    queryFn: ({ signal }) => api.stats(range, bucket, signal),
   })
 }

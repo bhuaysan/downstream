@@ -48,6 +48,7 @@ func (s *Service) Grab(ctx context.Context, resultID string) (Grabbed, error) {
 	for _, src := range OrderSources(res.Sources) {
 		body, ours, err := s.fetchNZB(ctx, src)
 		if err == nil {
+			s.recordGrab(ctx, src.IndexerName, s.now())
 			return Grabbed{Title: res.Title, SuggestedCategory: res.SuggestedCategory, IndexerName: src.IndexerName, NZB: body}, nil
 		}
 		if ctx.Err() != nil {

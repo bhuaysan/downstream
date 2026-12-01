@@ -67,6 +67,9 @@ type Job struct {
 	// sentence for the UI; "" for a job the engine did not pause. It is
 	// only set while State is paused (see PauseJobWithReason).
 	PauseReason string
+	// Indexer is the name of the indexer a search grab came from; "" for
+	// other sources. Statistics count grabs and their outcome by it.
+	Indexer string
 }
 
 // NewJob is what CreateJob stores.
@@ -80,6 +83,8 @@ type NewJob struct {
 	// unknown name returns ErrNotFound.
 	Category string
 	Source   Source
+	// Indexer is the indexer name of a search grab; "" otherwise.
+	Indexer string
 	// Paused creates the job in state "paused" instead of "queued".
 	Paused   bool
 	Password string
@@ -163,10 +168,10 @@ func (s *Store) CreateJob(ctx context.Context, j NewJob) (Job, error) {
 			return fmt.Errorf("category %q: %w", j.Category, notFound(err))
 		}
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO jobs (id, name, dir, category_id, state, position, source, nzb, password,
+			`INSERT INTO jobs (id, name, dir, category_id, state, position, source, indexer, nzb, password,
 			 size_bytes, total_articles, added_at)
-			 VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM jobs), ?, ?, ?, ?, ?, ?)`,
-			id, j.Name, j.Dir, categoryID, state, j.Source, zipped.Bytes(), j.Password,
+			 VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(position) + 1, 0) FROM jobs), ?, ?, ?, ?, ?, ?, ?)`,
+			id, j.Name, j.Dir, categoryID, state, j.Source, j.Indexer, zipped.Bytes(), j.Password,
 			size, articles, formatTime(time.Now()))
 		if err != nil {
 			return fmt.Errorf("insert job: %w", err)
@@ -403,7 +408,7 @@ func (s *Store) SetFileHeldBack(ctx context.Context, fileID int64, heldBack bool
 
 const jobSelect = `SELECT j.id, j.name, j.dir, c.name, j.state, j.position, j.source, j.password,
 	j.size_bytes, j.done_bytes, j.missing_articles, j.total_articles, j.added_at, j.started_at,
-	j.finished_at, j.failure_reason, j.failure_output, j.output_path, j.pause_reason
+	j.finished_at, j.failure_reason, j.failure_output, j.output_path, j.pause_reason, j.indexer
 	FROM jobs j JOIN categories c ON c.id = j.category_id`
 
 func scanJob(r rowScanner) (Job, error) {
@@ -413,7 +418,7 @@ func scanJob(r rowScanner) (Job, error) {
 	var started, finished sql.NullString
 	err := r.Scan(&j.ID, &j.Name, &j.Dir, &j.Category, &j.State, &pos, &j.Source, &j.Password,
 		&j.SizeBytes, &j.DoneBytes, &j.MissingArticles, &j.TotalArticles, &added, &started, &finished,
-		&j.FailureReason, &j.FailureOutput, &j.OutputPath, &j.PauseReason)
+		&j.FailureReason, &j.FailureOutput, &j.OutputPath, &j.PauseReason, &j.Indexer)
 	if err != nil {
 		return Job{}, fmt.Errorf("scan job: %w", err)
 	}

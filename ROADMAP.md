@@ -1,8 +1,8 @@
 # Roadmap
 
-What is planned next for Downstream. Finished milestones (M0 to M12, D1, D2), with their decisions and "Done when" criteria, are in [docs/roadmap-history.md](docs/roadmap-history.md); code comments that cite "ROADMAP M<N>" point there. User-facing changes per release are in [CHANGELOG.md](CHANGELOG.md).
+What is planned next for Downstream. Finished milestones (M0 to M13, D1, D2), with their decisions and "Done when" criteria, are in [docs/roadmap-history.md](docs/roadmap-history.md); code comments that cite "ROADMAP M<N>" point there. User-facing changes per release are in [CHANGELOG.md](CHANGELOG.md).
 
-**Status:** release 0.0.4 is the latest. Downstream downloads NZBs from prioritised news servers with failover to backup and block accounts (with a quota per server), repairs with par2, unpacks rar and 7z, searches all Newznab indexers at once with its own query language, offers a SABnzbd-compatible API for Sonarr and Radarr, and ships as a container image for amd64 and arm64.
+**Status:** release 0.0.4 is the latest. Downstream downloads NZBs from prioritised news servers with failover to backup and block accounts (with a quota per server), repairs with par2, unpacks rar and 7z, searches all Newznab indexers at once with its own query language, offers a SABnzbd-compatible API for Sonarr and Radarr, and ships as a container image for amd64 and arm64. Settings has a Statistics page (bytes per server over time, indexers, categories, post-processing) that survives deleting history.
 
 **Next:** no milestone is scheduled. New work is taken from "Later" below. A new milestone gets its own section here with its tasks and "Done when", is built on `feat/m<N>-<slug>`, and moves to `docs/roadmap-history.md` once it is merged.
 
@@ -14,6 +14,10 @@ Open **(verify)** items in `docs/specs/` must be checked during the milestone th
 Known non-blockers from the reviews, grouped by area. The milestone in brackets says where each one was found.
 
 ### Engine and post-processing
+- Statistics: `job_stats.download_secs` is wall-clock time of the `downloading` stage, so pauses, a full disk, a used-up block and daemon downtime (a restart closes the old stage with the down time) lower "Average speed"; record pauses as a stage or leave paused/down time out (M13 review)
+- Engine: `failJob` and `finishHeld` run the pre-finish checkpoint and `FinishJobWithDamage` on one `storeTimeout` budget, so a slow checkpoint can push the finish to the `finishPending` retry (nothing lost; M13 re-review)
+- Statistics: a job that fails while untrusted, or whose checkpoint before the finish fails, keeps its unsaved usage out of `job_stats` (it still reaches `job_servers` and `server_usage`) (M13 review fixes)
+- Statistics: `job_stats.finished_at`, `source`, `size_bytes`, `missing_articles` and `total_articles` are written but not read yet; kept on purpose because history can be backfilled only once (M13 review)
 - Block accounts: a server with stored `quota-used-up` whose runner still runs gets `markOK` from ReloadServers; if the block runs out at that moment the stored status can stay `ok` until the next restart (M12 re-review)
 - Block accounts: removing a block keeps the stored `quota_used_bytes`, so an API client that later sends only `quotaBytes` gets the old used amount back (M12 re-review)
 - Post-processing: split-zip `.zNN` parts belong to no archive set, so they probably stay in the job folder after the zip is unpacked (M11 re-review)
@@ -81,6 +85,8 @@ Known non-blockers from the reviews, grouped by area. The milestone in brackets 
 - Reverse proxy (2026-11-29 review): a path prefix (`/downstream/`) is not supported, because assets, `/api` and the cookie path are absolute, and the README does not say so (`web/vite.config.ts`, `session.go`)
 
 ### Web UI
+- Statistics: `chartData` maps the n-th `byServer` entry of a name to the n-th server of that name, but buckets leave out servers without bytes, so with two same-named servers a bucket where only the second has bytes is coloured as the first (total correct); add a server index to `byServer[]` (M13 re-review)
+- Statistics mock: a stale doc comment above the removed "Eweka" in `statsOps.ts`; mock `byServer` follows insertion order instead of the daemon's bytes-descending server order (M13 re-review)
 - Block accounts: the size field reads "1,000 GB" as 1 GB (`serverForm.ts` replaces `,` with `.`); the preview shows it, but the input is accepted (M12 re-review)
 - Block accounts: no SSE event refreshes the servers query, so used amount and status in Settings lag until the next refetch (M12 re-review)
 - Block accounts: a server with `quota-used-up` counts as tested in the editor and saves without a new test (M12 re-review)

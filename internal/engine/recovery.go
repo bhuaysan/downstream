@@ -61,16 +61,21 @@ func (e *Engine) unhold(ctx context.Context, j *job) (finish bool) {
 }
 
 // finishHeld finishes a job after its last hold: a failing job through
-// finishLocked (no worker writes to it), any other through finishDownload.
+// finishLocked (no worker writes to it) after saveFailing, any other
+// through finishDownload.
 func (e *Engine) finishHeld(ctx context.Context, j *job) {
 	e.mu.Lock()
 	failing := j.failure != ""
-	if failing && e.jobs[j.rec.ID] == j && j.holds == 0 {
-		e.finishLocked(ctx, j)
-	}
 	e.mu.Unlock()
 	if !failing {
 		e.finishDownload(ctx, j)
+		return
+	}
+	e.saveFailing(ctx)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.jobs[j.rec.ID] == j && j.holds == 0 {
+		e.finishLocked(ctx, j)
 	}
 }
 

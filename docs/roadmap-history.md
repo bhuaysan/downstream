@@ -475,3 +475,30 @@ Tasks:
 - [x] Whole-branch review plus one re-review (2026-11-30: no blockers; fixed before merge a top-up race that could leave a server stopped, the status after a top-up, usage of jobs that left the queue, the login hint after removing a block and doc wording; the web task already sends `quotaUsedBytes` only when changed; re-review ready to merge, its non-blockers are under Later)
 
 **Done when:** (2026-11-30, merged: `make test`, `make lint`, `make build`, `make docker` and `make e2e` green, no dependency file changed; `TestE2EQuotaBackupStopsAtLimitAndComesBack` proves the backup scenario and `TestE2EQuotaUsageSurvivesRestartAndHistoryDelete` the usage; the web part was checked against the mock at desktop and phone width in both themes, not yet on a running daemon with fake servers; the release run for `v0.0.4` follows the owner's push) the tasks are ticked and the branch is merged. `make test`, `make lint`, `make build`, `make docker` and `make e2e` are green, and `go list -deps ./cmd/downstream` shows no new module. An engine e2e test with two `nntptest` servers shows: the backup with a small block delivers the primary's 430 articles, stops at its block size with `quota-used-up`, the job goes on with the missing articles counted, and after a raised block size the backup is used again. Usage survives a restart and a history delete. Checked on a running daemon with fake servers: the low and used-up warnings in the run bar, what is left in Settings, correcting the used amount. `docs/api.md`, the mock and the real client agree. After the owner pushes `v0.0.4`, the release workflow is green and `docker run ghcr.io/bhuaysan/downstream:0.0.4 --version` prints `downstream v0.0.4`.
+
+---
+
+## M13 Statistics (`feat/m13-statistics`)
+A Statistics section under Settings shows what the instance has done: bytes over time, per server, per indexer, per category, success rate and post-processing. Statistics are durable: deleting history entries, servers or indexers does not shrink them; only "Reset statistics" clears them. Charts are hand-built SVG components (no new npm dependency).
+
+Decisions:
+- `job_stats` holds one row per finished job, without a foreign key, written in the same transaction as the history row; migration 0006 backfills it from `history`, `jobs` and `job_stages`.
+- `jobs.indexer` records the indexer a search grab came from.
+- `server_usage` loses its `ON DELETE CASCADE`, keeps a `server_name` snapshot and gains `missing` (articles the server did not have).
+- `indexer_usage` counts searches, errors, latency and grabs per indexer name and day.
+- `GET /api/stats?range=&bucket=` and `DELETE /api/stats`; the page refetches on `history.added`, no new SSE event and no polling.
+
+Tasks:
+- [x] T1 Contracts: migration 0006 with backfill, store and API stubs, DTOs, `docs/api.md` "Statistics", web types and `ApiClient` method, DESIGN.md chart tokens
+- [x] T2 Store and API: `job_stats` written on every finish path, `Stats` aggregation (totals, series by day/week/month stacked by server, breakdowns by category/indexer/outcome, server and indexer tables, post-processing), `ResetStats`, handlers
+- [x] T3 Engine and search: per-server missing articles booked through `SaveProgress`; indexer searches, errors, latency and grabs recorded; `jobs.indexer` set on grab
+- [x] T4 Web: Settings → Statistics with range picker, KPI row, stacked bar chart, breakdown bars, server and indexer tables, post-processing block, reset with confirm, empty state; mock data and an empty scenario
+
+Done when:
+- [x] Totals and charts survive deleting history entries and deleting a server; "Reset statistics" clears them (store tests)
+- [x] Migration 0006 backfills `job_stats` from an existing database (migration test)
+- [x] A segment missing on the primary and found on the backup counts one `missing` for the primary (engine test with `nntptest`)
+- [x] Indexer searches, errors and grabs are counted (search test with `httptest`)
+- [x] The Statistics page works against the mock (populated and empty) and against a real daemon, checked in the browser
+- [x] `make test` and `make lint` pass; `go list -deps ./cmd/downstream` has no cgo
+- [x] `code-reviewer` verdict is "ready to merge"

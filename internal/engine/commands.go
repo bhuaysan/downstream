@@ -35,6 +35,9 @@ type AddRequest struct {
 	Category string
 	Paused   bool
 	Source   store.Source
+	// Indexer is the name of the indexer a search grab came from, stored as
+	// jobs.indexer for statistics. "" for uploads, URLs and the watch folder.
+	Indexer string
 }
 
 // AddNZB parses and stores a new job at the end of the queue and publishes
@@ -65,6 +68,7 @@ func (e *Engine) AddNZB(ctx context.Context, req AddRequest) (JobView, error) {
 		Dir:      jobDirName(name, id),
 		Category: req.Category,
 		Source:   req.Source,
+		Indexer:  req.Indexer,
 		Paused:   req.Paused,
 		Password: doc.Password(),
 		NZB:      req.Data,

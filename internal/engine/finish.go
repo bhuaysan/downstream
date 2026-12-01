@@ -30,6 +30,22 @@ func (e *Engine) settle(ctx context.Context, t task, report func() result, d *de
 	return b.usedUp
 }
 
+// settleMiss is settle for a segment the worker's server could not
+// deliver. server, when set, is the server that did not have the article:
+// the miss is booked as its usage (store.ServerUsage.Missing) under the
+// same hold of e.mu as the result, so the checkpoint that finishDownload
+// saves, or the pending usage of a job that leaves the queue, carries it.
+// A result of a job that left the queue books nothing.
+func (e *Engine) settleMiss(ctx context.Context, t task, report func() result, server string) {
+	e.mu.Lock()
+	b := e.accountLocked(t, report(), nil)
+	if server != "" && b.job != nil {
+		b.job.usageOf(server).Missing++
+	}
+	e.mu.Unlock()
+	e.followUp(ctx, b)
+}
+
 // booking is a booked result with what it finished.
 type booking struct {
 	job  *job
@@ -200,7 +216,8 @@ func (e *Engine) finishDownload(ctx context.Context, j *job) {
 // failJob fails a job, for example when one of its files cannot be
 // created: no more segments are handed out, the fetches in flight are
 // cancelled, and the job ends as failed with reason once no worker writes
-// to its files.
+// to its files. Like finishDownload it saves a checkpoint first
+// (saveFailing).
 func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 	ctx, cancel := detached(ctx)
 	defer cancel()
@@ -216,11 +233,28 @@ func (e *Engine) failJob(ctx context.Context, j *job, reason string) {
 	e.log.ErrorContext(ctx, "job failed", "job", j.rec.ID, "reason", reason)
 
 	j.writers.Wait()
+	e.saveFailing(ctx)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// A held job is finished by its last unhold (DeleteJob may delete it).
 	if e.jobs[j.rec.ID] == j && j.holds == 0 {
 		e.finishLocked(ctx, j)
+	}
+}
+
+// saveFailing saves a checkpoint before a failing job finishes, so its
+// usage since the last checkpoint is in job_servers when
+// FinishJobWithDamage sums it into job_stats.downloaded_bytes; otherwise
+// unlink would move it to the pending usage, which reaches job_servers
+// only after the job_stats row is written. The checkpoint takes the
+// usage from the job, so nothing is booked twice. Call it once no worker
+// books for the job (no lease left), without e.ckMu or e.mu held. A held
+// or untrusted job stays out of the checkpoint (collect); when saving
+// fails the usage goes back to the job (restoreUsage) and from there to
+// the pending usage, so only job_stats is short of it.
+func (e *Engine) saveFailing(ctx context.Context) {
+	if err := e.checkpoint(ctx); err != nil {
+		e.log.WarnContext(ctx, "checkpoint", "err", err)
 	}
 }
 

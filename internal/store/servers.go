@@ -195,7 +195,8 @@ func (s *Store) UpdateServer(ctx context.Context, id string, in ServerInput) (Se
 }
 
 // DeleteServer removes a server, or returns ErrNotFound. Per-job usage
-// rows for it are kept; its server_usage rows go with it.
+// rows and its server_usage rows are kept: statistics outlive the server
+// (0006_stats.sql), and ServerUsageTotals leaves it out.
 func (s *Store) DeleteServer(ctx context.Context, id string) error {
 	res, err := s.db.ExecContext(ctx, "DELETE FROM servers WHERE id = ?", id)
 	if err != nil {

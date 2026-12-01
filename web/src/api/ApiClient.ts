@@ -25,6 +25,9 @@ import type {
   SavedSearch,
   SearchSnapshot,
   SearchSort,
+  Stats,
+  StatsBucket,
+  StatsRange,
   Server,
   ServerEvent,
   ServerInput,
@@ -117,6 +120,11 @@ export interface ApiClient {
   updateLoginSettings(input: LoginInput): Promise<LoginSettings>
   /** par2, unrar and 7z as found at startup. */
   tools(signal?: AbortSignal): Promise<ToolStatus[]>
+
+  // Statistics. The bucket defaults by range on the daemon.
+  stats(range: StatsRange, bucket?: StatsBucket, signal?: AbortSignal): Promise<Stats>
+  /** Clears all statistics; the block-account quota is not cleared. */
+  resetStats(): Promise<void>
 
   /**
    * Opens the event stream. `onEvent` gets every server event, `onConnection`

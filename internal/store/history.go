@@ -76,6 +76,29 @@ type FileDamage struct {
 // HistoryEntry.Damaged reads what the job ended with even when no
 // checkpoint saved the counts before. It writes only these counts, never
 // the done or missing bitmaps. A file of another job is not touched.
+//
+// Statistics (M13): every finished job passes here (finishLocked,
+// failUnloadable and undoRetry in the engine; FinishJob calls this), so
+// the same transaction writes the job's job_stats row after the history
+// row, as an upsert on job_id that replaces every column:
+//   - finished_at, status and failed_stage from h; size_bytes from h;
+//   - day: h.FinishedAt.In(time.Local) as YYYY-MM-DD, as SaveProgress
+//     books server_usage;
+//   - category: the job's category name, as the history row;
+//   - source, indexer, missing_articles and total_articles from jobs;
+//   - downloaded_bytes: SUM(job_servers.bytes) of the job;
+//   - download_secs, verify_secs, repair_secs, extract_secs: the sums of
+//     job_stages.duration for downloading, verifying, repairing and
+//     extracting, NULL when the job has no row of that stage (it did not
+//     run). The stage still open here (the engine starts the terminal
+//     stage only after the finish) counts up to h.FinishedAt.
+//
+// One row per job: a retried job replaces its earlier failure with its
+// final outcome, and finishing it again (undoRetry) is harmless.
+// RequeueJob leaves job_stats alone, so a failure stays counted while its
+// retry runs. downloaded_bytes and the stage seconds add up over every
+// run of the job, because job_servers and job_stages accumulate over
+// retries; missing_articles and total_articles are those of the last run.
 func (s *Store) FinishJobWithDamage(ctx context.Context, h HistoryEntry, files []FileDamage) error {
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
 		var pos sql.NullInt64
@@ -111,6 +134,9 @@ func (s *Store) FinishJobWithDamage(ctx context.Context, h HistoryEntry, files [
 			h.OutputPath, h.FailureReason, h.FailedStage, h.JobID); err != nil {
 			return fmt.Errorf("insert history: %w", err)
 		}
+		if err := upsertJobStats(ctx, tx, h); err != nil {
+			return err
+		}
 		if h.Status == StateFailed {
 			return nil
 		}
@@ -123,6 +149,41 @@ func (s *Store) FinishJobWithDamage(ctx context.Context, h HistoryEntry, files [
 	})
 	if err != nil {
 		return fmt.Errorf("finish job %s: %w", h.JobID, err)
+	}
+	return nil
+}
+
+// upsertJobStats writes the job_stats row of a finishing job (see
+// FinishJobWithDamage). A stage still open counts up to FinishedAt.
+func upsertJobStats(ctx context.Context, tx *sql.Tx, h HistoryEntry) error {
+	finished := formatTime(h.FinishedAt)
+	_, err := tx.ExecContext(ctx,
+		`INSERT INTO job_stats (job_id, finished_at, day, status, category, source, indexer, size_bytes,
+		   downloaded_bytes, missing_articles, total_articles, download_secs, verify_secs, repair_secs,
+		   extract_secs, failed_stage)
+		 SELECT j.id, ?, ?, ?, c.name, j.source, j.indexer, ?,
+		   COALESCE((SELECT SUM(bytes) FROM job_servers WHERE job_id = j.id), 0),
+		   j.missing_articles, j.total_articles,
+		   (SELECT SUM(COALESCE(st.duration, (julianday(?) - julianday(st.started_at)) * 86400.0))
+		        FROM job_stages st WHERE st.job_id = j.id AND st.stage = 'downloading'),
+		   (SELECT SUM(COALESCE(st.duration, (julianday(?) - julianday(st.started_at)) * 86400.0))
+		        FROM job_stages st WHERE st.job_id = j.id AND st.stage = 'verifying'),
+		   (SELECT SUM(COALESCE(st.duration, (julianday(?) - julianday(st.started_at)) * 86400.0))
+		        FROM job_stages st WHERE st.job_id = j.id AND st.stage = 'repairing'),
+		   (SELECT SUM(COALESCE(st.duration, (julianday(?) - julianday(st.started_at)) * 86400.0))
+		        FROM job_stages st WHERE st.job_id = j.id AND st.stage = 'extracting'), ?
+		 FROM jobs j JOIN categories c ON c.id = j.category_id WHERE j.id = ?
+		 ON CONFLICT (job_id) DO UPDATE SET finished_at = excluded.finished_at, day = excluded.day,
+		   status = excluded.status, category = excluded.category, source = excluded.source,
+		   indexer = excluded.indexer, size_bytes = excluded.size_bytes,
+		   downloaded_bytes = excluded.downloaded_bytes, missing_articles = excluded.missing_articles,
+		   total_articles = excluded.total_articles, download_secs = excluded.download_secs,
+		   verify_secs = excluded.verify_secs, repair_secs = excluded.repair_secs,
+		   extract_secs = excluded.extract_secs, failed_stage = excluded.failed_stage`,
+		finished, h.FinishedAt.In(time.Local).Format("2006-01-02"), h.Status, h.SizeBytes,
+		finished, finished, finished, finished, h.FailedStage, h.JobID)
+	if err != nil {
+		return fmt.Errorf("write job stats: %w", err)
 	}
 	return nil
 }

@@ -13,6 +13,7 @@ import { PathsSection } from './settings/PathsSection'
 import { sectionFromPath, type SectionId } from './settings/sections'
 import { ServersSection } from './settings/ServersSection'
 import { SettingsSide } from './settings/SettingsSide'
+import { StatsSection } from './settings/StatsSection'
 
 const bodies: Record<SectionId, () => JSX.Element> = {
   servers: ServersSection,
@@ -22,6 +23,7 @@ const bodies: Record<SectionId, () => JSX.Element> = {
   downloads: DownloadsSection,
   login: LoginSection,
   apps: AppsSection,
+  stats: StatsSection,
 }
 
 // Two columns divided by a hairline: the settings column and the open

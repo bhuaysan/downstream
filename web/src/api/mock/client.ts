@@ -11,6 +11,7 @@ import { readScenario, createState } from './scenarios'
 import { getRun, retryIndexer, snapshotOf, startRun } from './searchRuns'
 import * as settings from './settingsOps'
 import { createSimulation } from './simulation'
+import * as stats from './statsOps'
 import type { MockContext } from './state'
 import { buildStatus, emitStatus } from './status'
 
@@ -206,6 +207,13 @@ export function createMockClient(): ApiClient {
     loginSettings: (signal) => authed(() => login.loginSettings(state), signal),
     updateLoginSettings: (input) => authed(() => login.updateLoginSettings(state, input)),
     tools: (signal) => authed(() => settings.tools, signal),
+
+    stats: (range, bucket, signal) =>
+      authed(() => stats.buildStats(state, range, bucket), signal),
+    resetStats: () =>
+      authed(() => {
+        stats.resetStats(state)
+      }),
 
     subscribe: (onEvent, onConnection) => {
       if (scenario === 'offline') {

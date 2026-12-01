@@ -49,6 +49,11 @@ type ServerUsage struct {
 	ServerID string
 	Articles int
 	Bytes    int64
+	// Missing is the number of articles this server did not have (NNTP
+	// 430) and that were then asked of the next server or marked missing.
+	// SaveProgress adds it to server_usage.missing only; job_servers has
+	// no such column, and JobServers returns 0.
+	Missing int64
 }
 
 // SaveProgress writes a checkpoint in one transaction. Rows of jobs or
@@ -87,12 +92,16 @@ func (s *Store) SaveProgress(ctx context.Context, p Progress) error {
 				u.JobID, u.ServerID, u.Articles, u.Bytes, u.JobID); err != nil {
 				return fmt.Errorf("save usage of job %s: %w", u.JobID, err)
 			}
+			// server_name is a snapshot for statistics, refreshed on every
+			// booking so a renamed server shows its new name from that day.
 			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO server_usage (server_id, day, articles, bytes)
-				 SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM servers WHERE id = ?)
+				`INSERT INTO server_usage (server_id, server_name, day, articles, bytes, missing)
+				 SELECT id, name, ?, ?, ?, ? FROM servers WHERE id = ?
 				 ON CONFLICT (server_id, day) DO UPDATE SET
-				   articles = articles + excluded.articles, bytes = bytes + excluded.bytes`,
-				u.ServerID, day, u.Articles, u.Bytes, u.ServerID); err != nil {
+				   server_name = excluded.server_name,
+				   articles = articles + excluded.articles, bytes = bytes + excluded.bytes,
+				   missing = missing + excluded.missing`,
+				day, u.Articles, u.Bytes, u.Missing, u.ServerID); err != nil {
 				return fmt.Errorf("save daily usage of server %s: %w", u.ServerID, err)
 			}
 			if _, err := tx.ExecContext(ctx,

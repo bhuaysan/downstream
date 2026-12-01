@@ -487,3 +487,88 @@ export type ServerEvent =
 
 /** `connecting` until the event stream first opens; `reconnecting` after a drop. */
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'offline'
+
+// Statistics (docs/api.md, Statistics)
+
+export type StatsRange = '7d' | '30d' | '90d' | '1y' | 'all'
+export type StatsBucket = 'day' | 'week' | 'month'
+
+export interface StatsTotals {
+  lifetimeBytes: number
+  rangeBytes: number
+  jobsCompleted: number
+  jobsFailed: number
+  /** completed / (completed + failed); null with no jobs. */
+  successRate: number | null
+  /** Null when unknown. */
+  avgSpeedBps: number | null
+  articles: number
+  missingArticles: number
+}
+
+export interface StatsSeriesPoint {
+  /** First day of the bucket, YYYY-MM-DD. */
+  bucket: string
+  bytes: number
+  byServer: { server: string; bytes: number }[]
+}
+
+export interface StatsServer {
+  name: string
+  /** The server no longer exists; its stats are kept by name. */
+  deleted: boolean
+  bytes: number
+  articles: number
+  missing: number
+  /** Part of the range's bytes, 0 to 1. */
+  share: number
+}
+
+export interface StatsIndexer {
+  name: string
+  deleted: boolean
+  searches: number
+  errors: number
+  /** Null with zero searches. */
+  avgLatencyMs: number | null
+  grabs: number
+  completed: number
+  failed: number
+}
+
+export interface StatsCategory {
+  name: string
+  jobs: number
+  bytes: number
+}
+
+export interface StatsFailure {
+  stage: JobState
+  jobs: number
+}
+
+export interface StatsPostproc {
+  jobs: number
+  repaired: number
+  repairRate: number | null
+  avgVerifySecs: number | null
+  avgRepairSecs: number | null
+  avgExtractSecs: number | null
+}
+
+export interface Stats {
+  range: StatsRange
+  bucket: StatsBucket
+  /** YYYY-MM-DD; null for "all". */
+  from: string | null
+  to: string
+  /** First day with any recorded stat; null when nothing is recorded. */
+  since: string | null
+  totals: StatsTotals
+  series: StatsSeriesPoint[]
+  servers: StatsServer[]
+  indexers: StatsIndexer[]
+  categories: StatsCategory[]
+  failures: StatsFailure[]
+  postproc: StatsPostproc
+}

@@ -2,6 +2,26 @@
 
 All notable changes to Downstream are listed here. Versions follow [Semantic Versioning](https://semver.org/); until 1.0, a minor version may change the API or the database in ways that need a note here.
 
+## [Unreleased]
+
+Statistics: Settings has a new Statistics page that shows what the instance has done.
+
+### Added
+
+- Settings → Statistics: downloaded bytes over 7 days, 30 days, 90 days, a year or all time, stacked by server; success rate and average download speed; bytes and jobs per category; searches, errors, latency and grabs per indexer; repair rate and average verify, repair and extract times; failed jobs by stage.
+- Downstream now counts per server the articles that server did not have, and per indexer every search and every delivered NZB.
+- `GET /api/stats` and `DELETE /api/stats` (see `docs/api.md`).
+- "Reset statistics" clears all of the above. The used amount of a block account is kept.
+
+### Changed
+
+- Statistics and the per-server usage are kept when you delete history entries, jobs, servers or indexers. Deleting a server no longer removes its usage; the server shows as removed.
+- Database migration `0006_stats.sql` adds the statistics tables and fills them from the existing history. Per-server bytes before 0.0.4 and indexer activity before this version were never recorded.
+
+### Known limitations
+
+- Average speed counts the time a download was paused or the daemon was down, so it can read lower than the real speed.
+
 ## [0.0.4] - 2026-11-30
 
 Block accounts: a prepaid block at a news provider can be a backup server. Downstream stops using the block before the provider cuts it off.

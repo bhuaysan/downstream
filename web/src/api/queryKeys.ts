@@ -1,4 +1,4 @@
-import type { HistoryQuery } from './types'
+import type { HistoryQuery, StatsBucket, StatsRange } from './types'
 
 /** Query keys are shared by hooks, SSE cache updates and invalidation. */
 export const queryKeys = {
@@ -22,4 +22,7 @@ export const queryKeys = {
   paths: ['paths'] as const,
   downloadSettings: ['downloadSettings'] as const,
   sabnzbdSettings: ['sabnzbdSettings'] as const,
+  /** Prefix for every statistics query, whatever its range. */
+  statsAll: ['stats'] as const,
+  stats: (range: StatsRange, bucket?: StatsBucket) => ['stats', range, bucket ?? null] as const,
 }

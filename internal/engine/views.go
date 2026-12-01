@@ -223,6 +223,9 @@ func usageViews(usage []store.ServerUsage, servers []store.Server) []ServerUsage
 	}
 	out := make([]ServerUsageView, 0, len(usage))
 	for _, u := range usage {
+		if u.Articles == 0 && u.Bytes == 0 {
+			continue // the server only missed articles (Missing)
+		}
 		name, ok := names[u.ServerID]
 		if !ok {
 			name = u.ServerID
