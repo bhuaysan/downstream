@@ -6,6 +6,7 @@ export const sections = [
   { id: 'downloads', label: 'Downloads' },
   { id: 'login', label: 'Login' },
   { id: 'apps', label: 'Apps' },
+  { id: 'stats', label: 'Statistics' },
 ] as const
 
 export type SectionId = (typeof sections)[number]['id']
